@@ -6,9 +6,9 @@
 // a "file scope" (a list of files or folders). Two environments whose scopes
 // overlap cannot exist at the same time; the second CreateEnv is refused.
 //
-// This file is the package's whole public surface. In v0.1 the environments
-// are local folders; the Environment interface lets a remote VM backend slot
-// in later without touching callers. Start with New.
+// This file is the package's whole public surface. Environments are local git
+// worktrees (NewWorktree), or plain folders for tests (New); the Environment
+// interface lets a remote VM backend slot in later without touching callers.
 package sandbox
 
 import (
@@ -86,6 +86,11 @@ type Environment interface {
 
 	// DestroyEnv removes the environment and releases its file scope.
 	DestroyEnv(ctx context.Context, envID string) error
+
+	// DestroyAll removes every live environment. Call it on shutdown so no
+	// worktrees or branches are left behind. It keeps going after a failure
+	// and reports all of them.
+	DestroyAll(ctx context.Context) error
 
 	// CheckScope reports which parts of a scope are already claimed, without
 	// creating anything. An empty result means the scope is free.
