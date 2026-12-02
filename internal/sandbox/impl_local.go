@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -14,22 +13,33 @@ import (
 	"time"
 )
 
-// localEnvironment keeps each environment as a folder under root.
-//
-// Pass 1 stub: the folder is plain, not yet a real `git worktree`. The branch
-// name is recorded so callers already have the right shape; creating the
-// actual worktree is future work and will not change the interface.
+// provisioner is the part that differs between kinds of environment: how a
+// ticket's working folder is made and removed. Everything else (bookkeeping,
+// file-scope locks, running commands) is shared by localEnvironment.
+type provisioner interface {
+	// create prepares the working folder at path for the spec and returns the
+	// name of the git branch the work happens on.
+	create(ctx context.Context, spec Spec, path string) (branch string, err error)
+	// remove deletes the working folder (and branch) of an environment.
+	remove(ctx context.Context, env Env) error
+}
+
+// localEnvironment keeps each environment as a folder under root and hands the
+// folder-making work to a provisioner.
 type localEnvironment struct {
 	mu    sync.Mutex
-	root  string
+	root  string // absolute
+	prov  provisioner
 	envs  map[string]Env
 	locks *lockTable
 }
 
-// New returns an Environment that keeps its folders under root, for example
-// ".atrui/worktrees". The folder is created on first use.
-func New(root string) Environment {
-	return &localEnvironment{root: root, envs: map[string]Env{}, locks: newLockTable()}
+func newLocalEnvironment(root string, prov provisioner) (*localEnvironment, error) {
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return nil, fmt.Errorf("resolve environment folder: %w", err)
+	}
+	return &localEnvironment{root: abs, prov: prov, envs: map[string]Env{}, locks: newLockTable()}, nil
 }
 
 func (l *localEnvironment) CreateEnv(ctx context.Context, spec Spec) (Env, error) {
@@ -51,15 +61,16 @@ func (l *localEnvironment) CreateEnv(ctx context.Context, spec Spec) (Env, error
 	}
 
 	dir := filepath.Join(l.root, spec.TicketID)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return Env{}, fmt.Errorf("create environment folder: %w", err)
+	branch, err := l.prov.create(ctx, spec, dir)
+	if err != nil {
+		return Env{}, fmt.Errorf("create environment: %w", err)
 	}
 
 	env := Env{
 		ID:        spec.TicketID,
 		TicketID:  spec.TicketID,
 		Path:      dir,
-		Branch:    "atrui/" + spec.TicketID,
+		Branch:    branch,
 		FileScope: slices.Clone(spec.FileScope),
 		CreatedAt: time.Now(),
 	}
@@ -106,12 +117,24 @@ func (l *localEnvironment) DestroyEnv(ctx context.Context, envID string) error {
 	if !ok {
 		return fmt.Errorf("%w: %q", ErrUnknownEnv, envID)
 	}
-	if err := os.RemoveAll(env.Path); err != nil {
-		return fmt.Errorf("remove environment folder: %w", err)
+	if err := l.prov.remove(ctx, env); err != nil {
+		return fmt.Errorf("remove environment: %w", err)
 	}
 	delete(l.envs, envID)
 	l.locks.release(envID)
 	return nil
+}
+
+// DestroyAll removes every live environment. It keeps going after a failure so
+// one stuck folder cannot leave the others behind, and reports all failures.
+func (l *localEnvironment) DestroyAll(ctx context.Context) error {
+	var failures []error
+	for _, env := range l.ListEnvs() {
+		if err := l.DestroyEnv(ctx, env.ID); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
 }
 
 func (l *localEnvironment) CheckScope(scope []string) []ScopeConflict {
@@ -157,3 +180,6 @@ func validateSpec(spec Spec) error {
 	}
 	return nil
 }
+
+// branchFor names the git branch a ticket's work happens on.
+func branchFor(ticketID string) string { return "atrui/" + ticketID }
