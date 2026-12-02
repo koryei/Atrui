@@ -80,8 +80,30 @@ type Pool interface {
 	// safe to call more than once.
 	ReleaseSeat(seatID string) error
 
+	// HotSwap is the failover step for a seat that just hit its rate limit.
+	// In one go it parks failedSeatID until `until`, frees it, and returns a
+	// replacement for role (a reserve seat if the role has none left). If no
+	// replacement exists it returns ErrNoSeatAvailable, but the failing seat
+	// stays parked, so the caller can simply put the ticket back on the queue.
+	HotSwap(failedSeatID string, role Role, until time.Time, reason string) (Seat, error)
+
 	// ListSeats returns a snapshot of every seat in roster order.
 	ListSeats() []Seat
+
+	// Close releases the database behind a persistent pool. It does nothing
+	// for an in-memory pool.
+	Close() error
+}
+
+// OpenOptions configures Open.
+type OpenOptions struct {
+	// DBPath is the SQLite file that remembers seat state between runs.
+	DBPath string
+	// ResetBusy clears "busy" flags left over from a previous run that died.
+	// Only the daemon that actually hands out seats should set it; read-only
+	// commands such as `atrui seats` must not, or they would wipe the flags of
+	// a daemon that is running right now.
+	ResetBusy bool
 }
 
 // Errors returned by a Pool. Test for them with errors.Is.
