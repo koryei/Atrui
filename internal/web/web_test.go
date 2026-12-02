@@ -102,3 +102,34 @@ func TestStartServerValidatesAndStops(t *testing.T) {
 		t.Error("server still answering after Shutdown")
 	}
 }
+
+func TestPageIsDarkPollsEveryTwoSecondsAndNeverUsesInnerHTML(t *testing.T) {
+	srv := startTestServer(t, fakeProvider{})
+	_, page := get(t, "http://"+srv.Addr()+"/")
+
+	for _, want := range []string{`content="dark"`, "const POLL_MS = 2000", `fetch("/api/status"`, "setInterval(tick, 1000)"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page is missing %q", want)
+		}
+	}
+	// Server data must only ever reach the page through textContent.
+	if strings.Contains(page, "innerHTML") {
+		t.Error("page uses innerHTML; server text could inject markup")
+	}
+}
+
+func TestStatusJSONCarriesWorktreeAge(t *testing.T) {
+	started := time.Date(2026, 1, 1, 9, 0, 0, 0, time.UTC)
+	srv := startTestServer(t, fakeProvider{status: Status{
+		Worktrees: []WorktreeView{{TicketID: "T-1", Branch: "atrui/T-1", CreatedAt: started}},
+	}})
+
+	_, body := get(t, "http://"+srv.Addr()+"/api/status")
+	var got Status
+	if err := json.Unmarshal([]byte(body), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Worktrees) != 1 || !got.Worktrees[0].CreatedAt.Equal(started) {
+		t.Errorf("worktrees = %+v", got.Worktrees)
+	}
+}
