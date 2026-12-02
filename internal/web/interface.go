@@ -1,6 +1,8 @@
-// Package web serves the read-only live status page on :3000. It shows seat
-// states and cooldown timers, active worktrees, the ticket board and recent
-// commits. There are no logins and nothing on the page can change anything.
+// Package web serves the read-only live status page on :3000: a single dark
+// page, embedded in the binary, that asks /api/status every two seconds. It
+// shows seat states with live cooldown timers, active worktrees, the ticket
+// board and recent commits. There are no logins and nothing on the page can
+// change anything.
 //
 // The package knows nothing about the other packages. The caller supplies a
 // StatusProvider that fills in the Status snapshot, so the dashboard stays
@@ -53,6 +55,8 @@ type WorktreeView struct {
 	Path      string   `json:"path"`
 	Branch    string   `json:"branch"`
 	FileScope []string `json:"file_scope"`
+	// CreatedAt lets the page show how long the worktree has been running.
+	CreatedAt time.Time `json:"created_at,omitzero"`
 }
 
 // CommitView is one recent atomic commit.
