@@ -44,8 +44,9 @@ type Ticket struct {
 	FileScope []string `json:"file_scope"`
 	// DependsOn lists ticket IDs that must be done first.
 	DependsOn []string `json:"depends_on,omitempty"`
-	// TestCmd is the test gate: it must pass before the work is merged.
-	TestCmd string `json:"test_cmd,omitempty"`
+	// AcceptanceCmd is the acceptance gate: a shell command that must exit 0
+	// before the work is merged.
+	AcceptanceCmd string `json:"acceptance_cmd,omitempty"`
 	// Attempts counts how many times the ticket has been started.
 	Attempts int    `json:"attempts"`
 	Note     string `json:"note,omitempty"`
