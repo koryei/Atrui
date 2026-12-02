@@ -1,0 +1,67 @@
+package harness
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+)
+
+// dispatcher routes each request to the adapter registered for its agent.
+type dispatcher struct {
+	adapters map[Agent]Adapter
+}
+
+// New returns a Harness with the built-in Codex and Claude adapters.
+func New() Harness {
+	return NewWith(codexAdapter{}, claudeAdapter{})
+}
+
+// NewWith returns a Harness that only knows the given adapters. It is how
+// tests and future agents plug in.
+func NewWith(adapters ...Adapter) Harness {
+	d := &dispatcher{adapters: make(map[Agent]Adapter, len(adapters))}
+	for _, a := range adapters {
+		d.adapters[a.Agent()] = a
+	}
+	return d
+}
+
+func (d *dispatcher) ExecuteTicket(ctx context.Context, req Request) (Result, error) {
+	if err := validateRequest(req); err != nil {
+		return Result{}, fmt.Errorf("%w: %v", ErrInvalidRequest, err)
+	}
+	adapter, ok := d.adapters[req.Agent]
+	if !ok {
+		return Result{}, fmt.Errorf("%w: %q", ErrUnknownAgent, req.Agent)
+	}
+	if req.Timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, req.Timeout)
+		defer cancel()
+	}
+	return adapter.Execute(ctx, req)
+}
+
+func (d *dispatcher) Agents() []Agent {
+	return slices.Sorted(maps.Keys(d.adapters))
+}
+
+// validateRequest checks the fields every adapter relies on. SeatHome is
+// required because running without it would fall back to whatever login the
+// machine happens to have, defeating seat isolation.
+func validateRequest(req Request) error {
+	required := map[string]string{
+		"ticket id": req.TicketID,
+		"prompt":    req.Prompt,
+		"work dir":  req.WorkDir,
+		"seat home": req.SeatHome,
+	}
+	for _, name := range slices.Sorted(maps.Keys(required)) {
+		if strings.TrimSpace(required[name]) == "" {
+			return fmt.Errorf("%s is required", name)
+		}
+	}
+	return nil
+}
