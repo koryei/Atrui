@@ -38,6 +38,7 @@ func main() {
 func run(args []string, stdout, stderr io.Writer) int {
 	commands := map[string]command{
 		"init":   runInit,   // cmd:init
+		"start":  runStart,  // cmd:start
 		"status": runStatus, // cmd:status
 		"seats":  runSeats,  // cmd:seats
 	}
