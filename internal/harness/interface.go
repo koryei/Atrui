@@ -39,6 +39,10 @@ type Request struct {
 	SeatHome string
 	// Timeout stops the run after this long. Zero means no limit.
 	Timeout time.Duration
+	// Model and Reasoning are optional. Empty means "use the CLI's own
+	// default". Reasoning is an effort level such as "low", "medium" or "high".
+	Model     string
+	Reasoning string
 }
 
 // Result is the outcome of one run.
@@ -49,7 +53,12 @@ type Result struct {
 	// limit (HTTP 429). The caller should cool that seat down and retry the
 	// ticket on another one.
 	RateLimited bool
-	ExitCode    int
+	// RetryAfter is how long the provider said to wait, when it said so
+	// (zero means unknown). Only meaningful when RateLimited is true.
+	RetryAfter time.Duration
+	// ExitCode is the process exit code; -1 means it was killed (for example
+	// by the timeout).
+	ExitCode int
 	// Summary is a one-line, human-readable outcome.
 	Summary  string
 	Output   string
