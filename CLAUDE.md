@@ -32,3 +32,10 @@ Never bundle multiple files, layers, or features into a single commit. After EVE
    - Commit C: CLI / `main.go` wiring
    - Commit D: Unit tests (`*_test.go`)
 5. Target **25–40+ granular atomic commits** across Pass 1 and Pass 2 rather than large monolithic commits.
+
+## Current Status
+- **Pass 1 (contracts & wiring): done.** Module `github.com/koryei/atrui`. All six `internal/` packages have an `interface.go` plus lightweight `impl_*.go` stubs. `atrui init|start|status|seats` work end to end. `CGO_ENABLED=0 go build ./...` and `go test ./...` pass.
+- **Not built yet (Pass 2):** the loop that hands tickets to agents; real `git worktree` sandboxes; real Codex/Claude process execution; test gate, fast-forward merge and `git revert`; Discord/Telegram notifiers; persisting pool usage and cooldowns.
+- **Wiring lives in `cmd/atrui/app.go`**; `main.go` only dispatches subcommands.
+- **Decision:** packages never import each other's internals. The one allowed cross-package call is `blackboard` using `sandbox.ScopesOverlap`, so tickets and sandboxes agree on what a file-scope collision is.
+- **Decision:** seat logins live in per-seat home folders (`CODEX_HOME` / `CLAUDE_CONFIG_DIR`); `seats.yaml` holds no credentials. Webhook URLs come from `ATRUI_WEBHOOK_URL`, never from a committed file.
