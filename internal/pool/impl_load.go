@@ -29,6 +29,15 @@ type rosterEntry struct {
 // starts out ready. Typos in the file (unknown keys, bad roles, duplicate IDs)
 // are reported instead of silently ignored.
 func Load(path string) (Pool, error) {
+	roster, err := readRoster(path)
+	if err != nil {
+		return nil, err
+	}
+	return newRegistry(roster, time.Now), nil
+}
+
+// readRoster loads and validates the roster file.
+func readRoster(path string) ([]Seat, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read seat roster: %w", err)
@@ -37,7 +46,7 @@ func Load(path string) (Pool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("seat roster %s: %w", path, err)
 	}
-	return newRegistry(roster, time.Now), nil
+	return roster, nil
 }
 
 func parseRoster(data []byte) ([]Seat, error) {
