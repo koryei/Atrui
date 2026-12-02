@@ -13,11 +13,21 @@ import (
 	"sync"
 )
 
-// store keeps the tickets in memory and mirrors every change to TASKS.jsonl.
+// store is the Board. TASKS.jsonl on disk is the single source of truth: every
+// operation reads the file fresh and every change is written straight back.
+//
+// Nothing is cached on purpose. The file is meant to be shared: a human, or an
+// orchestrator agent, can append tickets while the daemon runs, and those
+// edits must never be overwritten by a stale in-memory copy. If the file is
+// briefly invalid (someone is mid-edit), the operation fails with a clear error
+// and the file is left exactly as it was.
 type store struct {
-	mu      sync.Mutex
-	path    string
-	tickets []Ticket
+	mu   sync.Mutex // one change to the file at a time
+	path string
+
+	repo       string     // main git checkout, or "" if the board cannot merge
+	mainBranch string     // branch that finished work is merged into
+	mergeMu    sync.Mutex // merges and reverts happen one at a time
 }
 
 // readTickets parses a TASKS.jsonl file. A blank line is ignored; a malformed
@@ -96,8 +106,12 @@ func (s *store) NextRunnableTicket() (Ticket, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if t, ok := firstRunnable(s.tickets); ok {
-		return cloneTicket(t), nil
+	tickets, err := readTickets(s.path)
+	if err != nil {
+		return Ticket{}, err
+	}
+	if t, ok := firstRunnable(tickets); ok {
+		return t, nil
 	}
 	return Ticket{}, ErrNoRunnableTicket
 }
@@ -106,32 +120,37 @@ func (s *store) MarkStatus(id string, status Status, note string) error {
 	if !validStatus(status) {
 		return fmt.Errorf("%w %q", ErrInvalidStatus, status)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	index := slices.IndexFunc(s.tickets, func(t Ticket) bool { return t.ID == id })
-	if index < 0 {
-		return fmt.Errorf("%w: %q", ErrUnknownTicket, id)
-	}
-
-	// Change a copy first so a failed disk write leaves the board untouched.
-	updated := cloneTickets(s.tickets)
-	updated[index].Status = status
-	updated[index].Note = note
-	if status == StatusInProgress {
-		updated[index].Attempts++
-	}
-	if err := writeTickets(s.path, updated); err != nil {
-		return err
-	}
-	s.tickets = updated
-	return nil
+	return s.update(id, func(t *Ticket) {
+		t.Status = status
+		t.Note = note
+		if status == StatusInProgress {
+			t.Attempts++
+		}
+	})
 }
 
 func (s *store) ListTickets() ([]Ticket, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return cloneTickets(s.tickets), nil
+	return readTickets(s.path)
+}
+
+// update re-reads the file, applies one change to one ticket, and saves it
+// back, all while holding the lock.
+func (s *store) update(id string, change func(*Ticket)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tickets, err := readTickets(s.path)
+	if err != nil {
+		return err
+	}
+	index := slices.IndexFunc(tickets, func(t Ticket) bool { return t.ID == id })
+	if index < 0 {
+		return fmt.Errorf("%w: %q", ErrUnknownTicket, id)
+	}
+	change(&tickets[index])
+	return writeTickets(s.path, tickets)
 }
 
 // writeTickets saves the board by writing a temporary file and renaming it
@@ -170,10 +189,15 @@ func cloneTicket(t Ticket) Ticket {
 	return t
 }
 
-func cloneTickets(tickets []Ticket) []Ticket {
-	out := make([]Ticket, len(tickets))
-	for i, t := range tickets {
-		out[i] = cloneTicket(t)
-	}
-	return out
+// Requeue puts a ticket back on the queue as todo.
+func (s *store) Requeue(id, note string, resetAttempts bool) error {
+	return s.update(id, func(t *Ticket) {
+		t.Status = StatusTodo
+		t.Note = note
+		if resetAttempts {
+			t.Attempts = 0
+		} else if t.Attempts > 0 {
+			t.Attempts-- // the attempt was not the ticket's fault; give it back
+		}
+	})
 }
