@@ -1,0 +1,340 @@
+package blackboard
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// repoFixture is a throw-away git repository on branch main, plus a board
+// stored outside it (so the board file never shows up as a change).
+type repoFixture struct {
+	t     *testing.T
+	repo  string
+	board Board
+}
+
+func newFixture(t *testing.T, tickets ...string) *repoFixture {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("acceptance commands in these tests use sh")
+	}
+	isolateGit(t)
+	repo := t.TempDir()
+	for _, args := range [][]string{
+		{"init", "-q", "-b", "main"},
+		{"config", "user.email", "test@example.com"},
+		{"config", "user.name", "Test"},
+	} {
+		mustGit(t, repo, args...)
+	}
+	writeFile(t, filepath.Join(repo, "README.md"), "hello\n")
+	mustGit(t, repo, "add", "README.md")
+	mustGit(t, repo, "commit", "-q", "-m", "chore: initial commit")
+
+	boardPath := filepath.Join(t.TempDir(), "TASKS.jsonl")
+	writeFile(t, boardPath, strings.Join(tickets, "\n")+"\n")
+	board, err := OpenRepo(boardPath, repo, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &repoFixture{t: t, repo: repo, board: board}
+}
+
+// isolateGit makes git ignore the machine's own configuration (global hooks,
+// signing, identity), so the tests behave the same everywhere.
+func isolateGit(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+}
+
+func mustGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, err := gitText(context.Background(), dir, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// worktree creates the ticket's isolated checkout, the way the sandbox does.
+func (f *repoFixture) worktree(id string) (path, branch string) {
+	f.t.Helper()
+	path, branch = filepath.Join(f.t.TempDir(), id), "atrui/"+id
+	mustGit(f.t, f.repo, "worktree", "add", "-q", "-b", branch, path, "main")
+	return path, branch
+}
+
+func (f *repoFixture) merge(id, worktree, branch string) (MergeResult, error) {
+	return f.board.CommitAndMerge(context.Background(), MergeRequest{
+		TicketID: id, WorktreePath: worktree, Branch: branch, Message: "feat(" + strings.ToLower(id) + "): add work",
+	})
+}
+
+func (f *repoFixture) mainSHA() string { return mustGit(f.t, f.repo, "rev-parse", "main") }
+
+func ticket(id, scope, acceptance string) string {
+	return fmt.Sprintf(`{"id":%q,"title":"ticket %s","role":"dev","file_scope":[%q],"acceptance_cmd":%q}`, id, id, scope, acceptance)
+}
+
+func TestMergeLandsWorkOnMainAfterAcceptancePasses(t *testing.T) {
+	f := newFixture(t, ticket("A", "pkg/a/", "test -f pkg/a/new.txt"))
+	wt, branch := f.worktree("A")
+	writeFile(t, filepath.Join(wt, "pkg/a/new.txt"), "new\n")
+
+	result, err := f.merge("A", wt, branch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.CommitSHA != f.mainSHA() {
+		t.Errorf("result sha %s, main is %s", result.CommitSHA, f.mainSHA())
+	}
+	if _, err := os.Stat(filepath.Join(f.repo, "pkg/a/new.txt")); err != nil {
+		t.Errorf("the merged file is not in the main checkout: %v", err)
+	}
+
+	commits, err := f.board.RecentCommits(5)
+	if err != nil || len(commits) != 2 {
+		t.Fatalf("commits %+v, err %v; want 2", commits, err)
+	}
+	if commits[0].Subject != "feat(a): add work" || commits[0].TicketID != "A" || commits[0].At.IsZero() {
+		t.Errorf("newest commit = %+v", commits[0])
+	}
+}
+
+func TestMergeRefusesChangesOutsideTheFileScope(t *testing.T) {
+	f := newFixture(t, ticket("A", "pkg/a/", ""))
+	wt, branch := f.worktree("A")
+	writeFile(t, filepath.Join(wt, "pkg/a/ok.txt"), "fine\n")
+	writeFile(t, filepath.Join(wt, "pkg/b/sneaky.txt"), "not mine\n")
+	before := f.mainSHA()
+
+	_, err := f.merge("A", wt, branch)
+	var violation *ScopeViolationError
+	if !errors.As(err, &violation) || !errors.Is(err, ErrOutOfScope) {
+		t.Fatalf("err = %v, want a ScopeViolationError", err)
+	}
+	if len(violation.Paths) != 1 || violation.Paths[0] != "pkg/b/sneaky.txt" {
+		t.Errorf("violating paths = %v", violation.Paths)
+	}
+	if f.mainSHA() != before {
+		t.Error("main moved even though the ticket broke its scope")
+	}
+}
+
+func TestMergeNeedsSomethingToCommit(t *testing.T) {
+	f := newFixture(t, ticket("A", "pkg/a/", ""))
+	wt, branch := f.worktree("A")
+	if _, err := f.merge("A", wt, branch); !errors.Is(err, ErrNothingToCommit) {
+		t.Errorf("err = %v, want ErrNothingToCommit", err)
+	}
+}
+
+func TestFailingAcceptanceKeepsMainUntouched(t *testing.T) {
+	f := newFixture(t, ticket("A", "pkg/a/", "echo tests are red; exit 3"))
+	wt, branch := f.worktree("A")
+	writeFile(t, filepath.Join(wt, "pkg/a/new.txt"), "new\n")
+	before := f.mainSHA()
+
+	_, err := f.merge("A", wt, branch)
+	var failure *AcceptanceError
+	if !errors.As(err, &failure) || !errors.Is(err, ErrAcceptanceFailed) {
+		t.Fatalf("err = %v, want an AcceptanceError", err)
+	}
+	if failure.ExitCode != 3 || !strings.Contains(failure.Output, "tests are red") {
+		t.Errorf("failure = %+v, want exit 3 with the command's output", failure)
+	}
+	if f.mainSHA() != before {
+		t.Error("main moved even though acceptance failed")
+	}
+	if _, statErr := os.Stat(filepath.Join(f.repo, "pkg/a/new.txt")); !os.IsNotExist(statErr) {
+		t.Error("failed work leaked into the main checkout")
+	}
+}
+
+func TestAcceptanceSeesTheRebasedTree(t *testing.T) {
+	// Another ticket lands first. This ticket's acceptance command checks for
+	// that file, so it only passes if the branch was rebased before testing.
+	f := newFixture(t, ticket("A", "pkg/a/", ""), ticket("B", "pkg/b/", "test -f pkg/a/new.txt"))
+	wtA, branchA := f.worktree("A")
+	wtB, branchB := f.worktree("B")
+	writeFile(t, filepath.Join(wtA, "pkg/a/new.txt"), "a\n")
+	writeFile(t, filepath.Join(wtB, "pkg/b/new.txt"), "b\n")
+
+	if _, err := f.merge("A", wtA, branchA); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.merge("B", wtB, branchB); err != nil {
+		t.Fatalf("B should be rebased onto A before its acceptance runs: %v", err)
+	}
+	if got := mustGit(t, f.repo, "rev-list", "--count", "main"); got != "3" {
+		t.Errorf("main has %s commits, want 3 in a straight line", got)
+	}
+}
+
+func TestParallelMergesAllLand(t *testing.T) {
+	var tickets []string
+	for i := 0; i < 5; i++ {
+		tickets = append(tickets, ticket(fmt.Sprintf("T%d", i), fmt.Sprintf("pkg/t%d/", i), ""))
+	}
+	f := newFixture(t, tickets...)
+
+	var wg sync.WaitGroup
+	for i := 0; i < 5; i++ {
+		id := fmt.Sprintf("T%d", i)
+		wt, branch := f.worktree(id)
+		writeFile(t, filepath.Join(wt, fmt.Sprintf("pkg/t%d/file.txt", i)), id)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := f.merge(id, wt, branch); err != nil {
+				t.Errorf("%s: %v", id, err)
+			}
+		}()
+	}
+	wg.Wait()
+
+	if got := mustGit(t, f.repo, "rev-list", "--count", "main"); got != "6" {
+		t.Errorf("main has %s commits, want 6", got)
+	}
+	for i := 0; i < 5; i++ {
+		if _, err := os.Stat(filepath.Join(f.repo, fmt.Sprintf("pkg/t%d/file.txt", i))); err != nil {
+			t.Errorf("ticket %d's file is missing from main: %v", i, err)
+		}
+	}
+}
+
+func TestRebaseConflictIsReportedAndCleanedUp(t *testing.T) {
+	f := newFixture(t, ticket("A", "pkg/", ""))
+	wt, branch := f.worktree("A")
+	writeFile(t, filepath.Join(wt, "pkg/shared.txt"), "from the ticket\n")
+
+	// Meanwhile someone commits a different version of the same file to main.
+	writeFile(t, filepath.Join(f.repo, "pkg/shared.txt"), "from main\n")
+	mustGit(t, f.repo, "add", "pkg/shared.txt")
+	mustGit(t, f.repo, "commit", "-q", "-m", "feat: add shared file")
+	before := f.mainSHA()
+
+	_, err := f.merge("A", wt, branch)
+	if !errors.Is(err, ErrMergeConflict) {
+		t.Fatalf("err = %v, want ErrMergeConflict", err)
+	}
+	if f.mainSHA() != before {
+		t.Error("main moved despite the conflict")
+	}
+	if status := mustGit(t, wt, "status", "--porcelain"); status != "" {
+		t.Errorf("worktree was left mid-rebase:\n%s", status)
+	}
+}
+
+func TestMergeRequiresTheMainCheckoutOnMain(t *testing.T) {
+	f := newFixture(t, ticket("A", "pkg/a/", ""))
+	wt, branch := f.worktree("A")
+	writeFile(t, filepath.Join(wt, "pkg/a/new.txt"), "new\n")
+	mustGit(t, f.repo, "switch", "-q", "-c", "elsewhere")
+
+	if _, err := f.merge("A", wt, branch); !errors.Is(err, ErrNotOnMain) {
+		t.Errorf("err = %v, want ErrNotOnMain", err)
+	}
+}
+
+func TestRevertCommitUndoesAMergedTicket(t *testing.T) {
+	f := newFixture(t, ticket("A", "pkg/a/", ""))
+	wt, branch := f.worktree("A")
+	writeFile(t, filepath.Join(wt, "pkg/a/new.txt"), "new\n")
+	merged, err := f.merge("A", wt, branch)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := f.board.RevertCommit(context.Background(), merged.CommitSHA); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(f.repo, "pkg/a/new.txt")); !os.IsNotExist(err) {
+		t.Errorf("the reverted file is still there: %v", err)
+	}
+	if subject := mustGit(t, f.repo, "log", "-1", "--format=%s"); subject != "revert: feat(a): add work" {
+		t.Errorf("newest commit = %q, want a conventional revert commit", subject)
+	}
+	if branches := mustGit(t, f.repo, "branch", "--list", "atrui/revert-*"); branches != "" {
+		t.Errorf("temporary revert branch left behind: %q", branches)
+	}
+	if list := mustGit(t, f.repo, "worktree", "list"); strings.Count(list, "\n") != 1 {
+		t.Errorf("temporary worktrees left behind:\n%s", list)
+	}
+	if err := f.board.RevertCommit(context.Background(), "--abort"); err == nil {
+		t.Error("an option-looking hash must be rejected")
+	}
+}
+
+func TestBadMergeRequestsAreRejected(t *testing.T) {
+	f := newFixture(t, ticket("A", "pkg/a/", ""))
+	wt, _ := f.worktree("A")
+	ctx := context.Background()
+
+	cases := map[string]MergeRequest{
+		"option as branch":  {TicketID: "A", WorktreePath: wt, Branch: "--evil", Message: "m"},
+		"no message":        {TicketID: "A", WorktreePath: wt, Branch: "atrui/A"},
+		"no worktree":       {TicketID: "A", Branch: "atrui/A", Message: "m"},
+		"wrong branch name": {TicketID: "A", WorktreePath: wt, Branch: "atrui/other", Message: "m"},
+	}
+	for name, req := range cases {
+		writeFile(t, filepath.Join(wt, "pkg/a/x.txt"), "x")
+		if _, err := f.board.CommitAndMerge(ctx, req); err == nil {
+			t.Errorf("%s: expected an error", name)
+		}
+	}
+	if _, err := f.board.CommitAndMerge(ctx, MergeRequest{TicketID: "nope", WorktreePath: wt, Branch: "atrui/A", Message: "m"}); !errors.Is(err, ErrUnknownTicket) {
+		t.Errorf("unknown ticket: err = %v", err)
+	}
+}
+
+func TestBoardWithoutRepoCannotMerge(t *testing.T) {
+	board, _ := writeBoard(t, poolTicket)
+	if _, err := board.CommitAndMerge(context.Background(), MergeRequest{TicketID: "A"}); !errors.Is(err, ErrNoRepo) {
+		t.Errorf("CommitAndMerge err = %v, want ErrNoRepo", err)
+	}
+	if err := board.RevertCommit(context.Background(), "abc1234"); !errors.Is(err, ErrNoRepo) {
+		t.Errorf("RevertCommit err = %v, want ErrNoRepo", err)
+	}
+	if commits, err := board.RecentCommits(5); err != nil || len(commits) != 0 {
+		t.Errorf("RecentCommits = %v, %v; want empty", commits, err)
+	}
+}
+
+func TestRecentCommitsOfAnEmptyRepository(t *testing.T) {
+	isolateGit(t)
+	repo := t.TempDir()
+	mustGit(t, repo, "init", "-q", "-b", "main")
+	path := filepath.Join(t.TempDir(), "TASKS.jsonl")
+	writeFile(t, path, poolTicket+"\n")
+	board, err := OpenRepo(path, repo, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if commits, err := board.RecentCommits(5); err != nil || len(commits) != 0 {
+		t.Errorf("RecentCommits = %v, %v; want an empty history, not an error", commits, err)
+	}
+}
