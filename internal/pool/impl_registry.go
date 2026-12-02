@@ -42,8 +42,9 @@ func (s *seatState) forgetOldUses(now time.Time) {
 	s.uses = keep
 }
 
-// registry is the in-memory Pool. The clock is injectable so tests can move
-// time forward without sleeping.
+// registry is the Pool implementation: all seat state lives in memory, behind
+// one lock. The clock is injectable so tests can move time forward without
+// sleeping. Which seat to hand out is decided in impl_scheduler.go.
 type registry struct {
 	mu    sync.Mutex
 	now   func() time.Time
@@ -60,39 +61,25 @@ func newRegistry(roster []Seat, now func() time.Time) *registry {
 	return r
 }
 
-func (r *registry) AcquireSeat(role Role) (Seat, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	now := r.now()
+// The three mutations below are the only places a seat's state changes. They
+// are called with the lock held.
 
-	chosen := r.leastUsedFree(role, now)
-	if chosen == nil && role != RoleReserve {
-		chosen = r.leastUsedFree(RoleReserve, now) // hot-swap to a spare
-	}
-	if chosen == nil {
-		return Seat{}, fmt.Errorf("%w for role %q", ErrNoSeatAvailable, role)
-	}
-
-	chosen.forgetOldUses(now)
-	chosen.busy = true
-	chosen.uses = append(chosen.uses, now)
-	return r.snapshot(chosen, now), nil
+func (r *registry) markAcquired(s *seatState, now time.Time) error {
+	s.forgetOldUses(now)
+	s.busy = true
+	s.uses = append(s.uses, now)
+	return nil
 }
 
-// leastUsedFree picks the free seat of a role that worked least recently-hard,
-// so load spreads evenly. Ties go to the earlier seat in the roster.
-func (r *registry) leastUsedFree(role Role, now time.Time) *seatState {
-	var best *seatState
-	for _, id := range r.order {
-		s := r.seats[id]
-		if s.seat.Role != role || !s.available(now) {
-			continue
-		}
-		if best == nil || s.recentUses(now) < best.recentUses(now) {
-			best = s
-		}
-	}
-	return best
+func (r *registry) markCooldown(s *seatState, until time.Time, reason string) error {
+	s.cooldownUntil = until
+	s.cooldownReason = reason
+	return nil
+}
+
+func (r *registry) markReleased(s *seatState) error {
+	s.busy = false
+	return nil
 }
 
 func (r *registry) MarkCooldown(seatID string, until time.Time, reason string) error {
@@ -106,9 +93,7 @@ func (r *registry) MarkCooldown(seatID string, until time.Time, reason string) e
 	if !until.After(r.now()) {
 		return ErrInvalidCooldown
 	}
-	s.cooldownUntil = until
-	s.cooldownReason = reason
-	return nil
+	return r.markCooldown(s, until, reason)
 }
 
 func (r *registry) ReleaseSeat(seatID string) error {
@@ -119,8 +104,7 @@ func (r *registry) ReleaseSeat(seatID string) error {
 	if !ok {
 		return fmt.Errorf("%w: %q", ErrUnknownSeat, seatID)
 	}
-	s.busy = false
-	return nil
+	return r.markReleased(s)
 }
 
 func (r *registry) ListSeats() []Seat {
