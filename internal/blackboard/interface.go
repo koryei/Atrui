@@ -1,6 +1,8 @@
 // Package blackboard is the shared to-do board all agents work from. Tickets
 // live in a plain text file (TASKS.jsonl, one JSON ticket per line) so humans
-// can read and edit them and git can track them.
+// can read and edit them and git can track them. The file is re-read on every
+// operation, so tickets added by hand while the daemon runs are picked up and
+// never overwritten.
 //
 // The board decides which ticket is safe to start next: its dependencies must
 // be done and its file scope must not overlap any ticket already in progress.
@@ -13,6 +15,8 @@ package blackboard
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 )
 
@@ -88,12 +92,20 @@ type Board interface {
 	// humans, for example the reason a ticket was blocked.
 	MarkStatus(id string, status Status, note string) error
 
-	// CommitAndMerge runs the ticket's test gate, then fast-forward merges its
-	// branch.
+	// CommitAndMerge commits the agent's work (every changed file must be inside
+	// the ticket's file scope), rebases it onto main, runs the ticket's
+	// acceptance command, and fast-forward merges it into main. If anything
+	// fails, main is left untouched. It needs a board opened with OpenRepo.
 	CommitAndMerge(ctx context.Context, req MergeRequest) (MergeResult, error)
 
 	// RevertCommit undoes a merged commit with `git revert`.
 	RevertCommit(ctx context.Context, sha string) error
+
+	// Requeue puts a ticket back on the queue as todo, for example after a
+	// rate limit (not the ticket's fault) or after a human unblocks it.
+	// By default the attempt that was just spent is given back; with
+	// resetAttempts the ticket starts again from zero attempts.
+	Requeue(id, note string, resetAttempts bool) error
 
 	// ListTickets returns every ticket in file order.
 	ListTickets() ([]Ticket, error)
@@ -107,6 +119,51 @@ var (
 	ErrNoRunnableTicket = errors.New("no runnable ticket")
 	ErrUnknownTicket    = errors.New("unknown ticket")
 	ErrInvalidStatus    = errors.New("invalid status")
-	// ErrNotImplemented marks the git operations that are still Pass 1 stubs.
+	// ErrNotImplemented marks the git operations that are still stubs.
 	ErrNotImplemented = errors.New("not implemented yet")
+
+	// ErrNoRepo: the board was opened without a git repository, so it cannot merge.
+	ErrNoRepo = errors.New("board has no git repository")
+	// ErrNotOnMain: the main checkout is not on the main branch, so a
+	// fast-forward merge would land somewhere unexpected.
+	ErrNotOnMain = errors.New("main checkout is not on the main branch")
+	// ErrNothingToCommit: the agent finished without changing any files.
+	ErrNothingToCommit = errors.New("nothing to commit")
+	// ErrOutOfScope: the agent changed files outside the ticket's file scope.
+	// The error is a *ScopeViolationError listing them.
+	ErrOutOfScope = errors.New("changes outside the ticket's file scope")
+	// ErrMergeConflict: the branch could not be rebased onto main or
+	// fast-forwarded. Nothing was merged.
+	ErrMergeConflict = errors.New("merge conflict")
+	// ErrAcceptanceFailed: the ticket's acceptance command did not pass.
+	// The error is an *AcceptanceError carrying the command's output.
+	ErrAcceptanceFailed = errors.New("acceptance command failed")
 )
+
+// ScopeViolationError lists the files a ticket changed outside its file scope.
+type ScopeViolationError struct {
+	Paths []string
+}
+
+func (e *ScopeViolationError) Error() string {
+	return "changed files outside the file scope: " + strings.Join(e.Paths, ", ")
+}
+
+func (e *ScopeViolationError) Unwrap() error { return ErrOutOfScope }
+
+// AcceptanceError reports a failed acceptance command. Output holds the end of
+// what the command printed, which usually names the failing test.
+type AcceptanceError struct {
+	Cmd      string
+	ExitCode int // -1 when the command timed out
+	Output   string
+}
+
+func (e *AcceptanceError) Error() string {
+	if e.ExitCode < 0 {
+		return fmt.Sprintf("acceptance command %q timed out", e.Cmd)
+	}
+	return fmt.Sprintf("acceptance command %q exited with code %d", e.Cmd, e.ExitCode)
+}
+
+func (e *AcceptanceError) Unwrap() error { return ErrAcceptanceFailed }
