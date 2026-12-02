@@ -1,11 +1,13 @@
 package blackboard
 
 import (
-	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -135,16 +137,95 @@ func TestBadLineErrorNamesTheLine(t *testing.T) {
 	}
 }
 
-func TestGitOperationsAreStubbed(t *testing.T) {
-	board, _ := writeBoard(t, poolTicket)
+func TestMarkStatusKeepsTicketsAddedByHandMeanwhile(t *testing.T) {
+	board, path := writeBoard(t, poolTicket)
 
-	if _, err := board.CommitAndMerge(context.Background(), MergeRequest{TicketID: "A"}); !errors.Is(err, ErrNotImplemented) {
-		t.Errorf("CommitAndMerge err = %v", err)
+	// A human (or the orchestrator) appends a ticket while the daemon is running.
+	file, _ := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
+	file.WriteString(webTicket + "\n")
+	file.Close()
+
+	if err := board.MarkStatus("A", StatusDone, ""); err != nil {
+		t.Fatal(err)
 	}
-	if err := board.RevertCommit(context.Background(), "abc123"); !errors.Is(err, ErrNotImplemented) {
-		t.Errorf("RevertCommit err = %v", err)
+	tickets, _ := board.ListTickets()
+	if len(tickets) != 2 || tickets[1].ID != "C" || tickets[0].Status != StatusDone {
+		t.Errorf("tickets = %+v; the hand-added ticket must survive", tickets)
 	}
-	if commits, err := board.RecentCommits(5); err != nil || len(commits) != 0 {
-		t.Errorf("RecentCommits = %v, %v; want empty", commits, err)
+}
+
+func TestBrokenFileIsReportedNotOverwritten(t *testing.T) {
+	board, path := writeBoard(t, poolTicket)
+	file, _ := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
+	file.WriteString("{half-typed\n")
+	file.Close()
+	before, _ := os.ReadFile(path)
+
+	if err := board.MarkStatus("A", StatusDone, ""); err == nil {
+		t.Fatal("expected an error while the file is invalid")
+	}
+	if _, err := board.NextRunnableTicket(); err == nil {
+		t.Error("expected an error from NextRunnableTicket too")
+	}
+	if after, _ := os.ReadFile(path); string(after) != string(before) {
+		t.Errorf("the file was changed despite the error:\n%s", after)
+	}
+}
+
+func TestConcurrentUpdatesAreNotLost(t *testing.T) {
+	var lines []string
+	for i := 0; i < 20; i++ {
+		lines = append(lines, fmt.Sprintf(`{"id":"T%d","title":"t","role":"dev","file_scope":["d%d/"]}`, i, i))
+	}
+	board, _ := writeBoard(t, lines...)
+
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := board.MarkStatus(fmt.Sprintf("T%d", i), StatusDone, "ok"); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+
+	tickets, _ := board.ListTickets()
+	for _, tk := range tickets {
+		if tk.Status != StatusDone {
+			t.Errorf("ticket %s is %s; an update was lost", tk.ID, tk.Status)
+		}
+	}
+}
+
+func TestRequeueGivesTheAttemptBackOrResets(t *testing.T) {
+	board, _ := writeBoard(t, poolTicket)
+	board.MarkStatus("A", StatusInProgress, "")
+	board.MarkStatus("A", StatusInProgress, "")
+
+	if err := board.Requeue("A", "429, retrying elsewhere", false); err != nil {
+		t.Fatal(err)
+	}
+	tickets, _ := board.ListTickets()
+	if got := tickets[0]; got.Status != StatusTodo || got.Attempts != 1 || got.Note != "429, retrying elsewhere" {
+		t.Errorf("after requeue = %+v, want todo with one attempt left", got)
+	}
+
+	board.Requeue("A", "human said retry", true)
+	if tickets, _ = board.ListTickets(); tickets[0].Attempts != 0 {
+		t.Errorf("attempts = %d, want 0 after a reset", tickets[0].Attempts)
+	}
+	if err := board.Requeue("nope", "", false); !errors.Is(err, ErrUnknownTicket) {
+		t.Errorf("unknown ticket: err = %v", err)
+	}
+}
+
+func TestParseStatusZ(t *testing.T) {
+	out := " M pkg/a.go\x00?? pkg/new file.txt\x00R  pkg/new-name.go\x00pkg/old-name.go\x00"
+	got := parseStatusZ(out)
+	want := []string{"pkg/a.go", "pkg/new file.txt", "pkg/new-name.go", "pkg/old-name.go"}
+	if !slices.Equal(got, want) {
+		t.Errorf("parseStatusZ = %q, want %q", got, want)
 	}
 }

@@ -119,8 +119,6 @@ var (
 	ErrNoRunnableTicket = errors.New("no runnable ticket")
 	ErrUnknownTicket    = errors.New("unknown ticket")
 	ErrInvalidStatus    = errors.New("invalid status")
-	// ErrNotImplemented marks the git operations that are still stubs.
-	ErrNotImplemented = errors.New("not implemented yet")
 
 	// ErrNoRepo: the board was opened without a git repository, so it cannot merge.
 	ErrNoRepo = errors.New("board has no git repository")

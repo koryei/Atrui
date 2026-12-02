@@ -1,0 +1,236 @@
+package blackboard
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+var (
+	branchName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]*$`)
+	commitHash = regexp.MustCompile(`^[0-9a-fA-F]{7,40}$`)
+)
+
+// CommitAndMerge lands one finished ticket on main, or lands nothing.
+//
+// Steps, all inside one lock so main cannot move underneath them:
+//  1. Commit the agent's work, checking every file is inside the ticket's scope.
+//  2. Rebase the branch onto the latest main.
+//  3. Run the acceptance command on exactly the tree that is about to land.
+//  4. Fast-forward main to the branch.
+//
+// The acceptance command runs BEFORE main is touched, so a failing ticket never
+// reaches main and there is nothing to undo. (This is why no automatic revert is
+// needed; RevertCommit exists for problems found later.) Merges happen one at a
+// time, so a long acceptance command makes other finished tickets wait.
+func (s *store) CommitAndMerge(ctx context.Context, req MergeRequest) (MergeResult, error) {
+	if s.repo == "" {
+		return MergeResult{}, ErrNoRepo
+	}
+	if err := validateMergeRequest(req); err != nil {
+		return MergeResult{}, err
+	}
+	ticket, err := s.find(req.TicketID)
+	if err != nil {
+		return MergeResult{}, err
+	}
+
+	s.mergeMu.Lock()
+	defer s.mergeMu.Unlock()
+
+	if err := s.requireOnMain(ctx); err != nil {
+		return MergeResult{}, err
+	}
+	if err := s.commitTicketWork(ctx, ticket, req); err != nil {
+		return MergeResult{}, err
+	}
+	if err := s.rebaseOntoMain(ctx, req.WorktreePath); err != nil {
+		return MergeResult{}, err
+	}
+	if ticket.AcceptanceCmd != "" {
+		if err := runAcceptance(ctx, req.WorktreePath, ticket.AcceptanceCmd); err != nil {
+			return MergeResult{}, err
+		}
+	}
+	if _, err := git(ctx, s.repo, "merge", "--ff-only", "--quiet", req.Branch); err != nil {
+		return MergeResult{}, fmt.Errorf("%w: %v", ErrMergeConflict, err)
+	}
+
+	sha, err := gitText(ctx, s.repo, "rev-parse", "HEAD")
+	if err != nil {
+		return MergeResult{}, err
+	}
+	return MergeResult{CommitSHA: sha, MergedAt: time.Now()}, nil
+}
+
+func validateMergeRequest(req MergeRequest) error {
+	switch {
+	case req.TicketID == "" || req.WorktreePath == "" || strings.TrimSpace(req.Message) == "":
+		return errors.New("merge request needs a ticket id, a worktree path and a commit message")
+	case !branchName.MatchString(req.Branch):
+		return fmt.Errorf("invalid branch name %q", req.Branch)
+	}
+	return nil
+}
+
+// find loads one ticket fresh from the file.
+func (s *store) find(id string) (Ticket, error) {
+	tickets, err := s.ListTickets()
+	if err != nil {
+		return Ticket{}, err
+	}
+	index := slices.IndexFunc(tickets, func(t Ticket) bool { return t.ID == id })
+	if index < 0 {
+		return Ticket{}, fmt.Errorf("%w: %q", ErrUnknownTicket, id)
+	}
+	return tickets[index], nil
+}
+
+// requireOnMain checks the main checkout is on the main branch. A fast-forward
+// merge changes whatever branch is checked out, so landing on the wrong one
+// would be a quiet disaster.
+func (s *store) requireOnMain(ctx context.Context) error {
+	current, err := gitText(ctx, s.repo, "branch", "--show-current")
+	if err != nil {
+		return err
+	}
+	if current != s.mainBranch {
+		return fmt.Errorf("%w: %s is on %q, expected %q", ErrNotOnMain, s.repo, current, s.mainBranch)
+	}
+	return nil
+}
+
+// rebaseOntoMain replays the ticket's commits on top of the latest main. Scope
+// locks keep tickets apart, so this normally succeeds without conflicts. If it
+// does not, the rebase is aborted and the branch is left as it was.
+func (s *store) rebaseOntoMain(ctx context.Context, worktree string) error {
+	if _, err := gitAs(ctx, worktree, "rebase", s.mainBranch); err != nil {
+		git(ctx, worktree, "rebase", "--abort")
+		return fmt.Errorf("%w: %v", ErrMergeConflict, err)
+	}
+	return nil
+}
+
+// RevertCommit undoes a commit on main with `git revert`, which adds a new
+// commit rather than rewriting history.
+//
+// Like every other change, the revert is made on a temporary branch in its own
+// worktree and then fast-forwarded onto main. Nothing is ever committed
+// straight onto main, which keeps it compatible with repositories that forbid
+// that, and the main checkout is not disturbed until the final fast-forward.
+func (s *store) RevertCommit(ctx context.Context, sha string) error {
+	if s.repo == "" {
+		return ErrNoRepo
+	}
+	if !commitHash.MatchString(sha) {
+		return fmt.Errorf("invalid commit hash %q", sha)
+	}
+
+	s.mergeMu.Lock()
+	defer s.mergeMu.Unlock()
+
+	if err := s.requireOnMain(ctx); err != nil {
+		return err
+	}
+	full, err := gitText(ctx, s.repo, "rev-parse", "--verify", sha+"^{commit}")
+	if err != nil {
+		return err
+	}
+	subject, err := gitText(ctx, s.repo, "log", "-1", "--format=%s", full)
+	if err != nil {
+		return err
+	}
+
+	folder, err := os.MkdirTemp("", "atrui-revert-")
+	if err != nil {
+		return fmt.Errorf("create revert folder: %w", err)
+	}
+	worktree, branch := filepath.Join(folder, "wt"), "atrui/revert-"+full[:12]
+	if _, err := git(ctx, s.repo, "worktree", "add", "-q", "-b", branch, worktree, s.mainBranch); err != nil {
+		os.RemoveAll(folder)
+		return err
+	}
+	// Always remove the temporary worktree and branch, even after a failure.
+	defer func() {
+		cleanup := context.WithoutCancel(ctx)
+		git(cleanup, s.repo, "worktree", "remove", "--force", worktree)
+		git(cleanup, s.repo, "branch", "-D", branch)
+		os.RemoveAll(folder)
+	}()
+
+	if _, err := gitAs(ctx, worktree, "revert", "--no-commit", full); err != nil {
+		git(ctx, worktree, "revert", "--abort")
+		return err
+	}
+	if _, err := gitAs(ctx, worktree, "commit", "--quiet", "-m", revertSubject(subject), "-m", "This reverts commit "+full+"."); err != nil {
+		return err
+	}
+	if _, err := git(ctx, s.repo, "merge", "--ff-only", "--quiet", branch); err != nil {
+		return fmt.Errorf("%w: %v", ErrMergeConflict, err)
+	}
+	return nil
+}
+
+// revertSubject builds a Conventional Commits subject for a revert, at most 72
+// characters long.
+func revertSubject(original string) string {
+	subject := "revert: " + original
+	if len(subject) > 72 {
+		subject = subject[:69] + "..."
+	}
+	return subject
+}
+
+// RecentCommits reads the newest commits on main. A repository with no commits
+// yet simply has no history; that is not an error.
+func (s *store) RecentCommits(limit int) ([]Commit, error) {
+	if s.repo == "" {
+		return nil, nil
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 10
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	// Fields are separated by 0x1f and commits by 0x1e, which never occur in text.
+	const format = "%H%x1f%s%x1f%aI%x1f%(trailers:key=Atrui-Ticket,valueonly)%x1e"
+	out, err := git(ctx, s.repo, "log", "-n", fmt.Sprint(limit), "--format="+format, s.mainBranch, "--")
+	if err != nil {
+		if noHistory(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+
+	var commits []Commit
+	for _, record := range strings.Split(out, "\x1e") {
+		fields := strings.Split(strings.TrimSpace(record), "\x1f")
+		if len(fields) < 3 || fields[0] == "" {
+			continue
+		}
+		at, _ := time.Parse(time.RFC3339, fields[2])
+		c := Commit{SHA: fields[0], Subject: fields[1], At: at}
+		if len(fields) > 3 {
+			c.TicketID = strings.TrimSpace(fields[3])
+		}
+		commits = append(commits, c)
+	}
+	return commits, nil
+}
+
+func noHistory(err error) bool {
+	msg := err.Error()
+	for _, phrase := range []string{"unknown revision", "bad revision", "does not have any commits", "ambiguous argument", "bad default revision"} {
+		if strings.Contains(msg, phrase) {
+			return true
+		}
+	}
+	return false
+}
