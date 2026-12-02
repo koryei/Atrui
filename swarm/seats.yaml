@@ -1,0 +1,47 @@
+# Atrui seat roster
+#
+# A "seat" is one AI subscription login (for example one ChatGPT Business seat).
+# Atrui hands seats out to agents and, when a seat hits its rate limit, swaps
+# in a reserve seat so work never stops.
+#
+# This file holds NO credentials. Each seat points at its own private "home"
+# folder, and the login for that seat lives inside that folder. Create it once:
+#   Codex seats:  CODEX_HOME=<home> codex login
+#   Claude seats: CLAUDE_CONFIG_DIR=<home> claude login
+#
+# Roles:
+#   orchestrator  plans the work and splits it into tickets
+#   dev           writes the code
+#   design        works on UI and the dashboard
+#   qa            writes tests and reviews finished work
+#   reserve       idle spares; used automatically when a role runs out of seats
+seats:
+  # --- orchestrators (2) ---
+  - { id: orch-01, role: orchestrator, provider: claude, home: "~/.atrui/seats/orch-01" }
+  - { id: orch-02, role: orchestrator, provider: claude, home: "~/.atrui/seats/orch-02" }
+
+  # --- developers (8) ---
+  - { id: dev-01, role: dev, provider: codex, home: "~/.atrui/seats/dev-01" }
+  - { id: dev-02, role: dev, provider: codex, home: "~/.atrui/seats/dev-02" }
+  - { id: dev-03, role: dev, provider: codex, home: "~/.atrui/seats/dev-03" }
+  - { id: dev-04, role: dev, provider: codex, home: "~/.atrui/seats/dev-04" }
+  - { id: dev-05, role: dev, provider: codex, home: "~/.atrui/seats/dev-05" }
+  - { id: dev-06, role: dev, provider: codex, home: "~/.atrui/seats/dev-06" }
+  - { id: dev-07, role: dev, provider: codex, home: "~/.atrui/seats/dev-07" }
+  - { id: dev-08, role: dev, provider: codex, home: "~/.atrui/seats/dev-08" }
+
+  # --- designers (3) ---
+  - { id: design-01, role: design, provider: codex, home: "~/.atrui/seats/design-01" }
+  - { id: design-02, role: design, provider: codex, home: "~/.atrui/seats/design-02" }
+  - { id: design-03, role: design, provider: codex, home: "~/.atrui/seats/design-03" }
+
+  # --- QA (3) ---
+  - { id: qa-01, role: qa, provider: codex, home: "~/.atrui/seats/qa-01" }
+  - { id: qa-02, role: qa, provider: codex, home: "~/.atrui/seats/qa-02" }
+  - { id: qa-03, role: qa, provider: codex, home: "~/.atrui/seats/qa-03" }
+
+  # --- reserve (4) ---
+  - { id: reserve-01, role: reserve, provider: codex, home: "~/.atrui/seats/reserve-01" }
+  - { id: reserve-02, role: reserve, provider: codex, home: "~/.atrui/seats/reserve-02" }
+  - { id: reserve-03, role: reserve, provider: codex, home: "~/.atrui/seats/reserve-03" }
+  - { id: reserve-04, role: reserve, provider: claude, home: "~/.atrui/seats/reserve-04" }
