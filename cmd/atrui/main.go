@@ -36,7 +36,9 @@ func main() {
 // run executes one invocation and returns the process exit code:
 // 0 for success, 1 for a failed command, 2 for a usage mistake.
 func run(args []string, stdout, stderr io.Writer) int {
-	commands := map[string]command{}
+	commands := map[string]command{
+		"init": runInit, // cmd:init
+	}
 
 	if len(args) == 0 {
 		fmt.Fprint(stderr, usage)
