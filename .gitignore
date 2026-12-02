@@ -1,0 +1,28 @@
+# Secrets and local config — never commit these
+.env
+.env.*
+!.env.example
+
+# Build output
+/atrui
+/atrui.exe
+/bin/
+/dist/
+/build/
+*.test
+*.out
+coverage.txt
+
+# Atrui runtime state (worktrees, seat homes with logins)
+/.atrui/
+
+# Dependencies
+node_modules/
+vendor/
+
+# Logs and OS / editor cruft
+*.log
+.DS_Store
+.idea/
+.vscode/
+*.swp
