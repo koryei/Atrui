@@ -37,7 +37,8 @@ func main() {
 // 0 for success, 1 for a failed command, 2 for a usage mistake.
 func run(args []string, stdout, stderr io.Writer) int {
 	commands := map[string]command{
-		"init": runInit, // cmd:init
+		"init":  runInit,  // cmd:init
+		"seats": runSeats, // cmd:seats
 	}
 
 	if len(args) == 0 {
