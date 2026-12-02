@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atrui status</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f6f7f9; --card: #fff; --text: #1b2330; --muted: #657084; --line: #e1e5ec;
+          --idle: #2f9e63; --busy: #d98a1c; --cooldown: #cf4b3f; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #11151c; --card: #181e28; --text: #e6ebf3; --muted: #8b97ab; --line: #28313f; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px 16px; background: var(--bg); color: var(--text);
+         font: 15px/1.5 system-ui, sans-serif; }
+  main { max-width: 960px; margin: 0 auto; }
+  header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+  h1 { margin: 0; font-size: 22px; }
+  h2 { margin: 28px 0 8px; font-size: 16px; }
+  #updated { color: var(--muted); font-size: 13px; }
+  #error { color: var(--cooldown); min-height: 1.5em; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; }
+  tr:last-child td { border-bottom: 0; }
+  .empty { padding: 12px; color: var(--muted); }
+  .state { font-weight: 600; }
+  .state.idle, .state.done { color: var(--idle); }
+  .state.busy, .state.in_progress { color: var(--busy); }
+  .state.cooldown, .state.blocked { color: var(--cooldown); }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Atrui</h1><span id="updated">Loading…</span></header>
+  <div id="error" role="status"></div>
+  <h2>Seats</h2><div class="card" id="seats"></div>
+  <h2>Tickets</h2><div class="card" id="tickets"></div>
+  <h2>Active worktrees</h2><div class="card" id="worktrees"></div>
+  <h2>Recent commits</h2><div class="card" id="commits"></div>
+</main>
+<script>
+// Everything from the server is inserted with textContent, never innerHTML,
+// so ticket titles or commit messages can never inject markup into the page.
+function cell(text, className) {
+  const td = document.createElement("td");
+  td.textContent = text;
+  if (className) td.className = className;
+  return td;
+}
+
+function render(id, columns, rows, emptyText) {
+  const box = document.getElementById(id);
+  box.replaceChildren();
+  if (!rows.length) {
+    const p = document.createElement("div");
+    p.className = "empty";
+    p.textContent = emptyText;
+    box.append(p);
+    return;
+  }
+  const table = document.createElement("table");
+  const head = table.createTHead().insertRow();
+  for (const c of columns) {
+    const th = document.createElement("th");
+    th.textContent = c.title;
+    head.append(th);
+  }
+  const body = table.createTBody();
+  for (const row of rows) {
+    const tr = body.insertRow();
+    for (const c of columns) tr.append(cell(c.value(row), c.cls ? c.cls(row) : ""));
+  }
+  box.append(table);
+}
+
+function countdown(iso) {
+  if (!iso) return "";
+  const seconds = Math.round((new Date(iso) - Date.now()) / 1000);
+  if (seconds <= 0) return "ending";
+  return Math.floor(seconds / 60) + "m " + (seconds % 60) + "s left";
+}
+
+function show(s) {
+  render("seats", [
+    { title: "Seat", value: r => r.id }, { title: "Role", value: r => r.role },
+    { title: "Provider", value: r => r.provider },
+    { title: "State", value: r => r.state, cls: r => "state " + r.state },
+    { title: "Cooldown", value: r => countdown(r.cooldown_until) + (r.cooldown_reason ? " (" + r.cooldown_reason + ")" : "") },
+    { title: "Used (5h)", value: r => r.usage_in_window },
+  ], s.seats || [], "No seats loaded.");
+  render("tickets", [
+    { title: "ID", value: r => r.id }, { title: "Title", value: r => r.title },
+    { title: "Role", value: r => r.role },
+    { title: "Status", value: r => r.status.replace("_", " "), cls: r => "state " + r.status },
+    { title: "Attempts", value: r => r.attempts },
+  ], s.tickets || [], "No tickets.");
+  render("worktrees", [
+    { title: "Ticket", value: r => r.ticket_id }, { title: "Branch", value: r => r.branch },
+    { title: "Scope", value: r => (r.file_scope || []).join(", ") },
+  ], s.worktrees || [], "No active worktrees.");
+  render("commits", [
+    { title: "Commit", value: r => r.sha.slice(0, 7) }, { title: "Subject", value: r => r.subject },
+    { title: "Ticket", value: r => r.ticket_id || "" },
+    { title: "When", value: r => new Date(r.at).toLocaleString() },
+  ], s.commits || [], "No commits yet.");
+  document.getElementById("updated").textContent = "Updated " + new Date(s.generated_at).toLocaleTimeString();
+}
+
+async function refresh() {
+  const error = document.getElementById("error");
+  try {
+    const response = await fetch("/api/status", { cache: "no-store" });
+    if (!response.ok) throw new Error("server answered " + response.status);
+    show(await response.json());
+    error.textContent = "";
+  } catch (e) {
+    error.textContent = "Could not refresh: " + e.message;
+  }
+}
+
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>
