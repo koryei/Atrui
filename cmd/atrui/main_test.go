@@ -60,7 +60,7 @@ func TestSeatsListsTheWholeRoster(t *testing.T) {
 	if lines := strings.Count(strings.TrimSpace(stdout), "\n") + 1; lines != 21 {
 		t.Errorf("printed %d lines, want 21:\n%s", lines, stdout)
 	}
-	for _, want := range []string{"orch-01", "reserve-04", "idle"} {
+	for _, want := range []string{"orch-01", "reserve-04", "ready"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("output is missing %q", want)
 		}
@@ -74,7 +74,7 @@ func TestStatusSummarisesSeatsAndTickets(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("code %d: %s", code, stderr)
 	}
-	for _, want := range []string{"20 total | 20 idle", "5 total | 5 todo", "T-001"} {
+	for _, want := range []string{"20 total | 20 ready", "5 total | 5 todo", "T-001"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("output is missing %q:\n%s", want, stdout)
 		}

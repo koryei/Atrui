@@ -6,7 +6,7 @@
 <title>Atrui status</title>
 <style>
   :root { color-scheme: light dark; --bg: #f6f7f9; --card: #fff; --text: #1b2330; --muted: #657084; --line: #e1e5ec;
-          --idle: #2f9e63; --busy: #d98a1c; --cooldown: #cf4b3f; }
+          --ready: #2f9e63; --busy: #d98a1c; --cooldown: #cf4b3f; }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #11151c; --card: #181e28; --text: #e6ebf3; --muted: #8b97ab; --line: #28313f; }
   }
@@ -26,7 +26,7 @@
   tr:last-child td { border-bottom: 0; }
   .empty { padding: 12px; color: var(--muted); }
   .state { font-weight: 600; }
-  .state.idle, .state.done { color: var(--idle); }
+  .state.ready, .state.done { color: var(--ready); }
   .state.busy, .state.in_progress { color: var(--busy); }
   .state.cooldown, .state.blocked { color: var(--cooldown); }
 </style>

@@ -90,8 +90,8 @@ func TestCooldownBlocksSeatUntilItExpires(t *testing.T) {
 	}
 
 	clock.advance(11 * time.Minute)
-	if got := findSeat(t, r, seat.ID); got.State != StateIdle {
-		t.Errorf("state after expiry = %s, want idle", got.State)
+	if got := findSeat(t, r, seat.ID); got.State != StateReady {
+		t.Errorf("state after expiry = %s, want ready", got.State)
 	}
 }
 

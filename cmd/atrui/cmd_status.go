@@ -34,8 +34,8 @@ func printSeatSummary(w io.Writer, seats []pool.Seat) {
 	for _, s := range seats {
 		byState[s.State]++
 	}
-	fmt.Fprintf(w, "Seats:   %d total | %d idle | %d busy | %d cooling down\n",
-		len(seats), byState[pool.StateIdle], byState[pool.StateBusy], byState[pool.StateCooldown])
+	fmt.Fprintf(w, "Seats:   %d total | %d ready | %d busy | %d cooling down\n",
+		len(seats), byState[pool.StateReady], byState[pool.StateBusy], byState[pool.StateCooldown])
 }
 
 func printTicketSummary(w io.Writer, tickets []blackboard.Ticket) {

@@ -150,7 +150,7 @@ func (r *registry) snapshot(s *seatState, now time.Time) Seat {
 	case s.busy:
 		view.State = StateBusy
 	default:
-		view.State = StateIdle
+		view.State = StateReady
 	}
 	return view
 }

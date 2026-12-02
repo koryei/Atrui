@@ -39,7 +39,7 @@ type State string
 
 // The states a seat can be in. A seat that is cooling down wins over busy.
 const (
-	StateIdle     State = "idle"
+	StateReady    State = "ready"
 	StateBusy     State = "busy"
 	StateCooldown State = "cooldown"
 )

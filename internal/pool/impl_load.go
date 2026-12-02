@@ -26,7 +26,7 @@ type rosterEntry struct {
 }
 
 // Load reads a seats.yaml roster and returns a ready-to-use Pool. Every seat
-// starts out idle. Typos in the file (unknown keys, bad roles, duplicate IDs)
+// starts out ready. Typos in the file (unknown keys, bad roles, duplicate IDs)
 // are reported instead of silently ignored.
 func Load(path string) (Pool, error) {
 	data, err := os.ReadFile(path)
