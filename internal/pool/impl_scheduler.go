@@ -51,3 +51,30 @@ func (r *registry) leastUsedFree(role Role, now time.Time) *seatState {
 	}
 	return best
 }
+
+// HotSwap handles a seat that just hit its rate limit. In one step it parks the
+// failing seat until `until`, frees it, and hands back a replacement for
+// `role` (a spare if the role has none left).
+//
+// The failing seat is parked even when no replacement exists: the caller then
+// gets ErrNoSeatAvailable and can put the ticket back on the queue.
+func (r *registry) HotSwap(failedSeatID string, role Role, until time.Time, reason string) (Seat, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := r.now()
+
+	failed, ok := r.seats[failedSeatID]
+	if !ok {
+		return Seat{}, fmt.Errorf("%w: %q", ErrUnknownSeat, failedSeatID)
+	}
+	if !until.After(now) {
+		return Seat{}, ErrInvalidCooldown
+	}
+	if err := r.markCooldown(failed, until, reason); err != nil {
+		return Seat{}, err
+	}
+	if err := r.markReleased(failed); err != nil {
+		return Seat{}, err
+	}
+	return r.acquireLocked(role, now)
+}
