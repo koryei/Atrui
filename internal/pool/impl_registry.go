@@ -43,13 +43,16 @@ func (s *seatState) forgetOldUses(now time.Time) {
 }
 
 // registry is the Pool implementation: all seat state lives in memory, behind
-// one lock. The clock is injectable so tests can move time forward without
-// sleeping. Which seat to hand out is decided in impl_scheduler.go.
+// one lock, which keeps seat hand-out fast. When a store is attached, every
+// change is written to it first, so a restart picks up where this run stopped.
+// The clock is injectable so tests can move time forward without sleeping.
+// Which seat to hand out is decided in impl_scheduler.go.
 type registry struct {
 	mu    sync.Mutex
 	now   func() time.Time
 	order []string // seat IDs in roster order
 	seats map[string]*seatState
+	store *sqliteStore // nil for a purely in-memory pool
 }
 
 func newRegistry(roster []Seat, now func() time.Time) *registry {
@@ -61,10 +64,29 @@ func newRegistry(roster []Seat, now func() time.Time) *registry {
 	return r
 }
 
+// restore applies state read back from the database. Seats the database does
+// not know about keep their fresh defaults.
+func (r *registry) restore(saved map[string]persistedSeat) {
+	for id, p := range saved {
+		if s, ok := r.seats[id]; ok {
+			s.busy = p.busy
+			s.cooldownUntil = p.cooldownUntil
+			s.cooldownReason = p.cooldownReason
+			s.uses = p.uses
+		}
+	}
+}
+
 // The three mutations below are the only places a seat's state changes. They
-// are called with the lock held.
+// are called with the lock held. With a store attached, the database write
+// comes first: if it fails, memory is left untouched and the error is returned.
 
 func (r *registry) markAcquired(s *seatState, now time.Time) error {
+	if r.store != nil {
+		if err := r.store.recordAcquire(s.seat.ID, now); err != nil {
+			return fmt.Errorf("save seat state: %w", err)
+		}
+	}
 	s.forgetOldUses(now)
 	s.busy = true
 	s.uses = append(s.uses, now)
@@ -72,12 +94,22 @@ func (r *registry) markAcquired(s *seatState, now time.Time) error {
 }
 
 func (r *registry) markCooldown(s *seatState, until time.Time, reason string) error {
+	if r.store != nil {
+		if err := r.store.recordCooldown(s.seat.ID, until, reason); err != nil {
+			return fmt.Errorf("save seat state: %w", err)
+		}
+	}
 	s.cooldownUntil = until
 	s.cooldownReason = reason
 	return nil
 }
 
 func (r *registry) markReleased(s *seatState) error {
+	if r.store != nil {
+		if err := r.store.recordRelease(s.seat.ID); err != nil {
+			return fmt.Errorf("save seat state: %w", err)
+		}
+	}
 	s.busy = false
 	return nil
 }
@@ -137,4 +169,14 @@ func (r *registry) snapshot(s *seatState, now time.Time) Seat {
 		view.State = StateReady
 	}
 	return view
+}
+
+// Close releases the database, if there is one. The pool must not be used afterwards.
+func (r *registry) Close() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.store == nil {
+		return nil
+	}
+	return r.store.Close()
 }
