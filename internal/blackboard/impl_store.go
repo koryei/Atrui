@@ -1,0 +1,179 @@
+package blackboard
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+)
+
+// store keeps the tickets in memory and mirrors every change to TASKS.jsonl.
+type store struct {
+	mu      sync.Mutex
+	path    string
+	tickets []Ticket
+}
+
+// readTickets parses a TASKS.jsonl file. A blank line is ignored; a malformed
+// line is reported with its line number.
+func readTickets(path string) ([]Ticket, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("open ticket file: %w", err)
+	}
+	defer file.Close()
+
+	var tickets []Ticket
+	scanner := bufio.NewScanner(file)
+	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024) // tickets can have long descriptions
+	for line := 1; scanner.Scan(); line++ {
+		text := strings.TrimSpace(scanner.Text())
+		if text == "" {
+			continue
+		}
+		var t Ticket
+		decoder := json.NewDecoder(strings.NewReader(text))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&t); err != nil {
+			return nil, fmt.Errorf("%s line %d: %w", path, line, err)
+		}
+		tickets = append(tickets, t)
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("read ticket file: %w", err)
+	}
+	return validateTickets(tickets)
+}
+
+// validateTickets fills in defaults and rejects boards that can never work,
+// such as duplicate IDs or a dependency on a ticket that does not exist.
+func validateTickets(tickets []Ticket) ([]Ticket, error) {
+	ids := make(map[string]bool, len(tickets))
+	for i := range tickets {
+		t := &tickets[i]
+		if t.Status == "" {
+			t.Status = StatusTodo
+		}
+		switch {
+		case t.ID == "":
+			return nil, fmt.Errorf("ticket #%d has no id", i+1)
+		case ids[t.ID]:
+			return nil, fmt.Errorf("duplicate ticket id %q", t.ID)
+		case strings.TrimSpace(t.Title) == "" || strings.TrimSpace(t.Role) == "":
+			return nil, fmt.Errorf("ticket %s needs a title and a role", t.ID)
+		case len(t.FileScope) == 0:
+			return nil, fmt.Errorf("ticket %s needs a file_scope", t.ID)
+		case !validStatus(t.Status):
+			return nil, fmt.Errorf("ticket %s: %w %q", t.ID, ErrInvalidStatus, t.Status)
+		}
+		ids[t.ID] = true
+	}
+	for _, t := range tickets {
+		for _, dep := range t.DependsOn {
+			if !ids[dep] {
+				return nil, fmt.Errorf("ticket %s depends on unknown ticket %q", t.ID, dep)
+			}
+		}
+	}
+	return tickets, nil
+}
+
+func validStatus(s Status) bool {
+	switch s {
+	case StatusTodo, StatusInProgress, StatusDone, StatusBlocked:
+		return true
+	}
+	return false
+}
+
+func (s *store) NextRunnableTicket() (Ticket, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if t, ok := firstRunnable(s.tickets); ok {
+		return cloneTicket(t), nil
+	}
+	return Ticket{}, ErrNoRunnableTicket
+}
+
+func (s *store) MarkStatus(id string, status Status, note string) error {
+	if !validStatus(status) {
+		return fmt.Errorf("%w %q", ErrInvalidStatus, status)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	index := slices.IndexFunc(s.tickets, func(t Ticket) bool { return t.ID == id })
+	if index < 0 {
+		return fmt.Errorf("%w: %q", ErrUnknownTicket, id)
+	}
+
+	// Change a copy first so a failed disk write leaves the board untouched.
+	updated := cloneTickets(s.tickets)
+	updated[index].Status = status
+	updated[index].Note = note
+	if status == StatusInProgress {
+		updated[index].Attempts++
+	}
+	if err := writeTickets(s.path, updated); err != nil {
+		return err
+	}
+	s.tickets = updated
+	return nil
+}
+
+func (s *store) ListTickets() ([]Ticket, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return cloneTickets(s.tickets), nil
+}
+
+// writeTickets saves the board by writing a temporary file and renaming it
+// over the real one, so a crash can never leave a half-written TASKS.jsonl.
+func writeTickets(path string, tickets []Ticket) error {
+	var buf bytes.Buffer
+	for _, t := range tickets {
+		line, err := json.Marshal(t)
+		if err != nil {
+			return fmt.Errorf("encode ticket %s: %w", t.ID, err)
+		}
+		buf.Write(line)
+		buf.WriteByte('\n')
+	}
+
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".tasks-*.tmp")
+	if err != nil {
+		return fmt.Errorf("save ticket file: %w", err)
+	}
+	defer os.Remove(tmp.Name()) // no-op after a successful rename
+
+	_, writeErr := tmp.Write(buf.Bytes())
+	closeErr := tmp.Close()
+	if err := errors.Join(writeErr, closeErr); err != nil {
+		return fmt.Errorf("save ticket file: %w", err)
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return fmt.Errorf("save ticket file: %w", err)
+	}
+	return nil
+}
+
+func cloneTicket(t Ticket) Ticket {
+	t.FileScope = slices.Clone(t.FileScope)
+	t.DependsOn = slices.Clone(t.DependsOn)
+	return t
+}
+
+func cloneTickets(tickets []Ticket) []Ticket {
+	out := make([]Ticket, len(tickets))
+	for i, t := range tickets {
+		out[i] = cloneTicket(t)
+	}
+	return out
+}
