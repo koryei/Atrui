@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -13,9 +14,10 @@ type dispatcher struct {
 	adapters map[Agent]Adapter
 }
 
-// New returns a Harness with the built-in Codex and Claude adapters.
+// New returns a Harness with the built-in Codex and Claude adapters. It runs
+// the `codex` and `claude` programs found on PATH.
 func New() Harness {
-	return NewWith(codexAdapter{}, claudeAdapter{})
+	return NewWith(codexAdapter{bin: "codex"}, claudeAdapter{bin: "claude"})
 }
 
 // NewWith returns a Harness that only knows the given adapters. It is how
@@ -63,5 +65,14 @@ func validateRequest(req Request) error {
 			return fmt.Errorf("%s is required", name)
 		}
 	}
+	for name, value := range map[string]string{"model": req.Model, "reasoning": req.Reasoning} {
+		if !safeFlagValue.MatchString(value) {
+			return fmt.Errorf("%s %q contains characters that are not allowed", name, value)
+		}
+	}
 	return nil
 }
+
+// safeFlagValue allows empty values and plain names such as "gpt-5-codex" or
+// "high". Anything else could smuggle extra options into the command line.
+var safeFlagValue = regexp.MustCompile(`^[A-Za-z0-9._:/-]*$`)
