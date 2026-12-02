@@ -93,6 +93,4 @@ var (
 	ErrUnknownAlert = errors.New("unknown alert")
 	ErrInvalidAlert = errors.New("invalid alert")
 	ErrUnknownProv  = errors.New("unknown provider")
-	// ErrNotImplemented is kept until the Discord and Telegram notifiers are wired in.
-	ErrNotImplemented = errors.New("not implemented yet")
 )

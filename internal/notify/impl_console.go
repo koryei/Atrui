@@ -21,8 +21,7 @@ type consoleNotifier struct {
 	replies map[string]Reply
 }
 
-// New returns the Notifier selected by cfg. Discord and Telegram report
-// ErrNotImplemented until they are built, rather than silently dropping alerts.
+// New returns the Notifier selected by cfg.
 func New(cfg Config) (Notifier, error) {
 	switch cfg.Provider {
 	case "", ProviderConsole:
@@ -31,8 +30,10 @@ func New(cfg Config) (Notifier, error) {
 			out = os.Stderr
 		}
 		return &consoleNotifier{out: out, alerts: map[string]Alert{}, replies: map[string]Reply{}}, nil
-	case ProviderDiscord, ProviderTelegram:
-		return nil, fmt.Errorf("%w: provider %q", ErrNotImplemented, cfg.Provider)
+	case ProviderDiscord:
+		return newDiscord(cfg)
+	case ProviderTelegram:
+		return newTelegram(cfg)
 	default:
 		return nil, fmt.Errorf("%w: %q", ErrUnknownProv, cfg.Provider)
 	}

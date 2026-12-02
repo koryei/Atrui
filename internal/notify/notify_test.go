@@ -71,9 +71,6 @@ func TestInvalidAlertsAreRejected(t *testing.T) {
 }
 
 func TestProviderSelection(t *testing.T) {
-	if _, err := New(Config{Provider: ProviderDiscord, WebhookURL: "x"}); !errors.Is(err, ErrNotImplemented) {
-		t.Errorf("discord: err = %v, want ErrNotImplemented", err)
-	}
 	if _, err := New(Config{Provider: "carrier-pigeon"}); !errors.Is(err, ErrUnknownProv) {
 		t.Errorf("unknown: err = %v, want ErrUnknownProv", err)
 	}
