@@ -3,61 +3,125 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <title>Atrui status</title>
 <style>
-  :root { color-scheme: light dark; --bg: #f6f7f9; --card: #fff; --text: #1b2330; --muted: #657084; --line: #e1e5ec;
-          --ready: #2f9e63; --busy: #d98a1c; --cooldown: #cf4b3f; }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #11151c; --card: #181e28; --text: #e6ebf3; --muted: #8b97ab; --line: #28313f; }
+  :root {
+    --bg: #0e1218; --card: #151b24; --line: #232c39; --text: #e6ebf3; --muted: #8a96aa;
+    --ready: #3fb97a; --busy: #e0a030; --cooldown: #e0584c; --accent: #6fa3e8;
+    color-scheme: dark;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; padding: 24px 16px; background: var(--bg); color: var(--text);
-         font: 15px/1.5 system-ui, sans-serif; }
-  main { max-width: 960px; margin: 0 auto; }
-  header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; }
-  h1 { margin: 0; font-size: 22px; }
-  h2 { margin: 28px 0 8px; font-size: 16px; }
-  #updated { color: var(--muted); font-size: 13px; }
-  #error { color: var(--cooldown); min-height: 1.5em; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; }
+  body { margin: 0; padding: 24px 16px 48px; background: var(--bg); color: var(--text);
+         font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; }
+  header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px 16px; }
+  h1 { margin: 0; font-size: 22px; letter-spacing: -0.01em; }
+  h2 { margin: 28px 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  #updated { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  #updated.stale { color: var(--cooldown); }
+  #error { min-height: 1.5em; color: var(--cooldown); }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .chip { background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; color: var(--muted); }
+  .chip b { color: var(--text); font-variant-numeric: tabular-nums; }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; }
-  th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
-  th { color: var(--muted); font-weight: 600; font-size: 13px; }
+  th, td { padding: 8px 14px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
   tr:last-child td { border-bottom: 0; }
-  .empty { padding: 12px; color: var(--muted); }
-  .state { font-weight: 600; }
-  .state.ready, .state.done { color: var(--ready); }
-  .state.busy, .state.in_progress { color: var(--busy); }
-  .state.cooldown, .state.blocked { color: var(--cooldown); }
+  td.num, td.timer { font-variant-numeric: tabular-nums; }
+  .empty { padding: 14px; color: var(--muted); }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 13px; }
+
+  .badge { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+  .badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .ready, .done { color: var(--ready); }
+  .busy, .in_progress { color: var(--busy); }
+  .cooldown, .blocked { color: var(--cooldown); }
+  .todo { color: var(--muted); }
+
+  .meter { display: inline-block; width: 72px; height: 6px; margin-right: 8px; vertical-align: middle;
+           background: var(--line); border-radius: 3px; overflow: hidden; }
+  .meter > i { display: block; height: 100%; background: var(--accent); }
 </style>
 </head>
 <body>
 <main>
-  <header><h1>Atrui</h1><span id="updated">Loading…</span></header>
-  <div id="error" role="status"></div>
+  <header><h1>Atrui</h1><span id="updated">Connecting…</span></header>
+  <div class="chips" id="chips"></div>
+  <div id="error" role="status" aria-live="polite"></div>
+
   <h2>Seats</h2><div class="card" id="seats"></div>
   <h2>Tickets</h2><div class="card" id="tickets"></div>
   <h2>Active worktrees</h2><div class="card" id="worktrees"></div>
   <h2>Recent commits</h2><div class="card" id="commits"></div>
 </main>
+
 <script>
-// Everything from the server is inserted with textContent, never innerHTML,
-// so ticket titles or commit messages can never inject markup into the page.
-function cell(text, className) {
-  const td = document.createElement("td");
-  td.textContent = text;
-  if (className) td.className = className;
-  return td;
+"use strict";
+// Everything coming from the server is inserted as plain text (textContent),
+// never parsed as HTML, so a ticket title or commit subject cannot inject markup.
+
+const POLL_MS = 2000;           // how often the status is fetched
+let fetchedAt = 0;              // performance.now() when the last status arrived
+let serverNow = 0;              // the server's clock at that moment (ms)
+let lastOk = 0;                 // when a fetch last succeeded
+let timers = [];                // elements whose text counts up or down every second
+
+function td(text, cls) {
+  const cell = document.createElement("td");
+  cell.textContent = text;
+  if (cls) cell.className = cls;
+  return cell;
+}
+
+function badge(value) {
+  const span = document.createElement("span");
+  span.className = "badge " + value;
+  span.textContent = value.replace("_", " ");
+  const cell = document.createElement("td");
+  cell.append(span);
+  return cell;
+}
+
+// A cell showing a live clock: kind "left" counts down to a moment, "age" counts up from one.
+function timerCell(kind, iso) {
+  const cell = td("", "timer");
+  if (iso) timers.push({ cell, kind, at: Date.parse(iso) });
+  return cell;
+}
+
+function format(totalSeconds) {
+  const s = Math.max(0, Math.floor(totalSeconds));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  const two = n => String(n).padStart(2, "0");
+  return h ? `${h}:${two(m)}:${two(sec)}` : `${m}:${two(sec)}`;
+}
+
+function tick() {
+  // The server's clock plus the time since the data arrived: immune to clock differences.
+  const now = serverNow + (performance.now() - fetchedAt);
+  for (const t of timers) {
+    t.cell.textContent = t.kind === "left"
+      ? (t.at > now ? format((t.at - now) / 1000) + " left" : "ending")
+      : format((now - t.at) / 1000);
+  }
+  const updated = document.getElementById("updated");
+  const sinceOk = (performance.now() - lastOk) / 1000;
+  updated.textContent = lastOk ? `Updated ${Math.floor(sinceOk)}s ago` : "Connecting…";
+  updated.classList.toggle("stale", lastOk && sinceOk > 3 * POLL_MS / 1000);
 }
 
 function render(id, columns, rows, emptyText) {
   const box = document.getElementById(id);
   box.replaceChildren();
   if (!rows.length) {
-    const p = document.createElement("div");
-    p.className = "empty";
-    p.textContent = emptyText;
-    box.append(p);
+    const note = document.createElement("div");
+    note.className = "empty";
+    note.textContent = emptyText;
+    box.append(note);
     return;
   }
   const table = document.createElement("table");
@@ -70,42 +134,79 @@ function render(id, columns, rows, emptyText) {
   const body = table.createTBody();
   for (const row of rows) {
     const tr = body.insertRow();
-    for (const c of columns) tr.append(cell(c.value(row), c.cls ? c.cls(row) : ""));
+    for (const c of columns) tr.append(c.cell(row));
   }
   box.append(table);
 }
 
-function countdown(iso) {
-  if (!iso) return "";
-  const seconds = Math.round((new Date(iso) - Date.now()) / 1000);
-  if (seconds <= 0) return "ending";
-  return Math.floor(seconds / 60) + "m " + (seconds % 60) + "s left";
+function chips(s) {
+  const count = (items, key, value) => items.filter(x => x[key] === value).length;
+  const parts = [
+    ["ready", count(s.seats, "state", "ready")], ["busy", count(s.seats, "state", "busy")],
+    ["cooling down", count(s.seats, "state", "cooldown")], ["tickets todo", count(s.tickets, "status", "todo")],
+    ["in progress", count(s.tickets, "status", "in_progress")], ["done", count(s.tickets, "status", "done")],
+    ["blocked", count(s.tickets, "status", "blocked")],
+  ];
+  const box = document.getElementById("chips");
+  box.replaceChildren();
+  for (const [label, n] of parts) {
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    const b = document.createElement("b");
+    b.textContent = n;
+    chip.append(b, " " + label);
+    box.append(chip);
+  }
 }
 
 function show(s) {
+  timers = [];
+  const seats = s.seats || [], tickets = s.tickets || [];
+  const maxUsage = Math.max(1, ...seats.map(x => x.usage_in_window));
+
+  chips({ seats, tickets });
   render("seats", [
-    { title: "Seat", value: r => r.id }, { title: "Role", value: r => r.role },
-    { title: "Provider", value: r => r.provider },
-    { title: "State", value: r => r.state, cls: r => "state " + r.state },
-    { title: "Cooldown", value: r => countdown(r.cooldown_until) + (r.cooldown_reason ? " (" + r.cooldown_reason + ")" : "") },
-    { title: "Used (5h)", value: r => r.usage_in_window },
-  ], s.seats || [], "No seats loaded.");
+    { title: "Seat", cell: r => td(r.id) },
+    { title: "Role", cell: r => td(r.role) },
+    { title: "Provider", cell: r => td(r.provider) },
+    { title: "State", cell: r => badge(r.state) },
+    { title: "Cooldown", cell: r => r.state === "cooldown" ? timerCell("left", r.cooldown_until) : td("-") },
+    { title: "Reason", cell: r => td(r.cooldown_reason || "") },
+    { title: "Used (5h)", cell: r => {
+        const cell = td("", "num");
+        const meter = document.createElement("span");
+        meter.className = "meter";
+        const bar = document.createElement("i");
+        bar.style.width = Math.round(100 * r.usage_in_window / maxUsage) + "%";
+        meter.append(bar);
+        cell.append(meter, String(r.usage_in_window));
+        return cell;
+      } },
+  ], seats, "No seats loaded.");
+
   render("tickets", [
-    { title: "ID", value: r => r.id }, { title: "Title", value: r => r.title },
-    { title: "Role", value: r => r.role },
-    { title: "Status", value: r => r.status.replace("_", " "), cls: r => "state " + r.status },
-    { title: "Attempts", value: r => r.attempts },
-  ], s.tickets || [], "No tickets.");
+    { title: "ID", cell: r => td(r.id, "mono") },
+    { title: "Title", cell: r => td(r.title) },
+    { title: "Role", cell: r => td(r.role) },
+    { title: "Status", cell: r => badge(r.status) },
+    { title: "Attempts", cell: r => td(r.attempts, "num") },
+  ], tickets, "No tickets.");
+
   render("worktrees", [
-    { title: "Ticket", value: r => r.ticket_id }, { title: "Branch", value: r => r.branch },
-    { title: "Scope", value: r => (r.file_scope || []).join(", ") },
+    { title: "Ticket", cell: r => td(r.ticket_id, "mono") },
+    { title: "Branch", cell: r => td(r.branch, "mono") },
+    { title: "File scope", cell: r => td((r.file_scope || []).join(", "), "mono") },
+    { title: "Running for", cell: r => timerCell("age", r.created_at) },
   ], s.worktrees || [], "No active worktrees.");
+
   render("commits", [
-    { title: "Commit", value: r => r.sha.slice(0, 7) }, { title: "Subject", value: r => r.subject },
-    { title: "Ticket", value: r => r.ticket_id || "" },
-    { title: "When", value: r => new Date(r.at).toLocaleString() },
+    { title: "Commit", cell: r => td(r.sha.slice(0, 7), "mono") },
+    { title: "Subject", cell: r => td(r.subject) },
+    { title: "Ticket", cell: r => td(r.ticket_id || "", "mono") },
+    { title: "When", cell: r => td(new Date(r.at).toLocaleString()) },
   ], s.commits || [], "No commits yet.");
-  document.getElementById("updated").textContent = "Updated " + new Date(s.generated_at).toLocaleTimeString();
+
+  tick();
 }
 
 async function refresh() {
@@ -113,7 +214,10 @@ async function refresh() {
   try {
     const response = await fetch("/api/status", { cache: "no-store" });
     if (!response.ok) throw new Error("server answered " + response.status);
-    show(await response.json());
+    const status = await response.json();
+    serverNow = Date.parse(status.generated_at);
+    fetchedAt = lastOk = performance.now();
+    show(status);
     error.textContent = "";
   } catch (e) {
     error.textContent = "Could not refresh: " + e.message;
@@ -121,7 +225,8 @@ async function refresh() {
 }
 
 refresh();
-setInterval(refresh, 3000);
+setInterval(refresh, POLL_MS);
+setInterval(tick, 1000);
 </script>
 </body>
 </html>
