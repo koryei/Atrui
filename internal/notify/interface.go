@@ -2,11 +2,15 @@
 // three times, or a milestone is reached, the orchestrator sends an alert
 // (AlertHuman) and later checks whether the human has answered (PollReply).
 //
-// Discord and Telegram webhooks are planned; for now a console notifier prints
-// alerts so the rest of the system can be built and tested.
+// Three notifiers exist: console (prints alerts, for trying things out),
+// Discord and Telegram. The chat ones are two-way: a human answers by replying
+// to the alert message, and PollReply picks that reply up.
 //
-// Webhook addresses are secrets: pass them in through Config from an
-// environment variable, never write them in a file that is committed.
+// An alert ID contains the platform's own message ID (for example
+// "telegram:-1001:57"), so replies can still be matched after the daemon
+// restarts. Webhook addresses and bot tokens are secrets: pass them in through
+// Config from environment variables and never write them in a committed file.
+// They are also scrubbed from every error message this package returns.
 //
 // This file is the package's whole public surface. Start with New.
 package notify
@@ -15,6 +19,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
 	"time"
 )
 
@@ -47,14 +52,15 @@ type Notifier interface {
 	AlertHuman(ctx context.Context, alert Alert) (alertID string, err error)
 
 	// PollReply checks for an answer to an alert. It returns (nil, nil) while
-	// no answer has arrived, so callers can simply try again later.
+	// no answer has arrived, so callers can simply try again later. A Discord
+	// notifier without a bot token can only send, so it always returns (nil, nil).
 	PollReply(ctx context.Context, alertID string) (*Reply, error)
 }
 
 // Provider selects where alerts go.
 type Provider string
 
-// The available providers. Discord and Telegram are not built yet.
+// The available providers.
 const (
 	ProviderConsole  Provider = "console"
 	ProviderDiscord  Provider = "discord"
@@ -65,16 +71,28 @@ const (
 type Config struct {
 	// Provider defaults to console when empty.
 	Provider Provider
-	// WebhookURL is the Discord or Telegram address. It is a secret.
+	// WebhookURL is the Discord webhook address (secret). Discord only.
 	WebhookURL string
+	// BotToken is the bot's secret token. Telegram: required, used for sending
+	// and reading replies. Discord: optional, only needed to read replies.
+	BotToken string
+	// ChatID is the Telegram chat to message. Discord does not need it (the
+	// webhook already knows its channel).
+	ChatID string
 	// Out is where the console provider prints. Defaults to standard error.
 	Out io.Writer
+
+	// HTTPClient and APIBase exist so tests can point the notifier at a fake
+	// server. Leave them empty in real use.
+	HTTPClient *http.Client
+	APIBase    string
 }
 
 // Errors returned by a Notifier. Test for them with errors.Is.
 var (
-	ErrUnknownAlert   = errors.New("unknown alert")
-	ErrInvalidAlert   = errors.New("invalid alert")
-	ErrUnknownProv    = errors.New("unknown provider")
+	ErrUnknownAlert = errors.New("unknown alert")
+	ErrInvalidAlert = errors.New("invalid alert")
+	ErrUnknownProv  = errors.New("unknown provider")
+	// ErrNotImplemented is kept until the Discord and Telegram notifiers are wired in.
 	ErrNotImplemented = errors.New("not implemented yet")
 )
