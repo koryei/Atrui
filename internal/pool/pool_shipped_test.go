@@ -1,6 +1,7 @@
 package pool
 
 import (
+	"errors"
 	"math"
 	"testing"
 )
@@ -53,5 +54,56 @@ func TestShippedRosterKeepsTheAgreedAccountsAndCeilings(t *testing.T) {
 	}
 	if p.ListSeats() == nil || len(p.ListSeats()) != 20 {
 		t.Errorf("seats = %d, want the 20 command-line seats kept", len(p.ListSeats()))
+	}
+}
+
+// The point of the whole ledger: however hard the agents spend, one day can
+// never cost more than the daily caps allow. This spends as fast as it can, on
+// every account and both tiers of the shipped roster, with every request using
+// its full worst case, until the ledger refuses.
+func TestShippedRosterCannotSpendMoreThanItsDailyCapsInOneDay(t *testing.T) {
+	p, err := Load("../../swarm/seats.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+
+	// Big requests keep the test quick: the ledger applies the same arithmetic
+	// to any size, and fewer, larger requests reach the ceiling sooner.
+	const promptTokens, completionTokens = 100_000, 20_000
+	spent := 0.0
+	for _, account := range p.ListAccounts() {
+		for tier := range account.Tiers {
+			for requests := 0; ; requests++ {
+				if requests > 20000 {
+					t.Fatalf("%s/%s was never refused after %d requests", account.ID, tier, requests)
+				}
+				r, err := p.Reserve(account.ID, "burn", tier, promptTokens, completionTokens)
+				if err != nil {
+					var budget *BudgetError
+					if !errors.As(err, &budget) {
+						t.Fatalf("%s/%s: %v, want a budget refusal", account.ID, tier, err)
+					}
+					break
+				}
+				cost, err := r.Settle(Usage{PromptTokens: promptTokens, CompletionTokens: completionTokens})
+				if err != nil {
+					t.Fatal(err)
+				}
+				spent += cost
+			}
+		}
+	}
+
+	if spent > 28.35+1e-9 {
+		t.Errorf("one day cost $%.4f, the caps allow $28.35", spent)
+	}
+	if spent < 20 {
+		t.Errorf("only $%.2f was spent before refusals: the loop did not really test the ceiling", spent)
+	}
+	for _, a := range p.ListAccounts() {
+		if a.SpentTodayUSD > a.DailyBudgetUSD+1e-9 {
+			t.Errorf("%s spent $%.4f today, over its $%.2f cap", a.ID, a.SpentTodayUSD, a.DailyBudgetUSD)
+		}
 	}
 }
