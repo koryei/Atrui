@@ -179,3 +179,22 @@ func TestDashboardURLIsClickable(t *testing.T) {
 		}
 	}
 }
+
+func TestInitKeepsRunTimeStateOutOfGitWithoutDuplicates(t *testing.T) {
+	dir := t.TempDir()
+	existing := "node_modules/" // no trailing newline, as editors sometimes leave it
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(existing), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for i := 0; i < 2; i++ { // the second run must not add the line again
+		if code, _, stderr := runCLI(t, "init", "--dir", dir); code != 0 {
+			t.Fatalf("init failed (%d): %s", code, stderr)
+		}
+	}
+
+	data, _ := os.ReadFile(filepath.Join(dir, ".gitignore"))
+	if string(data) != "node_modules/\n.atrui/\n" {
+		t.Errorf(".gitignore = %q", data)
+	}
+}
