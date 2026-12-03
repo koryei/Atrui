@@ -34,8 +34,18 @@ Never bundle multiple files, layers, or features into a single commit. After EVE
 5. Target **25–40+ granular atomic commits** across Pass 1 and Pass 2 rather than large monolithic commits.
 
 ## Current Status
-- **Pass 1 (contracts & wiring): done.** Module `github.com/koryei/atrui`. All six `internal/` packages have an `interface.go` plus lightweight `impl_*.go` stubs. `atrui init|start|status|seats` work end to end. `CGO_ENABLED=0 go build ./...` and `go test ./...` pass.
-- **Not built yet (Pass 2):** the loop that hands tickets to agents; real `git worktree` sandboxes; real Codex/Claude process execution; test gate, fast-forward merge and `git revert`; Discord/Telegram notifiers; persisting pool usage and cooldowns.
+- **Pass 1 (contracts & wiring): done.** Module `github.com/koryei/atrui`. Every `internal/` package has an `interface.go`; `atrui init|start|status|seats` work.
+- **Pass 2 (real implementations): done** (on branch `feat/pass1-contracts`, not yet pushed: there is no git remote). `CGO_ENABLED=0 go test ./...`, `go vet` and gofmt are clean; the binary cross-compiles to linux/amd64, darwin/arm64 and windows/amd64. Private files are named `impl_*.go`.
+  - `pool`: SQLite (`modernc.org/sqlite`) keeps seat states, the rolling 5-hour usage window and cooldowns across restarts, in `.atrui/pool.db`. `HotSwap` rests a rate-limited seat and hands over a replacement (reserve seats as fallback) in about 10 ms.
+  - `sandbox`: one `git worktree` plus branch `atrui/<ticket>` per ticket, file-scope locks, removed on exit (`DestroyAll`).
+  - `harness`: headless Codex (`codex exec`, per-seat `CODEX_HOME`, model and reasoning flags) and Claude (`claude -p`), with 429 detection and `Retry-After` parsing.
+  - `blackboard`: `TASKS.jsonl` is re-read on every operation and written atomically. A ticket is merged by: commit, rebase onto main, run its `acceptance_cmd`, then `merge --ff-only`. Work that fails its gate never reaches main, so this replaces a literal "auto-revert". `RevertCommit` exists for undoing an already-merged commit.
+  - `notify`: Discord and Telegram (two-way replies), plus a console notifier.
+  - `web`: dark single-page dashboard on :3000, refreshed every 2 s with live timers.
+  - `cmd/atrui`: the work loop (`orchestrator*.go`). A worker claims a ticket and a seat in one step, runs the agent in a worktree, and merges. On a 429 the seat rests and the ticket continues on another seat without losing an attempt. After 3 failed attempts the ticket is blocked and a human is alerted; a reply containing "retry" requeues it with fresh attempts. When every ticket is done a milestone alert is sent. Ctrl-C puts running tickets back on the queue and removes their worktrees.
+- **Ticket fields:** the gate is `acceptance_cmd` and the allowed files are `file_scope` (not `test_cmd` / `files_scope`).
+- **Run it:** `atrui init`, edit `swarm/seats.yaml`, log in once per seat, then `atrui start` in a git repository on branch `main` (`--workers N`, `--once`, `--codex-model`, `--codex-reasoning`, `--claude-model`). Notifier settings come from `ATRUI_NOTIFY_PROVIDER`, `ATRUI_WEBHOOK_URL`, `ATRUI_BOT_TOKEN`, `ATRUI_CHAT_ID`.
+- **Known gaps:** not yet run against a real Codex/Claude CLI or real Discord/Telegram (only fakes and a stand-in `codex` script). The Claude flags and Codex's reasoning config key are unconfirmed. The five starter tickets in `swarm/TASKS.jsonl` describe work that is now done and should be replaced. `swarm/TASKS.jsonl` is rewritten while running, so it shows as modified in git. A misconfigured seat (missing login folder) fails the ticket like any other error instead of resting the seat.
 - **Wiring lives in `cmd/atrui/app.go`**; `main.go` only dispatches subcommands.
 - **Decision:** packages never import each other's internals. The one allowed cross-package call is `blackboard` using `sandbox.ScopesOverlap`, so tickets and sandboxes agree on what a file-scope collision is.
 - **Decision:** seat logins live in per-seat home folders (`CODEX_HOME` / `CLAUDE_CONFIG_DIR`); `seats.yaml` holds no credentials. Webhook URLs come from `ATRUI_WEBHOOK_URL`, never from a committed file.

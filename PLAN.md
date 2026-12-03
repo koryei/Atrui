@@ -3,14 +3,21 @@
 ## Pass 1 - Contracts & wiring (done)
 Public contract (`interface.go`) and a lightweight stub (`impl_*.go`) for each of the six packages, the `atrui` CLI (`init`, `start`, `status`, `seats`), the example 20-seat roster in `swarm/seats.yaml` and five starter tickets in `swarm/TASKS.jsonl`.
 
-## Pass 2 - Make it real (next)
-1. `pool`: persist the 5-hour usage window and cooldown timers across restarts (ticket T-001).
-2. `sandbox`: back environments with real `git worktree` branches (T-002).
-3. `harness`: run the Codex and Claude CLIs for real, with timeouts, streaming output and 429 detection (T-003).
-4. `blackboard`: test gate, fast-forward merge, `git revert` and `git log` history (T-005, after T-002).
-5. `notify`: Discord and Telegram webhooks with two-way replies.
-6. `cmd/atrui`: the orchestration loop. For each runnable ticket: acquire a seat, create a sandbox, run the agent, then merge on success. On a 429, cool the seat down and retry elsewhere. After three failures, call `AlertHuman`.
-7. `web`: dashboard polish (T-004).
+## Pass 2 - Make it real (done)
+1. `pool`: SQLite persistence of seat states, the 5-hour usage window and cooldowns; hot-swap failover.
+2. `sandbox`: real `git worktree` per ticket with file-scope locks and cleanup.
+3. `harness`: Codex and Claude CLI runners with timeouts and 429 detection.
+4. `blackboard`: safe `TASKS.jsonl` handling, acceptance gate, fast-forward merge, `git revert`.
+5. `notify`: Discord and Telegram with two-way replies.
+6. `cmd/atrui`: the work loop (claim, run, merge, fail over on 429, alert a human after 3 failures).
+7. `web`: dark live dashboard.
+
+## Pass 3 - Next
+- Try it for real: one seat with a real Codex login, then a real Telegram or Discord chat.
+- Confirm the Claude CLI flags and Codex's reasoning config key.
+- Replace the stale starter tickets with real ones; consider a seat-level "cooldown on a missing login" instead of burning ticket attempts.
+- Push the branch (needs a remote) and open a PR.
+- Later: `boat.dev` VM sandboxes behind the existing `sandbox.Environment` interface.
 
 ## Rules of the road
 - Pure Go, `CGO_ENABLED=0`; must cross-compile to linux/amd64, darwin/arm64, windows/amd64.
