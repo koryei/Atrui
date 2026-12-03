@@ -84,6 +84,11 @@ type orchestrator struct {
 	notifier notify.Notifier
 	cfg      orchestratorConfig
 
+	// accountMode is true when the roster lists paid API accounts. Every ticket
+	// then runs through them (cheap tier first, see pool.Route) and the
+	// command-line seats are not used.
+	accountMode bool
+
 	// claimMu makes "pick a ticket, take a seat, mark it started" one step, so
 	// two workers can never claim the same ticket or the same seat.
 	claimMu sync.Mutex
@@ -94,7 +99,8 @@ type orchestrator struct {
 func newOrchestrator(a *app, cfg orchestratorConfig) *orchestrator {
 	return &orchestrator{
 		pool: a.pool, board: a.board, env: a.env, agents: a.harness, notifier: a.notifier,
-		cfg: cfg.withDefaults(),
+		cfg:         cfg.withDefaults(),
+		accountMode: len(a.pool.ListAccounts()) > 0,
 	}
 }
 
@@ -167,9 +173,13 @@ const (
 	claimDrained                    // nothing to do, and nothing in flight that could create work
 )
 
+// job is a claimed ticket and what it runs on: a command-line seat, or (in
+// account mode) a lease on a paid API account together with its route.
 type job struct {
 	ticket blackboard.Ticket
 	seat   pool.Seat
+	lease  *pool.Lease
+	route  pool.Route
 }
 
 func (o *orchestrator) worker(ctx context.Context) {
