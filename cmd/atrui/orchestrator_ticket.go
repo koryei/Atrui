@@ -71,7 +71,9 @@ func (r *ticketRun) execute(ctx context.Context) {
 	o, t := r.o, r.ticket
 	o.logf("ticket %s: started on %s", t.ID, r.holder())
 
-	env, err := o.env.CreateEnv(ctx, sandbox.Spec{TicketID: t.ID, FileScope: t.FileScope})
+	// A ticket starts from the branch it will land on. With stage on, that is
+	// stage, so the scope check only sees what the agent itself changed.
+	env, err := o.env.CreateEnv(ctx, sandbox.Spec{TicketID: t.ID, FileScope: t.FileScope, BaseBranch: o.cfg.Stage})
 	switch {
 	case err == nil:
 		r.env = &env
