@@ -64,6 +64,8 @@ func costMicro(p Prices, u Usage) int64 {
 type budgetLimits struct {
 	daily, total int64 // micro-dollars
 	tiers        map[Tier]TierModel
+	// tierDaily holds the per-tier daily caps; a tier without one is absent.
+	tierDaily map[Tier]int64
 }
 
 // ledger implements Ledger on top of the pool's SQLite database.
@@ -81,7 +83,13 @@ func newLedger(db *sql.DB, now func() time.Time, accounts []Account, globalDaily
 	}
 	l := &ledger{db: db, now: now, limits: map[string]budgetLimits{}, globalDaily: microOf(globalDailyUSD)}
 	for _, a := range accounts {
-		l.limits[a.ID] = budgetLimits{daily: microOf(a.DailyBudgetUSD), total: microOf(a.TotalBudgetUSD), tiers: a.Tiers}
+		limit := budgetLimits{daily: microOf(a.DailyBudgetUSD), total: microOf(a.TotalBudgetUSD), tiers: a.Tiers, tierDaily: map[Tier]int64{}}
+		for tier, tm := range a.Tiers {
+			if tm.DailyBudgetUSD > 0 {
+				limit.tierDaily[tier] = microOf(tm.DailyBudgetUSD)
+			}
+		}
+		l.limits[a.ID] = limit
 	}
 	return l, nil
 }
@@ -119,6 +127,16 @@ func (l *ledger) Reserve(accountID, ticketID string, tier Tier, promptTokens, ma
 			return &BudgetError{AccountID: accountID, Scope: "total"}
 		case today+worst > limit.daily:
 			return &BudgetError{AccountID: accountID, Scope: "daily"}
+		}
+		if cap, capped := limit.tierDaily[tier]; capped {
+			var onTier int64
+			if err := tx.QueryRow(`SELECT COALESCE(SUM(cost_micro), 0) FROM ledger WHERE account_id = ? AND tier = ? AND day = ?`,
+				accountID, tier, day).Scan(&onTier); err != nil {
+				return err
+			}
+			if onTier+worst > cap {
+				return &BudgetError{AccountID: accountID, Scope: "tier"}
+			}
 		}
 		if l.globalDaily > 0 {
 			var all int64
@@ -164,6 +182,8 @@ type spendSummary struct {
 	todayMicro, totalMicro int64
 	requestsToday          int
 	firstDay               string // empty when nothing was ever recorded
+	// tierToday is today's spending on each tier, in micro-dollars.
+	tierToday map[Tier]int64
 }
 
 // spendByAccount reads every account's spending in one query.
@@ -190,7 +210,36 @@ func (l *ledger) spendByAccount() (map[string]spendSummary, error) {
 		}
 		out[id] = s
 	}
-	return out, errors.Join(rows.Err(), rows.Close())
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	return out, l.addTierSpending(out, day)
+}
+
+// addTierSpending fills in each account's spending on each tier today.
+func (l *ledger) addTierSpending(out map[string]spendSummary, day string) error {
+	rows, err := l.db.Query(`SELECT account_id, tier, COALESCE(SUM(cost_micro), 0)
+		FROM ledger WHERE day = ? GROUP BY account_id, tier`, day)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var (
+			id, tier string
+			micro    int64
+		)
+		if err := rows.Scan(&id, &tier, &micro); err != nil {
+			rows.Close()
+			return err
+		}
+		s := out[id]
+		if s.tierToday == nil {
+			s.tierToday = map[Tier]int64{}
+		}
+		s.tierToday[Tier(tier)] = micro
+		out[id] = s
+	}
+	return errors.Join(rows.Err(), rows.Close())
 }
 
 // reservation is one open row in the ledger.
