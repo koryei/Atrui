@@ -75,6 +75,23 @@ type ledger struct {
 	limits map[string]budgetLimits
 	// globalDaily caps all accounts together per day; zero means no cap.
 	globalDaily int64
+	// globalSleep is the daily total at which every account goes to sleep until
+	// the next UTC day; zero means no sleep threshold. It is below globalDaily,
+	// so a day that reaches it still has a margin before the hard cap.
+	globalSleep int64
+}
+
+// setSleepFraction sets the sleep threshold as a share of the global daily cap.
+// It does nothing when there is no global cap to take a share of.
+func (l *ledger) setSleepFraction(fraction float64) {
+	if l.globalDaily > 0 && fraction > 0 {
+		l.globalSleep = int64(math.Round(float64(l.globalDaily) * fraction))
+	}
+}
+
+// asleep says whether today's total spending has reached the sleep threshold.
+func (l *ledger) asleep(todayAllAccounts int64) bool {
+	return l.globalSleep > 0 && todayAllAccounts >= l.globalSleep
 }
 
 func newLedger(db *sql.DB, now func() time.Time, accounts []Account, globalDailyUSD float64) (*ledger, error) {
@@ -142,6 +159,9 @@ func (l *ledger) Reserve(accountID, ticketID string, tier Tier, promptTokens, ma
 			var all int64
 			if err := tx.QueryRow(`SELECT COALESCE(SUM(cost_micro), 0) FROM ledger WHERE day = ?`, day).Scan(&all); err != nil {
 				return err
+			}
+			if l.asleep(all) {
+				return &BudgetError{AccountID: accountID, Scope: "sleep"}
 			}
 			if all+worst > l.globalDaily {
 				return &BudgetError{AccountID: accountID, Scope: "global"}
