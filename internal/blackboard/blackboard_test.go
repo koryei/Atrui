@@ -32,14 +32,61 @@ const (
 	dependentTick = `{"id":"D","title":"after A","role":"qa","file_scope":["docs/"],"depends_on":["A"]}`
 )
 
-func TestOpenShippedStarterTickets(t *testing.T) {
+// Atrui's own board (swarm/TASKS.jsonl) is real work for real agents, so its
+// structure is checked: no ticket may be impossible to start, and every ticket
+// must say how its work is accepted.
+func TestShippedBoardIsAWorkableDependencyGraph(t *testing.T) {
 	board, err := Open("../../swarm/TASKS.jsonl")
 	if err != nil {
 		t.Fatal(err)
 	}
 	tickets, _ := board.ListTickets()
-	if len(tickets) != 5 {
-		t.Fatalf("starter tickets = %d, want 5", len(tickets))
+	if len(tickets) != 15 {
+		t.Fatalf("tickets = %d, want the 15 for Atrui v1.0", len(tickets))
+	}
+
+	position := map[string]int{}
+	for i, tk := range tickets {
+		if _, dup := position[tk.ID]; dup {
+			t.Fatalf("ticket id %s appears twice", tk.ID)
+		}
+		position[tk.ID] = i
+		switch {
+		case tk.Status != StatusTodo || tk.Attempts != 0:
+			t.Errorf("%s starts as %s with %d attempts, want a fresh todo", tk.ID, tk.Status, tk.Attempts)
+		case strings.TrimSpace(tk.AcceptanceCmd) == "":
+			t.Errorf("%s has no acceptance command, so nothing would check its work", tk.ID)
+		case len(tk.FileScope) == 0:
+			t.Errorf("%s has no file scope", tk.ID)
+		case len(tk.Description) < 100:
+			t.Errorf("%s has too short a description for an agent to work from", tk.ID)
+		}
+	}
+	// Every dependency exists and comes earlier in the file, so there can be no cycle.
+	for _, tk := range tickets {
+		for _, dep := range tk.DependsOn {
+			if at, ok := position[dep]; !ok || at >= position[tk.ID] {
+				t.Errorf("%s depends on %s, which is missing or listed later", tk.ID, dep)
+			}
+		}
+	}
+
+	// Work can start straight away, in parallel, on tickets that do not collide.
+	ready, err := board.RunnableTickets()
+	if err != nil || len(ready) == 0 || ready[0].ID != "T-001" {
+		t.Fatalf("runnable = %v, err %v; want the board to start with T-001", idsOf(ready), err)
+	}
+}
+
+// The example tickets are what `atrui init` gives a brand-new project.
+func TestExampleTicketsOpen(t *testing.T) {
+	board, err := Open("../../swarm/TASKS.example.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tickets, _ := board.ListTickets()
+	if len(tickets) != 3 {
+		t.Fatalf("example tickets = %d, want 3", len(tickets))
 	}
 	next, err := board.NextRunnableTicket()
 	if err != nil || next.ID != "T-001" {
