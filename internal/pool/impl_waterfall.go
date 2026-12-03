@@ -306,8 +306,10 @@ func (b *accountBook) snapshot(s *accountState, now time.Time, spend spendSummar
 	}
 
 	view.SpentTodayUSD, view.SpentTotalUSD = usdOf(spend.todayMicro), usdOf(spend.totalMicro)
-	view.RemainingTodayUSD = max(0, view.DailyBudgetUSD-view.SpentTodayUSD)
-	view.RemainingTotalUSD = max(0, view.TotalBudgetUSD-view.SpentTotalUSD)
+	// Subtract in whole micro-dollars so the result is exact (0.05 - 0.02 is
+	// 0.03, not 0.030000000000000002).
+	view.RemainingTodayUSD = usdOf(max(0, microOf(view.DailyBudgetUSD)-spend.todayMicro))
+	view.RemainingTotalUSD = usdOf(max(0, microOf(view.TotalBudgetUSD)-spend.totalMicro))
 	view.RequestsToday = spend.requestsToday
 	if days := daysSince(spend.firstDay, now); days > 0 {
 		view.BurnPerDayUSD = view.SpentTotalUSD / days

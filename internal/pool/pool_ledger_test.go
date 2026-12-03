@@ -36,8 +36,8 @@ func TestSettleChargesExactCostWithCachedDiscount(t *testing.T) {
 	if vibe.SpentTodayUSD != 0.0074 || vibe.SpentTotalUSD != 0.0074 || vibe.RequestsToday != 1 {
 		t.Errorf("spend = %+v", vibe)
 	}
-	if want := 0.05 - 0.0074; abs(vibe.RemainingTodayUSD-want) > 1e-9 {
-		t.Errorf("remaining today = %v, want %v", vibe.RemainingTodayUSD, want)
+	if vibe.RemainingTodayUSD != 0.0426 || vibe.RemainingTotalUSD != 0.9926 {
+		t.Errorf("remaining = %v today, %v in total; want exactly 0.0426 and 0.9926", vibe.RemainingTodayUSD, vibe.RemainingTotalUSD)
 	}
 }
 
