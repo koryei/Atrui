@@ -20,6 +20,7 @@ func quickAdapter() *agentRunAdapter {
 	a := newAgentRunAdapter()
 	a.pollMin, a.pollMax = time.Millisecond, 5*time.Millisecond
 	a.filesWait, a.cancelWait = 2*time.Second, 2*time.Second
+	a.retry = retryPolicy{retries: 3, base: time.Millisecond, max: 5 * time.Millisecond}
 	return a
 }
 
@@ -263,9 +264,10 @@ func TestAgentRunCreatesTheAgentOnceForManyRunsAtTheSameTime(t *testing.T) {
 
 func TestAgentRunToleratesAnAgentThatAlreadyExists(t *testing.T) {
 	f := newFakeAgentRun(t)
-	f.onCreateAgent = func(int) (int, any) {
-		return 409, errorBody("agent_exists", "an agent with this id exists", 0)
-	}
+	// The agent is already there from an earlier session (the fake knows it
+	// under the id it was asked for), so creating it again answers 409.
+	known := definitionFor("particle/particle-1").ID
+	f.agents[known], f.agentAskedFor[known] = true, known
 
 	res := mustRun(t, quickAdapter(), agentRunRequest(f, newRunMeter(t, 5), ticketFolder(t)))
 

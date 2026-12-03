@@ -186,8 +186,15 @@ type Result struct {
 	// ticket on another one.
 	RateLimited bool
 	// RetryAfter is how long the provider said to wait, when it said so
-	// (zero means unknown). Only meaningful when RateLimited is true.
+	// (zero means unknown). Only meaningful when RateLimited or Unavailable is true.
 	RetryAfter time.Duration
+	// Unavailable is true when the provider could not answer at all (HTTP 502,
+	// 503 or 504) and kept failing after the adapter's own retries. Nothing was
+	// spent and the ticket is not at fault: the caller should rest the account
+	// for a while, with longer rests each time it happens again, and carry on
+	// elsewhere without counting a failed attempt. RetryAfter holds the
+	// provider's own advice when it gave any.
+	Unavailable bool
 	// ExitCode is the process exit code; -1 means it was killed (for example
 	// by the timeout).
 	ExitCode int

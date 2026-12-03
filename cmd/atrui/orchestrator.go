@@ -30,6 +30,9 @@ type orchestratorConfig struct {
 	// for how long; MaxCooldown caps what the provider asks for.
 	DefaultCooldown time.Duration
 	MaxCooldown     time.Duration
+	// OutageCooldown is the first rest of an account after AgentRun could not
+	// answer (502, 503, 504); it doubles for each outage in a row.
+	OutageCooldown time.Duration
 	// MaxFailovers is how many times one ticket run may switch to another seat.
 	MaxFailovers int
 	// MaxConcurrentTests is how many acceptance or check commands may run at
@@ -65,6 +68,9 @@ func (c orchestratorConfig) withDefaults() orchestratorConfig {
 	}
 	if c.MaxCooldown <= 0 {
 		c.MaxCooldown = 6 * time.Hour
+	}
+	if c.OutageCooldown <= 0 {
+		c.OutageCooldown = defaultOutageCooldown
 	}
 	if c.MaxFailovers <= 0 {
 		c.MaxFailovers = 5
@@ -108,6 +114,9 @@ type orchestrator struct {
 	claimMu sync.Mutex
 
 	replies replyTracker
+
+	// outages counts, per account, the times in a row AgentRun could not answer.
+	outages outageTracker
 
 	// repo is the project's main checkout, for the git and gh commands that
 	// move the stage branch.

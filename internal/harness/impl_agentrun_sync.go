@@ -72,6 +72,22 @@ type uploads struct {
 	skipped []string      // files left out because they looked like they held a secret
 }
 
+// maxInlineBytes is the most file text that is put inside a run's own message
+// when the file upload service is not working. Beyond it the message would
+// grow too large to be worth sending, so the ticket waits for the service.
+const maxInlineBytes = 64 << 10
+
+// fitsInline is true when the files the ticket may change are small enough to
+// travel inside the run's message. The read-only context bundle is never sent
+// that way.
+func (u uploads) fitsInline() bool {
+	total := 0
+	for _, f := range u.scoped {
+		total += len(f.data)
+	}
+	return total <= maxInlineBytes
+}
+
 // gatherUploads reads the files to send. It never fails because of one odd
 // file; such a file is left out.
 func gatherUploads(root string, scope []string) (uploads, error) {

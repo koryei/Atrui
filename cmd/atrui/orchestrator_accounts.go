@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/koryei/atrui/internal/blackboard"
@@ -115,6 +116,7 @@ func (r *ticketRun) runOnAccount(ctx context.Context) bool {
 			r.fail(fmt.Errorf("the agent could not run: %w", err))
 			return false
 		case res.Success:
+			o.outages.recovered(r.lease.Account.ID)
 			r.failedCheck = res.FailedCheck
 			r.publishUsage(res)
 			o.logf("ticket %s: agent finished on %s: %d requests, %d tokens in, %d out, $%.4f",
@@ -123,7 +125,7 @@ func (r *ticketRun) runOnAccount(ctx context.Context) bool {
 		case res.Tripped != "":
 			r.stopRunaway(res.Tripped)
 			return false
-		case !res.RateLimited && !res.BudgetExhausted:
+		case !res.RateLimited && !res.BudgetExhausted && !res.Unavailable:
 			r.fail(errors.New(res.Summary + tailOf(res.Output, 800)))
 			return false
 		}
@@ -144,7 +146,14 @@ func (r *ticketRun) moveToNextAccount(res harness.Result, failovers int) bool {
 	// the next UTC midnight on its own.
 	var until time.Time
 	reason := "daily budget reached"
-	if !res.BudgetExhausted {
+	switch {
+	case res.Unavailable:
+		// The ticket is not at fault and nothing was spent: rest the account
+		// for longer each time it happens again (see outage.go).
+		n := o.outages.another(failed)
+		until = time.Now().Add(o.outageCooldown(n, res.RetryAfter))
+		reason = "AgentRun unavailable (outage " + strconv.Itoa(n) + " in a row)"
+	case !res.BudgetExhausted:
 		until = time.Now().Add(o.cooldownFor(res.RetryAfter))
 		reason = "429 rate limit"
 	}

@@ -33,6 +33,7 @@ type agentRunAdapter struct {
 	pollMin, pollMax time.Duration // how often to look at a run
 	filesWait        time.Duration // how long to wait for a run's files to be copied
 	cancelWait       time.Duration // how long a cancel may take after a shutdown
+	retry            retryPolicy   // how long a call is repeated when AgentRun is unavailable
 }
 
 func newAgentRunAdapter() *agentRunAdapter {
@@ -43,6 +44,7 @@ func newAgentRunAdapter() *agentRunAdapter {
 		pollMax:    5 * time.Second,
 		filesWait:  time.Minute,
 		cancelWait: 10 * time.Second,
+		retry:      defaultRetry,
 	}
 }
 
@@ -96,6 +98,7 @@ type agentRunJob struct {
 	client *arClient
 	def    agentDefinition
 	cap    RunReservation // set once money is reserved
+	agent  string         // the id AgentRun gave the agent; runs are started on this
 	last   arRun          // the run as last read; empty until it starts
 }
 
@@ -104,6 +107,7 @@ func (a *agentRunAdapter) newJob(req Request) (*agentRunJob, error) {
 	if err != nil {
 		return nil, err
 	}
+	client.retry = a.retry
 	return &agentRunJob{a: a, req: req, client: client, def: definitionFor(req.Model)}, nil
 }
 
@@ -138,7 +142,7 @@ func (j *agentRunJob) run(ctx context.Context) (Result, error) {
 	}
 	j.cap = reservation
 
-	if err := j.a.agents.ensure(j.cacheKey(), func() error { return j.client.createAgent(ctx, j.def) }); err != nil {
+	if err := j.ensureAgent(ctx); err != nil {
 		return j.beforeStart(ctx, "create the agent", err)
 	}
 	up, err := gatherUploads(j.req.WorkDir, j.req.FileScope)
@@ -146,13 +150,13 @@ func (j *agentRunJob) run(ctx context.Context) (Result, error) {
 		reservation.Cancel()
 		return failure("could not read the worktree: " + err.Error()), nil
 	}
-	fileIDs, err := sendUploads(ctx, j.client, up)
+	fileIDs, inline, err := j.sendFiles(ctx, up)
 	if err != nil {
 		return j.beforeStart(ctx, "send the ticket's files", err)
 	}
 
 	started, err := j.start(ctx, runRequest{
-		Input:      map[string]any{"content": runInput(j.req, up)},
+		Input:      map[string]any{"content": runInput(j.req, up, inline)},
 		FileIDs:    fileIDs,
 		MaxCostUSD: reservation.MaxCostUSD(),
 	})
@@ -174,15 +178,59 @@ func (j *agentRunJob) cacheKey() string {
 	return hex.EncodeToString(sum[:])
 }
 
+// ensureAgent makes sure the agent exists and remembers the id AgentRun knows
+// it by. Agents are created once per account and model, however many tickets
+// start together.
+func (j *agentRunJob) ensureAgent(ctx context.Context) error {
+	id, err := j.a.agents.ensure(j.cacheKey(), func() (string, error) { return j.client.createAgent(ctx, j.def) })
+	if err == nil {
+		j.agent = id
+	}
+	return err
+}
+
+// sendFiles gets the ticket's files to the run. They are normally uploaded
+// (POST /files). When that service is down even after retries, or this
+// AgentRun does not offer it, the files go inside the run's own text instead
+// (inline = true), so a ticket is not lost to an outage of a side service.
+func (j *agentRunJob) sendFiles(ctx context.Context, up uploads) (ids []string, inline bool, err error) {
+	ids, err = sendUploads(ctx, j.client, up)
+	if err == nil {
+		return ids, false, nil
+	}
+	var api *arError
+	if !errors.As(err, &api) || !(api.transient() || api.Status == http.StatusNotImplemented) || !up.fitsInline() {
+		return nil, false, err
+	}
+	return nil, true, nil
+}
+
 // start starts the run. A network failure is tried once more with the same
 // idempotency key: if the first try did reach AgentRun, the second answers
 // with that same run instead of starting another.
+//
+// A "404 not_found" means AgentRun does not know the agent under that id (it
+// was removed, or the remembered id is stale). The agent is then looked up or
+// created afresh, once, and the run is started again.
 func (j *agentRunJob) start(ctx context.Context, body runRequest) (arRun, error) {
 	key := idempotencyKey()
-	run, err := j.client.createRun(ctx, j.def.ID, body, key)
+	run, err := j.startOnce(ctx, body, key)
+	var api *arError
+	if errors.As(err, &api) && api.Status == http.StatusNotFound && ctx.Err() == nil {
+		j.a.agents.forget(j.cacheKey())
+		if err := j.ensureAgent(ctx); err != nil {
+			return arRun{}, err
+		}
+		run, err = j.startOnce(ctx, body, key)
+	}
+	return run, err
+}
+
+func (j *agentRunJob) startOnce(ctx context.Context, body runRequest, key string) (arRun, error) {
+	run, err := j.client.createRun(ctx, j.agent, body, key)
 	var api *arError
 	if err != nil && !errors.As(err, &api) && ctx.Err() == nil {
-		run, err = j.client.createRun(ctx, j.def.ID, body, key)
+		run, err = j.client.createRun(ctx, j.agent, body, key)
 	}
 	return run, err
 }
@@ -207,6 +255,9 @@ func (j *agentRunJob) apiFailure(doing string, err error) Result {
 	}
 	res := failure(fmt.Sprintf("could not %s: %v", doing, api))
 	switch {
+	case api.transient():
+		res.Unavailable, res.RetryAfter = true, api.RetryAfter
+		res.Summary = fmt.Sprintf("AgentRun cannot answer right now, even after retrying: could not %s: %v", doing, api)
 	case api.rateLimited():
 		res.RateLimited, res.RetryAfter = true, api.RetryAfter
 		res.Summary = "the AgentRun rate limit was hit (429)"
@@ -395,22 +446,27 @@ func finalAnswer(run arRun) string {
 
 // runInput is the text the run starts from: the ticket, and a note on where
 // things are in the work folder.
-func runInput(req Request, up uploads) string {
+func runInput(req Request, up uploads, inline bool) string {
 	var b strings.Builder
 	b.WriteString(req.Prompt)
 	b.WriteString("\n\n---\nAbout your work folder:\n")
 	if len(req.FileScope) > 0 {
 		fmt.Fprintf(&b, "- You may change only these files and folders: %s.\n", strings.Join(req.FileScope, ", "))
 	}
-	if len(up.scoped) > 0 {
-		names := make([]string, len(up.scoped))
-		for i, f := range up.scoped {
-			names[i] = f.rel
+	switch {
+	case inline:
+		b.WriteString(inlineFiles(up))
+	case len(up.scoped) > 0 || len(up.context) > 0:
+		if len(up.scoped) > 0 {
+			names := make([]string, len(up.scoped))
+			for i, f := range up.scoped {
+				names[i] = f.rel
+			}
+			fmt.Fprintf(&b, "- These of them already exist and are in your work folder now: %s.\n", strings.Join(names, ", "))
 		}
-		fmt.Fprintf(&b, "- These of them already exist and are in your work folder now: %s.\n", strings.Join(names, ", "))
-	}
-	if len(up.context) > 0 {
-		fmt.Fprintf(&b, "- %s holds the project's other files, for reading only.\n", contextFileName)
+		if len(up.context) > 0 {
+			fmt.Fprintf(&b, "- %s holds the project's other files, for reading only.\n", contextFileName)
+		}
 	}
 	if req.Check != "" {
 		fmt.Fprintf(&b, "- When you finish, this command is run to accept your work (you cannot run it): %s\n", req.Check)
@@ -450,18 +506,26 @@ func clamp(d, low, high time.Duration) time.Duration {
 // once however many tickets start at the same moment.
 type agentCache struct {
 	mu    sync.Mutex
-	known map[string]bool
+	known map[string]string // key -> the id AgentRun gave the agent
 	locks map[string]*sync.Mutex
 }
 
 func newAgentCache() *agentCache {
-	return &agentCache{known: map[string]bool{}, locks: map[string]*sync.Mutex{}}
+	return &agentCache{known: map[string]string{}, locks: map[string]*sync.Mutex{}}
 }
 
-// ensure runs create unless this agent is already known. Callers asking for
-// the same agent at the same time wait for one creation; a failed creation is
-// not remembered, so the next ticket tries again.
-func (c *agentCache) ensure(key string, create func() error) error {
+// forget drops what is remembered about an agent, so the next ensure makes
+// sure of it again.
+func (c *agentCache) forget(key string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.known, key)
+}
+
+// ensure runs create unless this agent is already known, and returns the
+// agent's id. Callers asking for the same agent at the same time wait for one
+// creation; a failed creation is not remembered, so the next ticket tries again.
+func (c *agentCache) ensure(key string, create func() (string, error)) (string, error) {
 	c.mu.Lock()
 	lock := c.locks[key]
 	if lock == nil {
@@ -473,16 +537,50 @@ func (c *agentCache) ensure(key string, create func() error) error {
 	lock.Lock()
 	defer lock.Unlock()
 	c.mu.Lock()
-	done := c.known[key]
+	id, done := c.known[key]
 	c.mu.Unlock()
 	if done {
-		return nil
+		return id, nil
 	}
-	if err := create(); err != nil {
-		return err
+	id, err := create()
+	if err != nil {
+		return "", err
 	}
 	c.mu.Lock()
-	c.known[key] = true
+	c.known[key] = id
 	c.mu.Unlock()
-	return nil
+	return id, nil
+}
+
+// inlineFiles writes the ticket's existing files into the run's message, for
+// the case where the file upload service could not be used. Each file is
+// fenced with more backticks than any line of it contains, so its own text can
+// never end the fence early.
+func inlineFiles(up uploads) string {
+	var b strings.Builder
+	b.WriteString("- The file upload service was not available, so the project's other files are not in your work folder. ")
+	if len(up.scoped) == 0 {
+		b.WriteString("None of the files you may change exist yet; create them.\n")
+		return b.String()
+	}
+	b.WriteString("These of your files already exist; their current text follows. Write each file you change in full, at the same path in your work folder.\n")
+	for _, f := range up.scoped {
+		fence := fenceFor(string(f.data))
+		fmt.Fprintf(&b, "\nFile %s:\n%s\n%s\n%s\n", f.rel, fence, strings.TrimSuffix(string(f.data), "\n"), fence)
+	}
+	return b.String()
+}
+
+// fenceFor returns a run of backticks longer than any run inside text.
+func fenceFor(text string) string {
+	longest, run := 2, 0
+	for _, r := range text {
+		if r == '`' {
+			run++
+			longest = max(longest, run)
+		} else {
+			run = 0
+		}
+	}
+	return strings.Repeat("`", longest+1)
 }
