@@ -87,6 +87,14 @@ type Board interface {
 	// MarkStatus to claim it.
 	NextRunnableTicket() (Ticket, error)
 
+	// RunnableTickets returns every ticket NextRunnableTicket could return,
+	// in board order. The first entry is what NextRunnableTicket returns. It
+	// lets the work loop skip a ticket that cannot start for a reason the
+	// board does not know about (for example, all the paid accounts it needs
+	// are resting) instead of stalling every ticket behind it. It returns an
+	// empty list, not an error, when nothing can start.
+	RunnableTickets() ([]Ticket, error)
+
 	// MarkStatus moves a ticket to a new status and saves the board to disk.
 	// Entering in_progress also counts one attempt. The note is kept for
 	// humans, for example the reason a ticket was blocked.
