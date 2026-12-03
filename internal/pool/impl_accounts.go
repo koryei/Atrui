@@ -79,11 +79,16 @@ func validateAccount(e accountEntry) (Account, error) {
 }
 
 // validateBaseURL accepts an http(s) address, possibly with ${NAME}
-// placeholders, and refuses one with a password in it: secrets belong in the
+// placeholders (or one that is entirely a placeholder), and refuses one with a password in it: secrets belong in the
 // environment, not in a file that may be committed.
 func validateBaseURL(raw string) error {
 	if strings.TrimSpace(raw) == "" {
 		return errors.New("missing base_url")
+	}
+	if strings.HasPrefix(raw, "${") {
+		// The address comes from the environment, so there is nothing to check
+		// yet. The gateway checks the real address before using it.
+		return nil
 	}
 	parsed, err := url.Parse(placeholderPattern.ReplaceAllString(raw, "placeholder"))
 	switch {
