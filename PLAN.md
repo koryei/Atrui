@@ -141,12 +141,19 @@ All five slices are built and tested with stand-ins. Differences from the design
 ## Next
 - Run the v1.0 board: `cp .env.example .env`, fill in the keys, `atrui start`.
 - Confirm the prices and model ids in `swarm/seats.yaml` against your own AgentRun price list before the first long run (they are AgentRun's list as read on 2026-12-02).
-- First live AgentRun run: one small ticket on one account, to settle whether the hosted API accepts a model on an agent and how it counts cached tokens.
+- Re-run the live smoke test after the route/backoff fix (see "Pass 8"): one small ticket on one account, to confirm the run starts, and to settle how the hosted API counts cached tokens. The hosted API accepted `definition.model` on create; the vendored spec says it should refuse one.
 - Try it for real: one API account with a real key, one seat with a real Codex login, then a real Telegram or Discord chat.
 - Confirm the Claude CLI flags and Codex's reasoning config key.
 - Consider `max_concurrent_tests` as a `seats.yaml` setting, and gating the Codex/Claude seat runs too.
 - Consider a seat-level "cooldown on a missing login" instead of burning ticket attempts.
 - Later: `boat.dev` VM sandboxes (tickets T-009 to T-012 start this).
+
+## Pass 8 - Fixes from the first live smoke test (branch `fix/agentrun-routes-and-backoff`)
+The first real run (one account, real key) showed two problems in the hosted API, both fixed and covered by tests with a fake server; neither is confirmed against the live API yet.
+- **404 when starting a run:** the route `POST /agents/{agent_id}/runs` is right (checked against the vendored `agentrun-v2.openapi.json`, 2026-12-03). The cause was the id: the path used the id Atrui asked for instead of the `agent_id` the create answer carries. Now the returned id is used; an existing agent (409) is read back with `GET /agents/{id}`; a 404 at start looks the agent up again once.
+- **503 on file upload:** `502/503/504` are retried in `arClient` (3 repeats, 1 s doubling, or `retry_after_ms`/`Retry-After`, capped at 30 s; shutdown stops the wait). If uploads still fail (or answer 501), the files the ticket may change travel inside the run's message when they total at most 64 KB; the read-only context bundle is left out. Bigger sets wait for the upload service.
+- **Attempts:** an outage that outlasts the repeats is `Result.Unavailable`. The orchestrator hands the ticket to the next account, or puts it back on the queue with the attempt returned, and rests the account 30 s, doubling per outage in a row, up to 10 min (`cmd/atrui/outage.go`). The pool needed no change: `FailoverAccount` already takes a rest time.
+- Data: `swarm/TASKS.jsonl` in git already has every ticket `todo`; `blocked` only exists in the working copy of the machine that ran the test (the file is rewritten while running).
 
 ## Rules of the road
 - Pure Go, `CGO_ENABLED=0`; must cross-compile to linux/amd64, darwin/arm64, windows/amd64.
