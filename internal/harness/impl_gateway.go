@@ -128,7 +128,7 @@ func (r *gatewayRun) loop(ctx context.Context) (Result, error) {
 		}
 
 		reply, err := r.client.complete(ctx, chatRequest{
-			Model: r.req.Model, Messages: r.msgs, Tools: r.specs, ToolChoice: "auto", MaxTokens: r.limits.MaxCompletionTokens,
+			Model: r.req.Model, Messages: r.msgs, Tools: r.specs, ToolChoice: "auto", MaxAnswerTokens: r.limits.MaxCompletionTokens,
 		})
 		r.requests++
 		if err != nil {

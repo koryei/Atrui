@@ -204,8 +204,8 @@ func TestGatewayWritesFilesRunsTheCheckAndFinishes(t *testing.T) {
 			t.Errorf("request %d authorization = %q", i, a)
 		}
 	}
-	if seen[0].Model != "test-model" || seen[0].MaxTokens != DefaultLimits.MaxCompletionTokens || len(seen[0].Tools) != 4 {
-		t.Errorf("first request = model %q, max_tokens %d, tools %d", seen[0].Model, seen[0].MaxTokens, len(seen[0].Tools))
+	if seen[0].Model != "test-model" || seen[0].MaxCompletionTokens != DefaultLimits.MaxCompletionTokens || seen[0].MaxTokens != 0 || len(seen[0].Tools) != 4 {
+		t.Errorf("first request = model %q, max_completion_tokens %d, max_tokens %d, tools %d", seen[0].Model, seen[0].MaxCompletionTokens, seen[0].MaxTokens, len(seen[0].Tools))
 	}
 	// The check really ran, and its result was shown to the model.
 	last := seen[2].Messages[len(seen[2].Messages)-1]
