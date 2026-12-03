@@ -1,0 +1,429 @@
+package harness
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+const testKey = "sk-test-SECRET-123"
+
+// ---- a scripted fake of the OpenAI-compatible API ---------------------
+
+type scripted struct {
+	status  int
+	headers map[string]string
+	body    any
+	delay   time.Duration
+}
+
+// fakeAPI answers requests from a script, in order, and records what it was
+// sent. When the script runs out it repeats the last answer.
+type fakeAPI struct {
+	t      *testing.T
+	mu     sync.Mutex
+	script []scripted
+	seen   []chatRequest
+	auth   []string
+	server *httptest.Server
+}
+
+func newFakeAPI(t *testing.T, script ...scripted) *fakeAPI {
+	t.Helper()
+	f := &fakeAPI{t: t, script: script}
+	f.server = httptest.NewServer(http.HandlerFunc(f.handle))
+	t.Cleanup(f.server.Close)
+	return f
+}
+
+func (f *fakeAPI) handle(w http.ResponseWriter, r *http.Request) {
+	var body chatRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	f.mu.Lock()
+	n := len(f.seen)
+	f.seen = append(f.seen, body)
+	f.auth = append(f.auth, r.Header.Get("Authorization"))
+	step := f.script[min(n, len(f.script)-1)]
+	f.mu.Unlock()
+
+	time.Sleep(step.delay)
+	for k, v := range step.headers {
+		w.Header().Set(k, v)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	status := step.status
+	if status == 0 {
+		status = http.StatusOK
+	}
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(step.body)
+}
+
+func (f *fakeAPI) requests() []chatRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]chatRequest(nil), f.seen...)
+}
+
+func usage(prompt, completion int) map[string]any {
+	return map[string]any{"prompt_tokens": prompt, "completion_tokens": completion, "prompt_tokens_details": map[string]any{"cached_tokens": 0}}
+}
+
+func answer(content string) scripted {
+	return scripted{body: map[string]any{
+		"choices": []any{map[string]any{"message": map[string]any{"role": "assistant", "content": content}}},
+		"usage":   usage(1000, 50),
+	}}
+}
+
+// toolsAsk is a model answer that asks for tools; each call is {name, args}.
+func toolsAsk(calls ...[2]string) scripted {
+	var out []any
+	for i, c := range calls {
+		out = append(out, map[string]any{"id": fmt.Sprintf("call_%d", i), "type": "function",
+			"function": map[string]any{"name": c[0], "arguments": c[1]}})
+	}
+	return scripted{body: map[string]any{
+		"choices": []any{map[string]any{"message": map[string]any{"role": "assistant", "content": nil, "tool_calls": out}}},
+		"usage":   usage(1000, 50),
+	}}
+}
+
+// ---- a fake meter with real arithmetic --------------------------------
+
+// fakeMeter prices requests at $1 per million prompt tokens and $2 per million
+// completion tokens, and refuses to reserve once `cap` dollars are committed.
+type fakeMeter struct {
+	mu        sync.Mutex
+	cap       float64
+	committed float64
+	reserved  int
+	settled   int
+	cancelled int
+}
+
+type fakeReservation struct {
+	m   *fakeMeter
+	max float64
+}
+
+func (m *fakeMeter) Reserve(prompt, maxCompletion int) (Reservation, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	worst := float64(prompt)/1e6 + float64(maxCompletion)*2/1e6
+	if m.cap > 0 && m.committed+worst > m.cap {
+		return nil, ErrBudgetExhausted
+	}
+	m.committed += worst
+	m.reserved++
+	return &fakeReservation{m: m, max: worst}, nil
+}
+
+func (r *fakeReservation) MaxCostUSD() float64 { return r.max }
+
+func (r *fakeReservation) Settle(u Usage) (float64, error) {
+	cost := float64(u.PromptTokens)/1e6 + float64(u.CompletionTokens)*2/1e6
+	r.m.mu.Lock()
+	defer r.m.mu.Unlock()
+	r.m.committed += cost - r.max
+	r.m.settled++
+	return cost, nil
+}
+
+func (r *fakeReservation) Cancel() {
+	r.m.mu.Lock()
+	defer r.m.mu.Unlock()
+	r.m.committed -= r.max
+	r.m.cancelled++
+}
+
+// ---- helpers ----------------------------------------------------------
+
+func gatewayRequest(t *testing.T, api *fakeAPI, meter Meter) (Request, string) {
+	t.Helper()
+	dir := t.TempDir()
+	return Request{
+		TicketID: "T-1", Title: "x", Prompt: "Add a greeting file.", Agent: AgentGateway,
+		WorkDir: dir, Endpoint: api.server.URL + "/v1", APIKey: testKey, Model: "test-model",
+		FileScope: []string{"greeting.txt", "docs/"}, Check: "test -f greeting.txt", Meter: meter,
+	}, dir
+}
+
+func runGateway(t *testing.T, req Request) Result {
+	t.Helper()
+	res, err := New().ExecuteTicket(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+// ---- scenarios --------------------------------------------------------
+
+func TestGatewayWritesFilesRunsTheCheckAndFinishes(t *testing.T) {
+	api := newFakeAPI(t,
+		toolsAsk([2]string{"write_file", `{"path":"greeting.txt","content":"hello\n"}`}),
+		toolsAsk([2]string{"run_check", `{}`}),
+		answer("Added the greeting file."),
+	)
+	meter := &fakeMeter{}
+	req, dir := gatewayRequest(t, api, meter)
+
+	res := runGateway(t, req)
+
+	if !res.Success || res.Summary != "Added the greeting file." {
+		t.Fatalf("result = %+v", res)
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, "greeting.txt")); string(data) != "hello\n" {
+		t.Errorf("greeting.txt = %q", data)
+	}
+	if res.Turns != 3 || res.Usage.PromptTokens != 3000 || res.Usage.CompletionTokens != 150 {
+		t.Errorf("turns %d, usage %+v", res.Turns, res.Usage)
+	}
+	if want := 3000.0/1e6 + 150*2.0/1e6; res.CostUSD != want {
+		t.Errorf("cost = %v, want %v", res.CostUSD, want)
+	}
+	if meter.settled != 3 || meter.cancelled != 0 {
+		t.Errorf("meter: settled %d, cancelled %d", meter.settled, meter.cancelled)
+	}
+
+	seen := api.requests()
+	for i, a := range api.auth {
+		if a != "Bearer "+testKey {
+			t.Errorf("request %d authorization = %q", i, a)
+		}
+	}
+	if seen[0].Model != "test-model" || seen[0].MaxTokens != DefaultLimits.MaxCompletionTokens || len(seen[0].Tools) != 4 {
+		t.Errorf("first request = model %q, max_tokens %d, tools %d", seen[0].Model, seen[0].MaxTokens, len(seen[0].Tools))
+	}
+	// The check really ran, and its result was shown to the model.
+	last := seen[2].Messages[len(seen[2].Messages)-1]
+	if last.Role != "tool" || !strings.Contains(*last.Content, "check passed") {
+		t.Errorf("last tool message = %+v", last)
+	}
+}
+
+func TestGatewayRefusesToWriteOutsideTheFileScopeAndTellsTheModel(t *testing.T) {
+	api := newFakeAPI(t,
+		toolsAsk([2]string{"write_file", `{"path":"secrets.go","content":"x"}`}),
+		answer("Gave up."),
+	)
+	req, dir := gatewayRequest(t, api, &fakeMeter{})
+	res := runGateway(t, req)
+
+	if _, err := os.Stat(filepath.Join(dir, "secrets.go")); err == nil {
+		t.Error("an out-of-scope file was written")
+	}
+	reply := api.requests()[1].Messages
+	if got := *reply[len(reply)-1].Content; !strings.Contains(got, "outside the files you may change") {
+		t.Errorf("the model was told %q", got)
+	}
+	if !res.Success {
+		t.Errorf("the run itself should still end normally: %+v", res)
+	}
+}
+
+func TestGatewayStopsAfterTwelveToolTurns(t *testing.T) {
+	api := newFakeAPI(t, toolsAsk([2]string{"list_files", `{}`})) // asks for a tool forever
+	meter := &fakeMeter{}
+	req, _ := gatewayRequest(t, api, meter)
+
+	res := runGateway(t, req)
+
+	if res.Success || res.Tripped != "turns" {
+		t.Fatalf("result = %+v, want the turn breaker", res)
+	}
+	if !strings.Contains(res.Summary, "12") {
+		t.Errorf("summary = %q", res.Summary)
+	}
+	// Twelve tool turns were allowed; the request that asked for a 13th stopped the run.
+	if got := len(api.requests()); got != 13 {
+		t.Errorf("%d requests were sent, want 13", got)
+	}
+}
+
+func TestGatewayNeverLetsARunPassItsCostLimit(t *testing.T) {
+	api := newFakeAPI(t, toolsAsk([2]string{"list_files", `{}`}))
+	req, _ := gatewayRequest(t, api, &fakeMeter{})
+	// Each request costs about $0.001; the run may spend $0.0025.
+	req.Limits = Limits{MaxCostUSD: 0.0025}
+
+	res := runGateway(t, req)
+
+	if res.Tripped != "cost" || res.Success {
+		t.Fatalf("result = %+v, want the cost breaker", res)
+	}
+	if res.CostUSD > 0.0025 {
+		t.Errorf("the run spent $%v, past its $0.0025 limit", res.CostUSD)
+	}
+}
+
+func TestGatewayStopsWithoutSendingWhenTheAccountIsOutOfBudget(t *testing.T) {
+	api := newFakeAPI(t, answer("never reached"))
+	req, _ := gatewayRequest(t, api, &fakeMeter{cap: 0.000001})
+
+	res := runGateway(t, req)
+
+	if !res.BudgetExhausted || res.Success {
+		t.Fatalf("result = %+v", res)
+	}
+	if n := len(api.requests()); n != 0 {
+		t.Errorf("%d requests were sent although there was no budget", n)
+	}
+}
+
+func TestGatewayReportsRateLimitsWithRetryAfterAndRefundsTheReservation(t *testing.T) {
+	api := newFakeAPI(t, scripted{
+		status: http.StatusTooManyRequests, headers: map[string]string{"Retry-After": "120"},
+		body: map[string]any{"error": map[string]any{"message": "slow down"}},
+	})
+	meter := &fakeMeter{}
+	req, _ := gatewayRequest(t, api, meter)
+
+	res := runGateway(t, req)
+
+	if !res.RateLimited || res.RetryAfter != 2*time.Minute || res.Success {
+		t.Fatalf("result = %+v", res)
+	}
+	if meter.cancelled != 1 || meter.committed > 1e-12 {
+		t.Errorf("a refused request must cost nothing: cancelled %d, committed %v", meter.cancelled, meter.committed)
+	}
+}
+
+func TestGatewayNeverRevealsTheKeyInResults(t *testing.T) {
+	api := newFakeAPI(t, scripted{
+		status: http.StatusUnauthorized,
+		body:   map[string]any{"error": map[string]any{"message": "bad key " + testKey}},
+	})
+	req, _ := gatewayRequest(t, api, &fakeMeter{})
+
+	res := runGateway(t, req)
+
+	if res.Success || strings.Contains(res.Summary+res.Output, testKey) {
+		t.Errorf("result leaks the key or succeeded: %+v", res)
+	}
+	if !strings.Contains(res.Summary, "[key hidden]") {
+		t.Errorf("summary = %q", res.Summary)
+	}
+}
+
+func TestGatewayKeepsEveryRequestUnderTheContextLimit(t *testing.T) {
+	// A big file and a big spec: the agent keeps re-reading the file.
+	var script []scripted
+	for i := 0; i < 8; i++ {
+		script = append(script, toolsAsk([2]string{"read_file", `{"path":"big.txt"}`}, [2]string{"read_file", `{"path":"big.txt","offset":6000}`}))
+	}
+	script = append(script, answer("done"))
+	api := newFakeAPI(t, script...)
+	req, dir := gatewayRequest(t, api, &fakeMeter{})
+	must(t, os.WriteFile(filepath.Join(dir, "big.txt"), []byte(strings.Repeat("line of text\n", 3000)), 0o644))
+	var spec strings.Builder
+	for i := 0; i < 400; i++ {
+		fmt.Fprintf(&spec, "## Section %d\nThe first line of section %d.\nMore detail that must not be sent %d.\n\n", i, i, i)
+	}
+	must(t, os.WriteFile(filepath.Join(dir, "SPEC.md"), []byte(spec.String()), 0o644))
+	req.Limits = Limits{MaxTurns: 20}
+
+	res := runGateway(t, req)
+	if !res.Success {
+		t.Fatalf("result = %+v", res)
+	}
+
+	for i, r := range api.requests() {
+		if tokens := conversationTokens(r.Messages, estimateTokens(fmt.Sprint(newToolbox(dir, req.FileScope, req.Check).specs()))); tokens > DefaultLimits.MaxContextTokens-DefaultLimits.MaxCompletionTokens {
+			t.Errorf("request %d carried about %d tokens, over the limit", i, tokens)
+		}
+	}
+	first := *api.requests()[0].Messages[1].Content
+	if !strings.Contains(first, "## Section 0") || strings.Contains(first, "must not be sent") {
+		t.Errorf("the spec should be summarised by headings and first lines only")
+	}
+	if len(first) > maxSpecBytes+2000 {
+		t.Errorf("the ticket message is %d bytes", len(first))
+	}
+	// Old tool output was replaced by notes once it was no longer needed.
+	lastMsgs := api.requests()[len(api.requests())-1].Messages
+	trimmed := 0
+	for _, m := range lastMsgs {
+		if m.Role == "tool" && *m.Content == removedOutput {
+			trimmed++
+		}
+	}
+	if trimmed == 0 {
+		t.Error("no old tool output was trimmed, so the context could not have stayed small")
+	}
+}
+
+func TestGatewayTimeoutIsAFailedRunNotACrash(t *testing.T) {
+	api := newFakeAPI(t, scripted{delay: 600 * time.Millisecond, body: answer("late").body})
+	req, _ := gatewayRequest(t, api, &fakeMeter{})
+	req.Timeout = 100 * time.Millisecond
+
+	res := runGateway(t, req)
+
+	if res.Success || !strings.Contains(res.Summary, "timed out") {
+		t.Errorf("result = %+v", res)
+	}
+}
+
+func TestGatewayRequestValidation(t *testing.T) {
+	api := newFakeAPI(t, answer("x"))
+	good, _ := gatewayRequest(t, api, &fakeMeter{})
+	bad := map[string]func(*Request){
+		"no meter":            func(r *Request) { r.Meter = nil },
+		"no key":              func(r *Request) { r.APIKey = "" },
+		"no endpoint":         func(r *Request) { r.Endpoint = "" },
+		"endpoint not http":   func(r *Request) { r.Endpoint = "file:///etc/passwd" },
+		"password in address": func(r *Request) { r.Endpoint = "https://user:pw@example.test/v1" },
+		"no model":            func(r *Request) { r.Model = "" },
+		"model with spaces":   func(r *Request) { r.Model = "a b" },
+	}
+	for name, mutate := range bad {
+		t.Run(name, func(t *testing.T) {
+			req := good
+			mutate(&req)
+			if _, err := New().ExecuteTicket(context.Background(), req); err == nil {
+				t.Error("expected an error")
+			}
+		})
+	}
+	// A gateway run needs no seat home, unlike the command-line agents.
+	if good.SeatHome != "" {
+		t.Fatal("test setup: the gateway request should have no seat home")
+	}
+}
+
+func TestRetryAfterHeaderForms(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	cases := map[string]time.Duration{
+		"30":      30 * time.Second,
+		"":        0,
+		"garbage": 0,
+		"-5":      0,
+		now.Add(90 * time.Second).Format(http.TimeFormat): 90 * time.Second,
+		now.Add(-time.Minute).Format(http.TimeFormat):     0,
+	}
+	for header, want := range cases {
+		if got := parseRetryAfterHeader(header, now); got != want {
+			t.Errorf("%q: got %v, want %v", header, got, want)
+		}
+	}
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
