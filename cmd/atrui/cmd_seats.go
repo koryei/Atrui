@@ -10,8 +10,11 @@ import (
 )
 
 // runSeats prints one line per seat: who it is, what it is doing, and when a
-// resting seat comes back.
+// resting seat comes back. `atrui seats login <seat-id>` signs a seat in instead.
 func runSeats(args []string, stdout, stderr io.Writer) error {
+	if len(args) > 0 && args[0] == "login" {
+		return runSeatsLogin(args[1:], stdout, stderr)
+	}
 	flags, dir := newFlagSet("seats", stderr)
 	if err := parseFlags(flags, args); err != nil {
 		return err

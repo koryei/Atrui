@@ -21,6 +21,7 @@ Commands:
   start    start the swarm and the live dashboard on :3000
   status   print a summary of seats and tickets
   seats    list every seat and what it is doing
+           (seats login <seat-id> signs a seat in)
 
 Every command accepts --dir <folder> to point at another project.
 Run "atrui <command> -h" for a command's own flags.
