@@ -103,7 +103,7 @@ func (f *fakeAgentRunService) serve(w http.ResponseWriter, r *http.Request) {
 		f.starts = append(f.starts, key)
 		if key == f.refusedKey {
 			reply(w, http.StatusTooManyRequests, map[string]any{"error": map[string]any{
-				"code": "rate_limited", "message": "slow down", "retryable": true, "retry_after_ms": 200}})
+				"code": "rate_limited", "message": "slow down", "retryable": true, "retry_after_ms": 30000}})
 			return
 		}
 		var body map[string]any
