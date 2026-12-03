@@ -32,6 +32,9 @@ type orchestratorConfig struct {
 	MaxCooldown     time.Duration
 	// MaxFailovers is how many times one ticket run may switch to another seat.
 	MaxFailovers int
+	// MaxConcurrentTests is how many acceptance or check commands may run at
+	// the same time. Zero means the default (4).
+	MaxConcurrentTests int
 	// ReplyPollInterval is how often the chat is checked for human answers.
 	ReplyPollInterval time.Duration
 	// Drain makes Run return once nothing more can be started, instead of
@@ -62,6 +65,9 @@ func (c orchestratorConfig) withDefaults() orchestratorConfig {
 	if c.MaxFailovers <= 0 {
 		c.MaxFailovers = 5
 	}
+	if c.MaxConcurrentTests <= 0 {
+		c.MaxConcurrentTests = defaultMaxConcurrentTests
+	}
 	if c.ReplyPollInterval <= 0 {
 		c.ReplyPollInterval = 15 * time.Second
 	}
@@ -84,6 +90,10 @@ type orchestrator struct {
 	notifier notify.Notifier
 	cfg      orchestratorConfig
 
+	// testGate keeps parallel `go test` runs within MaxConcurrentTests, however
+	// many workers there are. Nil (as in some tests) means no limit.
+	testGate *testGate
+
 	// accountMode is true when the roster lists paid API accounts. Every ticket
 	// then runs through them (cheap tier first, see pool.Route) and the
 	// command-line seats are not used.
@@ -97,9 +107,12 @@ type orchestrator struct {
 }
 
 func newOrchestrator(a *app, cfg orchestratorConfig) *orchestrator {
+	cfg = cfg.withDefaults()
+	gate, _ := newTestGate(cfg.MaxConcurrentTests) // cannot fail: withDefaults made it at least 1
 	return &orchestrator{
 		pool: a.pool, board: a.board, env: a.env, agents: a.harness, notifier: a.notifier,
-		cfg:         cfg.withDefaults(),
+		cfg:         cfg,
+		testGate:    gate,
 		accountMode: len(a.pool.ListAccounts()) > 0,
 	}
 }
