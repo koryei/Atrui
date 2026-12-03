@@ -12,7 +12,11 @@ Public contract (`interface.go`) and a lightweight stub (`impl_*.go`) for each o
 6. `cmd/atrui`: the work loop (claim, run, merge, fail over on 429, alert a human after 3 failures).
 7. `web`: dark live dashboard.
 
-## Pass 3 - Next
+## Pass 3 - Production polish (done)
+Strict `.gitignore`, MIT license, README, `atrui seats login`, three-platform cross-compile check, race-detector test run, branch pushed to GitHub.
+
+## Pass 4 - Next
+- Create `main` on GitHub (the repo is empty) and open a PR from `feat/pass1-contracts`.
 - Try it for real: one seat with a real Codex login, then a real Telegram or Discord chat.
 - Confirm the Claude CLI flags and Codex's reasoning config key.
 - Replace the stale starter tickets with real ones; consider a seat-level "cooldown on a missing login" instead of burning ticket attempts.
