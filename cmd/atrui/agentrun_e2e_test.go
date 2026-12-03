@@ -53,8 +53,10 @@ func agentRunRoster() string {
 type fakeAgentRunService struct {
 	srv        *httptest.Server
 	refusedKey string
-	cost       float64
-	files      map[string]string // what every run "wrote"
+	// downKey is the account whose run requests get 503 "unavailable"; "*" means every account.
+	downKey string
+	cost    float64
+	files   map[string]string // what every run "wrote"
 
 	mu     sync.Mutex
 	starts []string // the key of every attempt to start a run, in order
@@ -104,6 +106,11 @@ func (f *fakeAgentRunService) serve(w http.ResponseWriter, r *http.Request) {
 		if key == f.refusedKey {
 			reply(w, http.StatusTooManyRequests, map[string]any{"error": map[string]any{
 				"code": "rate_limited", "message": "slow down", "retryable": true, "retry_after_ms": 30000}})
+			return
+		}
+		if f.downKey == "*" || key == f.downKey {
+			reply(w, http.StatusServiceUnavailable, map[string]any{"error": map[string]any{
+				"code": "unavailable", "message": "AgentRun cloud cannot answer right now", "retryable": true, "retry_after_ms": 1}})
 			return
 		}
 		var body map[string]any
