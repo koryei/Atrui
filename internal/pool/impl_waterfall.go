@@ -421,3 +421,11 @@ func (r *registry) ReserveRun(accountID, ticketID string, tier Tier, wantUSD, le
 	}
 	return r.book.ledger.ReserveRun(accountID, ticketID, tier, wantUSD, leastUSD)
 }
+
+// SetProjectDailyBudget lets the registry act as the Ledger for project caps.
+// A pool without accounts spends nothing, so there is nothing to cap.
+func (r *registry) SetProjectDailyBudget(project string, usd float64) {
+	if r.book != nil {
+		r.book.ledger.SetProjectDailyBudget(project, usd)
+	}
+}

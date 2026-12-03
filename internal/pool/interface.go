@@ -342,6 +342,12 @@ type Ledger interface {
 	// spending cap to give the run. Finish it with SettleUSD, or Cancel when
 	// the run never started.
 	ReserveRun(accountID, ticketID string, tier Tier, wantUSD, leastUSD float64) (Reservation, error)
+
+	// SetProjectDailyBudget caps what one project may spend per UTC day,
+	// across every account, on top of all the other ceilings. Money counts
+	// against a project when its ticket id is "<project>/<ticket>". Zero or
+	// less removes the cap. A refusal has the scope "project".
+	SetProjectDailyBudget(project string, usd float64)
 }
 
 // BudgetError says which ceiling stopped a request. It matches
