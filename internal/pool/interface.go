@@ -315,11 +315,14 @@ type Ledger interface {
 	// concurrent workers can never overshoot a ceiling together.
 	Reserve(accountID, ticketID string, tier Tier, promptTokens, maxCompletionTokens int) (Reservation, error)
 
-	// ReserveRun sets aside up to maxCostUSD for one whole run on a service
-	// that does the model calls itself, so there are no token counts to price
-	// beforehand. The ceilings and the failure are the same as for Reserve.
-	// Finish it with SettleUSD, or Cancel when the run never started.
-	ReserveRun(accountID, ticketID string, tier Tier, maxCostUSD float64) (Reservation, error)
+	// ReserveRun sets aside money for one whole run on a service that does the
+	// model calls itself, so there are no token counts to price beforehand. It
+	// takes up to wantUSD, or whatever room the ceilings leave when that is
+	// less, as long as that is at least leastUSD; otherwise it fails like
+	// Reserve. MaxCostUSD on the result says how much was granted, which is the
+	// spending cap to give the run. Finish it with SettleUSD, or Cancel when
+	// the run never started.
+	ReserveRun(accountID, ticketID string, tier Tier, wantUSD, leastUSD float64) (Reservation, error)
 }
 
 // BudgetError says which ceiling stopped a request. It matches
