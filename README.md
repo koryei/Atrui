@@ -24,7 +24,8 @@ the work that passes.
 - **Asks a human when stuck.** After three failed attempts a ticket is blocked
   and you get a Discord or Telegram message. Reply `retry` to try again.
 - **Two ways to power the agents.** Subscription seats (Codex / Claude logins),
-  or pay-per-use API accounts with hard daily and total spending limits.
+  or pay-per-use API accounts (AgentRun Cloud, or any OpenAI-compatible service)
+  with hard daily and total spending limits.
 - **Cannot run away with your money.** Every request is paid through a ledger
   that refuses to pass a daily or total limit, and a single run is stopped after
   15 turns or $1.00.
@@ -168,28 +169,114 @@ folder, outside your project.
 
 ## API accounts and budgets
 
-Besides seats, Atrui can run tickets on **pay-per-use API accounts** that speak
-the common "OpenAI-compatible" chat format. The shipped `swarm/seats.yaml` lists
-ten: `agentrun_1` to `agentrun_10`, sharing one address and one 90-day grant.
-**When an `accounts:` section is present, every ticket runs through the accounts
-and the seats are not used.** Delete the section to use seats only.
+Besides seats, Atrui can run tickets on **pay-per-use API accounts**. The shipped
+`swarm/seats.yaml` lists ten: `agentrun_1` to `agentrun_10`, sharing one address
+and one 90-day grant. **When an `accounts:` section is present, every ticket runs
+through the accounts and the seats are not used.** Delete the section to use
+seats only.
+
+Each account says how it is reached with `provider_type`:
+
+| `provider_type`     | What it is                                                                                  |
+| ------------------- | ------------------------------------------------------------------------------------------- |
+| `agentrun`          | **AgentRun Cloud.** AgentRun runs the whole agent for you. See the next section.            |
+| `openai_compatible` | Any service that speaks the common "OpenAI chat" format. Atrui runs its own small agent against it and pays request by request. |
+
+Both kinds share the same routing, failover and spending limits, described after
+the AgentRun section.
+
+### AgentRun Cloud
+
+[AgentRun](https://github.com/Parcha-ai/agentrun) (Apache-2.0) is a platform that
+runs AI agents for you. It is not a chat server: Atrui creates an agent there,
+starts a *run* with a spending cap, waits for it, and takes the finished files.
+AgentRun does the model calls itself and bills the run to your workspace's
+credits.
 
 **Set it up**
+
+1. Sign in to the [AgentRun console](https://console.agentrun.ai/) and open
+   **Settings, Billing**. Claim your **Partner credits** there (or add funds).
+2. Create API keys in the console, one per account (they start with `ar_live_`).
+3. Fill in the file that only you keep:
 
 ```bash
 cp .env.example .env && chmod 600 .env   # then fill in the address and the ten keys
 atrui start                                # reads .env by itself
 ```
 
-`.env` is ignored by git and is the only place keys live. `atrui start` checks
-every address and key first and lists everything that is missing.
+`.env` is ignored by git and is the only place keys live. The address is
+`AGENTRUN_BASE_URL=https://api.agentrun.ai/v2`. `atrui start` checks every
+address and key first and lists everything that is missing.
 
-**Which account gets a ticket**
+**How one ticket runs**
+
+1. Atrui sets the run's spending cap aside from the account's budget (see
+   *Spending limits* below). That amount is the cap given to AgentRun.
+2. It creates the agent once per account and model (the agent's name comes from
+   a fingerprint of its settings, so a restart finds it again).
+3. It sends the files the ticket may change, as they are now, plus one
+   read-only file, `ATRUI_CONTEXT.md`, holding the project's other small text
+   files for reference.
+4. It starts the run and checks on it until it ends.
+5. It copies back **only the files inside the ticket's `file_scope`**. Anything
+   else the agent wrote is ignored. Deleting a file is not copied back.
+6. The ticket's own `acceptance_cmd` then runs **on your machine**, as always. It,
+   not the agent, decides whether the work is accepted.
+
+> **Privacy.** To do its work, AgentRun receives the text files of your ticket's
+> worktree (the files the ticket may change, and the project's other small text
+> files). Hidden files, build folders, binary files, files with names like
+> `*.pem` or `*.key`, and any file that contains something that looks like a key
+> or a token are never sent. Do not use AgentRun accounts on code you may not
+> share with them.
+
+**What Atrui does when AgentRun says no**
+
+| AgentRun answers                                | What Atrui does                                                               |
+| ----------------------------------------------- | ----------------------------------------------------------------------------- |
+| `429 rate_limited`                              | At once (nothing waits): the account rests and the ticket continues on the next account of the same tier. |
+| `402 insufficient_credits` or `spend_cap_reached` | The account's tier is paused until the next UTC midnight; the ticket moves on. |
+| The run stops at its cap (parked, waiting for a person) | The run is cancelled, a human gets an informational alert, and the attempt counts as failed. |
+| The agent asks a question                       | No one is there to answer: the run is cancelled and the attempt fails with the question as the reason. |
+| Anything else                                   | The attempt fails with AgentRun's own message.                                |
+
+**The AgentRun routes Atrui uses**, taken from AgentRun's published API
+description and client libraries (checked on 2026-12-02):
+
+| Purpose                 | Request                                                     |
+| ----------------------- | ----------------------------------------------------------- |
+| Sign in                 | header `Authorization: Bearer <key>` on every request       |
+| Create an agent         | `POST /agents` (an agent that already exists answers `409 agent_exists`, which is fine) |
+| Start a run             | `POST /agents/{agent_id}/runs` with `input`, `file_ids`, `max_cost_usd` (answers `202`) |
+| Follow a run            | `GET /runs/{run_id}` (status, cost in dollars, token counts, final answer) |
+| Stop a run              | `POST /runs/{run_id}/cancel`                                |
+| Send a file             | `POST /files`, then send the bytes to the upload address it names |
+| Get a run's files       | `GET /runs/{run_id}/files`, then `GET /runs/{run_id}/files/{path}` |
+
+**Not yet confirmed with a live key.** Reading the source cannot settle these,
+so the first real run should be a small one:
+
+- AgentRun's frozen hosted API description has **no `model` field** on an agent
+  (it says the host chooses the model), while its newer open-source server
+  accepts one. Atrui sends the model (`particle/particle-1`, `openai/gpt-6.2-sol`,
+  `openai/gpt-6.2-astra`). If your AgentRun refuses it, the ticket fails with a
+  message that says so, rather than quietly running on a different model.
+- Whether AgentRun's token count `input` includes the cached tokens. This only
+  affects the token columns in the ledger; the money booked is always the
+  dollar cost AgentRun reports.
+- The agent is given only the file tools (`read`, `write`, `edit`). The shell
+  tool is left off because it needs a sandbox, so the agent cannot run your
+  tests itself; the local `acceptance_cmd` is the one test run.
+- Only the **dollar cap** is enforced on AgentRun's side. The 15-turn limit
+  cannot be, because AgentRun does the turns.
+
+### Which account gets a ticket
 
 | Ticket                                      | Tier             | Model                                       |
 | ------------------------------------------- | ---------------- | ------------------------------------------- |
-| Routine `dev`, `design` and `qa` tickets    | `tier1_particle` | `particle-1` (cheap), the ten accounts take turns |
-| `orchestrator` tickets, and any ticket that already failed once | `tier2_openai` | `gpt-6.2-sol` (accounts 1-5) or `gpt-6.2-astra` (accounts 6-10) |
+| Routine `dev`, `design` and `qa` tickets    | `tier1_particle` | `particle/particle-1` (cheap), the ten accounts take turns |
+| `orchestrator` tickets, and any ticket that already failed once | `tier2_openai` | `openai/gpt-6.2-sol` (accounts 1-5) or `openai/gpt-6.2-astra` (accounts 6-10) |
 
 A ticket that needs the stronger tier never drops to the cheap one; if those
 accounts are all busy or resting it waits, and cheaper tickets behind it carry
@@ -200,9 +287,20 @@ daily budget for that tier is reached, the account is parked (resting, or paused
 until the next day, UTC) and the same ticket carries on with the next healthy
 account of the same tier within about a second.
 
-**Spending limits.** Before each request Atrui sets aside its worst-case cost
-and refuses the request if that would pass a limit, so a limit can never be
-overshot. Limits, all in `swarm/seats.yaml`:
+### Spending limits
+
+Before a request or a run starts, Atrui sets aside its cost in the ledger and
+refuses it if that would pass a limit, so a limit can never be overshot. For an
+`openai_compatible` account the amount set aside is the worst case of each
+request. For an `agentrun` account it is the **run's cap**: Atrui takes up to
+the tier's `run_cap_usd` (or the 15-turn, $1.00 breaker, whichever is smaller),
+or whatever room the day has left if that is less, as long as it is at least
+about two cents. When the run ends, the real cost AgentRun reports replaces the
+amount set aside, and a cost AgentRun does not report is booked at the whole cap
+(never as zero). A small `run_cap_usd` is what lets several runs share one
+account's cheap tier at the same time.
+
+Limits, all in `swarm/seats.yaml`:
 
 | Limit                          | Shipped value                                                   |
 | ------------------------------ | --------------------------------------------------------------- |
@@ -212,9 +310,10 @@ overshot. Limits, all in `swarm/seats.yaml`:
 | All accounts together          | **$60.00 a day** (`global_daily_budget_usd`), $6,000 in all     |
 | Sleep line                     | at 95% of the day ($57.00) every account sleeps until midnight UTC |
 | One run (safety breaker)       | at most 15 turns and $1.00, then it is stopped and you are alerted |
+| One AgentRun run               | at most the tier's `run_cap_usd`                                |
 
-A day is a UTC day. The sleep line is checked before every request, so after
-$57.00 nothing new starts until midnight, and even requests already in flight
+A day is a UTC day. The sleep line is checked before every start, so after
+$57.00 nothing new starts until midnight, and even work already in flight
 cannot take the day past $60.00. (60 x 90 days is $5,400, so the daily caps
 leave about $600 of the $6,000 grant unspent; raise the caps if you want all of
 it.)
@@ -222,22 +321,27 @@ it.)
 **Workers and tests.** Each account takes at most 3 tickets at once (10 x 3 = 30
 slots). Atrui starts up to **24 workers**, a burst across the ten accounts.
 Running `go test -race` many times at once can use all of a machine's memory, so
-test commands (the agent's own checks and the merge gate) wait in a queue of
-**4 at a time** (`--max-concurrent-tests`). Workers spend most of their time
-waiting for the AI service, so 24 workers with 4 test places is comfortable on a
-16 GB machine. Agents run through Codex or Claude seats run their own tests and
-are not covered by this limit.
+test commands (the merge gate and, for `openai_compatible` accounts, the agent's
+own checks) wait in a queue of **4 at a time** (`--max-concurrent-tests`).
+AgentRun runs do not run tests on your machine at all, apart from the merge
+gate. Agents run through Codex or Claude seats run their own tests and are not
+covered by this limit.
 
-The agent starts with the ticket, its file scope and a short summary of
-`SPEC.md`, and can read other project files one piece at a time when it needs
-them. It can only change files inside the ticket's scope, and every request
-stays under 8,000 tokens (older tool output is trimmed to make room). The length
-of each answer is sent as `max_completion_tokens`; a server that only knows
-`max_tokens` is detected on the first request and handled automatically.
+**The `openai_compatible` agent.** It starts with the ticket, its file scope and
+a short summary of `SPEC.md`, and can read other project files one piece at a
+time when it needs them. It can only change files inside the ticket's scope, and
+every request stays under 8,000 tokens (older tool output is trimmed to make
+room). The length of each answer is sent as `max_completion_tokens`; a server
+that only knows `max_tokens` is detected on the first request and handled
+automatically.
 
-> **Replace the placeholder prices.** The prices in `swarm/seats.yaml` are
-> deliberately high guesses. Put in your provider's real price list. Atrui
-> only knows what you tell it, and the limits are enforced on those prices.
+> **Check the prices.** Atrui only knows the prices you give it, and the limits
+> are enforced on them. The prices in `swarm/seats.yaml` are AgentRun's list
+> prices as found in its own price catalog on 2026-12-02 (US dollars per million
+> tokens: `particle-1` 0.25 in / 0.03 cached / 1.00 out; `gpt-6.2-sol` 2 / 0.10 /
+> 10; `gpt-6.2-astra` 8 / 0.40 / 40). For AgentRun accounts the dollar cost
+> AgentRun reports is what is booked, so these matter mainly for estimates;
+> re-check them against your own AgentRun price list before a long run.
 
 The dashboard shows each account's money left today, its average spend per day,
 how many days the total budget lasts at that pace, and which tier each running
@@ -297,7 +401,7 @@ go vet ./... && gofmt -l .      # should print nothing
 | -------------------- | ---------------------------------------------------------------- |
 | `internal/pool`      | Seats and API accounts in SQLite, waterfall routing, spend ledger and limits |
 | `internal/sandbox`   | One git worktree per ticket, file-scope locks                     |
-| `internal/harness`   | Runs Codex, Claude, OpenCode or an API account; detects rate limits and enforces run limits |
+| `internal/harness`   | Runs Codex, Claude, OpenCode, an OpenAI-compatible API account or AgentRun Cloud; detects rate limits and enforces run limits |
 | `internal/blackboard`| Ticket queue, acceptance gate, fast-forward merge, revert         |
 | `internal/notify`    | Discord and Telegram alerts with two-way replies                  |
 | `internal/web`       | The read-only dashboard                                           |
@@ -323,11 +427,12 @@ talking to each other only through their `interface.go`.
 
 ## Status and limits
 
-- Not yet exercised against live Codex/Claude accounts, live API accounts or
-  live chat services. The Claude flags and the Codex reasoning setting still
-  need confirming.
-- Prices and model names in `swarm/seats.yaml` are placeholders. Check them
-  against your provider before a long run.
+- Not yet exercised against live Codex/Claude accounts, live API accounts
+  (including AgentRun Cloud, whose routes were taken from its source, not from a
+  live call) or live chat services. The Claude flags and the Codex reasoning
+  setting still need confirming. See "Not yet confirmed with a live key" above.
+- Check the prices and model names in `swarm/seats.yaml` against your provider
+  before a long run.
 - A run stopped by the safety breaker counts as a failed attempt, so its retry
   moves to the stronger (more expensive) tier. The 15-turn and $1.00 limits are
   per attempt, shared across account switches, not per ticket across attempts.

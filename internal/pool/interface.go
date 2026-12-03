@@ -142,8 +142,13 @@ const (
 type ProviderType string
 
 // ProviderOpenAICompatible is any service that speaks the OpenAI "chat
-// completions" HTTP protocol.
+// completions" HTTP protocol. Atrui runs its own small agent loop against it.
 const ProviderOpenAICompatible ProviderType = "openai_compatible"
+
+// ProviderAgentRun is AgentRun Cloud (https://api.agentrun.ai/v2). It is not a
+// chat server: you create an agent, start a run on it and wait for the result,
+// and AgentRun does the model calls and tool use itself on its own machine.
+const ProviderAgentRun ProviderType = "agentrun"
 
 // StateBudgetPaused is the state of an account that has used up its daily or
 // total budget. It comes back by itself at the start of the next day (UTC),
@@ -166,6 +171,12 @@ type TierModel struct {
 	// per day, inside the account's own daily budget. Zero means no separate
 	// cap for the tier.
 	DailyBudgetUSD float64 `json:"daily_budget_usd,omitempty" yaml:"daily_budget_usd"`
+	// RunCapUSD is the spending cap each whole run asks for on this tier. It
+	// matters for services that run the agent themselves (AgentRun): the run
+	// is capped up front, and the cap is set aside from the day's budget while
+	// the run works, so a small cap lets several runs share one tier. Zero
+	// means "use the harness's own per-run limit".
+	RunCapUSD float64 `json:"run_cap_usd,omitempty" yaml:"run_cap_usd"`
 }
 
 // Account is one API-backed account. The first group of fields comes from
@@ -288,8 +299,14 @@ type Usage struct {
 type Reservation interface {
 	// MaxCostUSD is the worst-case cost that was set aside.
 	MaxCostUSD() float64
-	// Settle replaces the worst case with the real cost and returns it.
+	// Settle replaces the worst case with the real cost and returns it. The
+	// cost is worked out from the token counts and the tier's prices.
 	Settle(u Usage) (costUSD float64, err error)
+	// SettleUSD is Settle for a service that reports the exact cost itself
+	// (AgentRun does). The cost is recorded as given, rounded up to a millionth
+	// of a dollar, even when it is more than was set aside, because the ledger
+	// must show what was really spent. u fills the token columns only.
+	SettleUSD(costUSD float64, u Usage) (float64, error)
 	// Cancel gives the money back, for a request that never produced a result.
 	Cancel()
 }
@@ -303,6 +320,15 @@ type Ledger interface {
 	// daily ceiling. Checking and recording happen in one atomic step, so many
 	// concurrent workers can never overshoot a ceiling together.
 	Reserve(accountID, ticketID string, tier Tier, promptTokens, maxCompletionTokens int) (Reservation, error)
+
+	// ReserveRun sets aside money for one whole run on a service that does the
+	// model calls itself, so there are no token counts to price beforehand. It
+	// takes up to wantUSD, or whatever room the ceilings leave when that is
+	// less, as long as that is at least leastUSD; otherwise it fails like
+	// Reserve. MaxCostUSD on the result says how much was granted, which is the
+	// spending cap to give the run. Finish it with SettleUSD, or Cancel when
+	// the run never started.
+	ReserveRun(accountID, ticketID string, tier Tier, wantUSD, leastUSD float64) (Reservation, error)
 }
 
 // BudgetError says which ceiling stopped a request. It matches

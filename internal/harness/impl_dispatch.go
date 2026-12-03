@@ -17,9 +17,10 @@ type dispatcher struct {
 
 // New returns a Harness with every built-in adapter: Codex, Claude and
 // OpenCode, which run the `codex`, `claude` and `opencode` programs found on
-// PATH, and the gateway, which talks to OpenAI-compatible HTTP APIs.
+// PATH, the gateway, which talks to OpenAI-compatible HTTP APIs, and AgentRun,
+// which hands the whole run to AgentRun Cloud.
 func New() Harness {
-	return NewWith(codexAdapter{bin: "codex"}, claudeAdapter{bin: "claude"}, opencodeAdapter{bin: "opencode"}, newGatewayAdapter())
+	return NewWith(codexAdapter{bin: "codex"}, claudeAdapter{bin: "claude"}, opencodeAdapter{bin: "opencode"}, newGatewayAdapter(), newAgentRunAdapter())
 }
 
 // NewWith returns a Harness that only knows the given adapters. It is how
@@ -55,8 +56,9 @@ func (d *dispatcher) Agents() []Agent {
 // validateRequest checks the fields each kind of agent relies on. Command-line
 // agents need a seat home, because running without it would fall back to
 // whatever login the machine happens to have, defeating seat isolation (OpenCode
-// is the exception: it always uses the machine's own setup). The
-// gateway has no seat; it needs an address, a key, a model and a meter instead.
+// is the exception: it always uses the machine's own setup). The gateway and
+// AgentRun have no seat; they need an address, a key, a model and a meter
+// instead.
 func validateRequest(req Request) error {
 	required := map[string]string{
 		"ticket id": req.TicketID,
@@ -69,6 +71,14 @@ func validateRequest(req Request) error {
 			return errors.New("a meter is required, so that spending is always counted")
 		}
 		if err := checkEndpoint(req.Endpoint); err != nil {
+			return err
+		}
+	} else if req.Agent == AgentAgentRun {
+		required["api endpoint"], required["api key"], required["model"] = req.Endpoint, req.APIKey, req.Model
+		if req.RunMeter == nil {
+			return errors.New("a run meter is required, so that spending is always counted")
+		}
+		if _, err := normalizeAgentRunBase(req.Endpoint); err != nil {
 			return err
 		}
 	} else if req.Agent != AgentOpenCode {

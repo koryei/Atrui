@@ -12,9 +12,10 @@ import (
 	"github.com/koryei/atrui/internal/pool"
 )
 
-// This file connects API accounts (the pool package) to the gateway agent (the
-// harness package). The two packages do not know each other; everything that
-// links them lives here.
+// This file connects API accounts (the pool package) to the agents that use
+// them (the harness package): the built-in gateway for OpenAI-compatible
+// servers, and the AgentRun adapter for AgentRun Cloud. The two packages do not
+// know each other; everything that links them lives here.
 
 var placeholder = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 
@@ -37,7 +38,8 @@ func expandEnv(raw string) (string, error) {
 	return out, nil
 }
 
-// accountCredentials is what a gateway run needs to reach an account.
+// accountCredentials is what a run needs to reach an account, whichever kind
+// it is (an OpenAI-compatible server or AgentRun Cloud).
 type accountCredentials struct {
 	Endpoint string
 	Model    string
@@ -129,4 +131,33 @@ type meterReservation struct{ pool.Reservation }
 
 func (r meterReservation) Settle(u harness.Usage) (float64, error) {
 	return r.Reservation.Settle(pool.Usage{PromptTokens: u.PromptTokens, CompletionTokens: u.CompletionTokens, CachedTokens: u.CachedTokens})
+}
+
+// ledgerRunMeter is the harness.RunMeter for one account's AgentRun run. A
+// whole run is paid for in one step: the ledger sets aside the run's spending
+// cap (up to what was asked, or whatever room is left), and the real cost is
+// booked when the run ends.
+type ledgerRunMeter struct {
+	ledger    pool.Ledger
+	accountID string
+	ticketID  string
+	tier      pool.Tier
+}
+
+func (m ledgerRunMeter) ReserveRun(wantUSD, leastUSD float64) (harness.RunReservation, error) {
+	reservation, err := m.ledger.ReserveRun(m.accountID, m.ticketID, m.tier, wantUSD, leastUSD)
+	if errors.Is(err, pool.ErrBudgetExhausted) {
+		return nil, harness.ErrBudgetExhausted
+	}
+	if err != nil {
+		return nil, err
+	}
+	return runReservation{reservation}, nil
+}
+
+// runReservation translates between the two packages' reservation types.
+type runReservation struct{ pool.Reservation }
+
+func (r runReservation) SettleRun(costUSD float64, u harness.Usage) (float64, error) {
+	return r.Reservation.SettleUSD(costUSD, pool.Usage{PromptTokens: u.PromptTokens, CompletionTokens: u.CompletionTokens, CachedTokens: u.CachedTokens})
 }

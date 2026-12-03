@@ -167,7 +167,11 @@ func (r *ticketRun) moveToNextAccount(res harness.Result, failovers int) bool {
 	return true
 }
 
-// accountRequest builds one gateway run on the current account.
+// accountRequest builds one run on the current account. The kind of account
+// decides how it is run and paid for:
+//
+//	openai_compatible  Atrui's own agent loop; every request goes through the ledger
+//	agentrun           AgentRun runs the agent itself; one spending cap for the whole run
 func (r *ticketRun) accountRequest(limits harness.Limits) (harness.Request, error) {
 	o, t, lease := r.o, r.ticket, r.lease
 
@@ -175,7 +179,7 @@ func (r *ticketRun) accountRequest(limits harness.Limits) (harness.Request, erro
 	if err != nil {
 		return harness.Request{}, err
 	}
-	return harness.Request{
+	req := harness.Request{
 		TicketID:  t.ID,
 		Title:     t.Title,
 		Prompt:    buildPrompt(t),
@@ -189,10 +193,24 @@ func (r *ticketRun) accountRequest(limits harness.Limits) (harness.Request, erro
 		Check:     t.AcceptanceCmd,
 		Limits:    limits,
 		TestGate:  o.testGate,
-		// Every request is paid through the ledger, which is where the daily
-		// and total ceilings are enforced.
-		Meter: ledgerMeter{ledger: o.pool, accountID: lease.Account.ID, ticketID: t.ID, tier: lease.Tier},
-	}, nil
+	}
+	accountID := lease.Account.ID
+
+	if lease.Account.ProviderType == pool.ProviderAgentRun {
+		req.Agent = harness.AgentAgentRun
+		req.RunMeter = ledgerRunMeter{ledger: o.pool, accountID: accountID, ticketID: t.ID, tier: lease.Tier}
+		// AgentRun is told to stop at this much. The roster may set a smaller
+		// cap for the tier (run_cap_usd) so that several runs share its budget.
+		if runCap := lease.Account.Tiers[lease.Tier].RunCapUSD; runCap > 0 {
+			req.Limits.MaxCostUSD = min(limits.MaxCostUSD, runCap)
+		}
+		return req, nil
+	}
+
+	// Every request is paid through the ledger, which is where the daily and
+	// total ceilings are enforced.
+	req.Meter = ledgerMeter{ledger: o.pool, accountID: accountID, ticketID: t.ID, tier: lease.Tier}
+	return req, nil
 }
 
 // limitsLeft is what the run may still use. When nothing is left it names the

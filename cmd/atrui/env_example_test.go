@@ -40,6 +40,25 @@ func TestEnvExampleCoversTheShippedRoster(t *testing.T) {
 	if err := checkAccountsReady(roster.ListAccounts()); err != nil {
 		t.Errorf(".env.example does not satisfy the shipped roster: %v", err)
 	}
+
+	// The roster talks to AgentRun Cloud, so the example must point at it and
+	// the models must be the vendor-prefixed names AgentRun uses.
+	if got := os.Getenv("AGENTRUN_BASE_URL"); got != "https://api.agentrun.ai/v2" {
+		t.Errorf("AGENTRUN_BASE_URL in .env.example = %q, want the hosted AgentRun address", got)
+	}
+	for _, account := range roster.ListAccounts() {
+		if account.ProviderType != pool.ProviderAgentRun {
+			t.Errorf("%s has provider_type %q, want %q", account.ID, account.ProviderType, pool.ProviderAgentRun)
+		}
+		for tier := range account.Tiers {
+			creds, err := credentialsFor(account, tier)
+			if err != nil {
+				t.Errorf("%s/%s: %v", account.ID, tier, err)
+			} else if !strings.Contains(creds.Model, "/") {
+				t.Errorf("%s/%s model %q should look like vendor/model", account.ID, tier, creds.Model)
+			}
+		}
+	}
 }
 
 // The example must never carry something that looks like a real secret.

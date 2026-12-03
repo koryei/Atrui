@@ -1,7 +1,8 @@
-// Package harness runs one ticket through an AI coding agent. There are two
+// Package harness runs one ticket through an AI coding agent. There are three
 // kinds: headless command-line agents (Codex, Claude, OpenCode) that run as
-// separate programs, and the gateway, a small built-in agent that talks to any
-// OpenAI-compatible HTTP API and edits files through a handful of safe tools.
+// separate programs, the gateway, a small built-in agent that talks to any
+// OpenAI-compatible HTTP API and edits files through a handful of safe tools,
+// and AgentRun, a hosted service that runs the agent itself.
 // Each kind sits behind an Adapter, so adding another agent later means writing
 // one more adapter and nothing else.
 //
@@ -9,6 +10,7 @@
 // use, so seats never share credentials. Gateway runs are handed an address, a
 // key and a Meter, and every request they send is paid for through the Meter,
 // which is how spending ceilings and the runaway-loop breaker are enforced.
+// AgentRun runs get a RunMeter instead: one spending cap for the whole run.
 //
 // This file is the package's whole public surface. Start with New.
 package harness
@@ -29,6 +31,10 @@ const (
 	AgentOpenCode Agent = "opencode"
 	// AgentGateway is the built-in agent for OpenAI-compatible HTTP APIs.
 	AgentGateway Agent = "gateway"
+	// AgentAgentRun runs the ticket on AgentRun Cloud: Atrui creates an agent
+	// there, starts a run and waits for it, and AgentRun does the model calls
+	// and file work itself, on its own machine.
+	AgentAgentRun Agent = "agentrun"
 )
 
 // Limits are the safety limits of one gateway run. A run that passes any of
@@ -88,6 +94,29 @@ type Reservation interface {
 	Cancel()
 }
 
+// RunMeter pays for a whole run on a service that does the model calls itself
+// (AgentRun). There are no requests to price one by one: the run is given a
+// spending cap up front, and the real cost is booked when it ends.
+type RunMeter interface {
+	// ReserveRun sets money aside for one run. It grants up to wantUSD, or
+	// less when the account has less room, but never less than leastUSD, and it
+	// returns ErrBudgetExhausted when not even that fits.
+	ReserveRun(wantUSD, leastUSD float64) (RunReservation, error)
+}
+
+// RunReservation is money set aside for one run. Call exactly one of
+// SettleRun or Cancel.
+type RunReservation interface {
+	// MaxCostUSD is what was granted: the most the run may spend. It is the
+	// cap sent to the service.
+	MaxCostUSD() float64
+	// SettleRun books what the run really cost, and returns it. Token counts
+	// are for the record only.
+	SettleRun(costUSD float64, u Usage) (float64, error)
+	// Cancel gives the money back, for a run that never started.
+	Cancel()
+}
+
 // Request is everything needed to run one ticket.
 type Request struct {
 	TicketID string
@@ -123,8 +152,12 @@ type Request struct {
 	// TestGate, when set, makes the run_check tool wait for a free place
 	// before it starts the acceptance command.
 	TestGate Gate
-	// Meter pays for every request; it is required.
+	// Meter pays for every request; it is required for gateway runs.
 	Meter Meter
+	// RunMeter pays for the whole run; it is required for AgentRun runs. The
+	// run's spending cap is the smaller of Limits.MaxCostUSD and what the
+	// RunMeter grants.
+	RunMeter RunMeter
 	// Limits override DefaultLimits (zero fields keep the default).
 	Limits Limits
 }
@@ -161,6 +194,9 @@ type Result struct {
 	// Tripped names the safety limit that stopped the run ("turns" or
 	// "cost"), or is empty. The caller should alert a human.
 	Tripped string
+	// RemoteRunID is the run's id on the service that ran it (AgentRun), for
+	// finding it in that service's own console. Empty for local agents.
+	RemoteRunID string
 }
 
 // Adapter runs one kind of agent CLI.

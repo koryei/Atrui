@@ -32,6 +32,11 @@ func newFixture(t *testing.T, tickets ...string) *repoFixture {
 		{"init", "-q", "-b", "main"},
 		{"config", "user.email", "test@example.com"},
 		{"config", "user.name", "Test"},
+		// Git normally starts housekeeping in the background after a commit or
+		// merge. It can still be writing inside .git when the test ends and its
+		// folder is deleted, which made the clean-up fail now and then.
+		{"config", "gc.auto", "0"},
+		{"config", "maintenance.auto", "false"},
 	} {
 		mustGit(t, repo, args...)
 	}

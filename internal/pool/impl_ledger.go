@@ -113,13 +113,9 @@ func newLedger(db *sql.DB, now func() time.Time, accounts []Account, globalDaily
 
 // Reserve implements Ledger.
 func (l *ledger) Reserve(accountID, ticketID string, tier Tier, promptTokens, maxCompletionTokens int) (Reservation, error) {
-	limit, ok := l.limits[accountID]
-	if !ok {
-		return nil, fmt.Errorf("%w: %q", ErrUnknownAccount, accountID)
-	}
-	tm, ok := limit.tiers[tier]
-	if !ok {
-		return nil, fmt.Errorf("account %s does not serve %s", accountID, tier)
+	limit, tm, err := l.lookup(accountID, tier)
+	if err != nil {
+		return nil, err
 	}
 	if promptTokens < 0 || maxCompletionTokens < 0 {
 		return nil, errors.New("token counts cannot be negative")
@@ -127,48 +123,74 @@ func (l *ledger) Reserve(accountID, ticketID string, tier Tier, promptTokens, ma
 	// Worst case: the whole prompt at the full input price (no cache discount)
 	// and a completely used output allowance.
 	worst := costMicro(tm.Prices, Usage{PromptTokens: promptTokens, CompletionTokens: maxCompletionTokens})
-	if worst < 1 {
-		worst = 1
+	return l.reserve(accountID, ticketID, tier, limit, tm, worst, worst)
+}
+
+// ReserveRun implements Ledger.
+func (l *ledger) ReserveRun(accountID, ticketID string, tier Tier, wantUSD, leastUSD float64) (Reservation, error) {
+	limit, tm, err := l.lookup(accountID, tier)
+	if err != nil {
+		return nil, err
 	}
+	if !positive(wantUSD) || !positive(leastUSD) || leastUSD > wantUSD {
+		return nil, errors.New("a run needs a spending cap above zero, and a smallest acceptable cap that is not more than it")
+	}
+	return l.reserve(accountID, ticketID, tier, limit, tm, microOf(wantUSD), microOf(leastUSD))
+}
+
+// lookup finds an account's limits and the model it uses for a tier.
+func (l *ledger) lookup(accountID string, tier Tier) (budgetLimits, TierModel, error) {
+	limit, ok := l.limits[accountID]
+	if !ok {
+		return budgetLimits{}, TierModel{}, fmt.Errorf("%w: %q", ErrUnknownAccount, accountID)
+	}
+	tm, ok := limit.tiers[tier]
+	if !ok {
+		return budgetLimits{}, TierModel{}, fmt.Errorf("account %s does not serve %s", accountID, tier)
+	}
+	return limit, tm, nil
+}
+
+// ceiling is one limit a reservation must fit under: its name (the Scope of
+// the BudgetError when it is the one that stops a request) and how much room is
+// left under it.
+type ceiling struct {
+	scope string
+	room  int64
+}
+
+// reserve is the step every kind of reservation shares: check the ceilings and
+// record the amount in one atomic step, so many concurrent workers can never
+// overshoot a ceiling together.
+//
+// It sets aside up to want, or less when a ceiling has less room, but never
+// less than least. A request of known size passes want == least, which makes it
+// all or nothing. A whole hosted run passes a smaller least, so that it can
+// still start on whatever room is left instead of waiting for the next day.
+func (l *ledger) reserve(accountID, ticketID string, tier Tier, limit budgetLimits, tm TierModel, want, least int64) (Reservation, error) {
+	want = max(want, 1)
+	least = min(max(least, 1), want)
 
 	now := l.now()
 	day := dayOf(now)
-	var rowID int64
+	var (
+		rowID int64
+		grant int64
+	)
 	err := inTx(l.db, func(tx *sql.Tx) error {
-		today, total, err := sums(tx, accountID, day)
+		ceilings, err := l.ceilings(tx, accountID, tier, limit, day)
 		if err != nil {
 			return err
 		}
-		switch {
-		case total+worst > limit.total:
-			return &BudgetError{AccountID: accountID, Scope: "total"}
-		case today+worst > limit.daily:
-			return &BudgetError{AccountID: accountID, Scope: "daily"}
-		}
-		if cap, capped := limit.tierDaily[tier]; capped {
-			var onTier int64
-			if err := tx.QueryRow(`SELECT COALESCE(SUM(cost_micro), 0) FROM ledger WHERE account_id = ? AND tier = ? AND day = ?`,
-				accountID, tier, day).Scan(&onTier); err != nil {
-				return err
+		grant = want
+		for _, c := range ceilings {
+			if c.room < least {
+				return &BudgetError{AccountID: accountID, Scope: c.scope}
 			}
-			if onTier+worst > cap {
-				return &BudgetError{AccountID: accountID, Scope: "tier"}
-			}
-		}
-		if l.globalDaily > 0 {
-			var all int64
-			if err := tx.QueryRow(`SELECT COALESCE(SUM(cost_micro), 0) FROM ledger WHERE day = ?`, day).Scan(&all); err != nil {
-				return err
-			}
-			if l.asleep(all) {
-				return &BudgetError{AccountID: accountID, Scope: "sleep"}
-			}
-			if all+worst > l.globalDaily {
-				return &BudgetError{AccountID: accountID, Scope: "global"}
-			}
+			grant = min(grant, c.room)
 		}
 		res, err := tx.Exec(`INSERT INTO ledger (account_id, ticket_id, tier, model, day, at, cost_micro)
-			VALUES (?, ?, ?, ?, ?, ?, ?)`, accountID, ticketID, tier, tm.Model, day, now.UnixNano(), worst)
+			VALUES (?, ?, ?, ?, ?, ?, ?)`, accountID, ticketID, tier, tm.Model, day, now.UnixNano(), grant)
 		if err != nil {
 			return err
 		}
@@ -182,7 +204,38 @@ func (l *ledger) Reserve(accountID, ticketID string, tier Tier, promptTokens, ma
 		}
 		return nil, fmt.Errorf("record spending: %w", err)
 	}
-	return &reservation{l: l, id: rowID, worst: worst, prices: tm.Prices}, nil
+	return &reservation{l: l, id: rowID, worst: grant, prices: tm.Prices}, nil
+}
+
+// ceilings lists, in the order they are reported, the room left under each
+// limit that applies to this account and tier today. Money that is only
+// reserved counts as spent, so the room can never be promised twice.
+func (l *ledger) ceilings(tx *sql.Tx, accountID string, tier Tier, limit budgetLimits, day string) ([]ceiling, error) {
+	today, total, err := sums(tx, accountID, day)
+	if err != nil {
+		return nil, err
+	}
+	out := []ceiling{{"total", limit.total - total}, {"daily", limit.daily - today}}
+
+	if cap, capped := limit.tierDaily[tier]; capped {
+		var onTier int64
+		if err := tx.QueryRow(`SELECT COALESCE(SUM(cost_micro), 0) FROM ledger WHERE account_id = ? AND tier = ? AND day = ?`,
+			accountID, tier, day).Scan(&onTier); err != nil {
+			return nil, err
+		}
+		out = append(out, ceiling{"tier", cap - onTier})
+	}
+	if l.globalDaily > 0 {
+		var all int64
+		if err := tx.QueryRow(`SELECT COALESCE(SUM(cost_micro), 0) FROM ledger WHERE day = ?`, day).Scan(&all); err != nil {
+			return nil, err
+		}
+		if l.asleep(all) {
+			out = append(out, ceiling{"sleep", 0}) // nothing may start until the next UTC day
+		}
+		out = append(out, ceiling{"global", l.globalDaily - all})
+	}
+	return out, nil
 }
 
 // sums returns what an account has spent today and in total, counting money
@@ -294,6 +347,26 @@ func (r *reservation) Settle(u Usage) (float64, error) {
 		return 0, err
 	}
 	cost := costMicro(r.prices, u)
+	_, err := r.l.db.Exec(`UPDATE ledger SET prompt_tokens = ?, completion_tokens = ?, cached_tokens = ?,
+		cost_micro = ?, settled = 1 WHERE id = ?`, u.PromptTokens, u.CompletionTokens, u.CachedTokens, cost, r.id)
+	if err != nil {
+		return 0, fmt.Errorf("record spending: %w", err)
+	}
+	return usdOf(cost), nil
+}
+
+// SettleUSD implements Reservation.
+func (r *reservation) SettleUSD(costUSD float64, u Usage) (float64, error) {
+	if costUSD < 0 || math.IsNaN(costUSD) || math.IsInf(costUSD, 0) {
+		return 0, fmt.Errorf("impossible cost: %v", costUSD)
+	}
+	if u.PromptTokens < 0 || u.CompletionTokens < 0 || u.CachedTokens < 0 || u.CachedTokens > u.PromptTokens {
+		return 0, fmt.Errorf("impossible token counts: %+v", u)
+	}
+	if err := r.finish(); err != nil {
+		return 0, err
+	}
+	cost := microOf(costUSD)
 	_, err := r.l.db.Exec(`UPDATE ledger SET prompt_tokens = ?, completion_tokens = ?, cached_tokens = ?,
 		cost_micro = ?, settled = 1 WHERE id = ?`, u.PromptTokens, u.CompletionTokens, u.CachedTokens, cost, r.id)
 	if err != nil {
