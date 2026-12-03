@@ -40,5 +40,11 @@ func (a *app) Status(ctx context.Context) (web.Status, error) {
 	for _, c := range commits {
 		status.Commits = append(status.Commits, web.CommitView{SHA: c.SHA, Subject: c.Subject, TicketID: c.TicketID, At: c.At})
 	}
+
+	accounts := a.pool.ListAccounts()
+	status.Accounts = accountViews(accounts)
+	status.Budget = budgetView(accounts)
+	status.Routing = routingViews(accounts)
+	status.ActiveRoutes = activeRouteViews(a.pool.ActiveRoutes())
 	return status, nil
 }
