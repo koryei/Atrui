@@ -30,6 +30,9 @@ type AlertKind string
 const (
 	KindTicketFailed AlertKind = "ticket_failed" // a ticket failed too many times
 	KindMilestone    AlertKind = "milestone"     // a group of tickets finished
+	// KindRunaway means the safety limit stopped an agent run that used too
+	// many turns or too much money. It is informational: nobody has to reply.
+	KindRunaway AlertKind = "runaway_run"
 )
 
 // Alert is a request for human attention.
