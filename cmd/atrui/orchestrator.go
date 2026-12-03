@@ -204,6 +204,10 @@ func (o *orchestrator) claim() (job, claimResult) {
 	o.claimMu.Lock()
 	defer o.claimMu.Unlock()
 
+	if o.accountMode {
+		return o.claimOnAccount()
+	}
+
 	ticket, err := o.board.NextRunnableTicket()
 	switch {
 	case errors.Is(err, blackboard.ErrNoRunnableTicket):
