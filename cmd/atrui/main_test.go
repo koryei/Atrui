@@ -131,7 +131,7 @@ func TestServeStartsDashboardAndStopsCleanly(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var out syncBuffer
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, a, "127.0.0.1:0", &out) }()
+	go func() { done <- serve(ctx, a, "127.0.0.1:0", orchestratorConfig{}, &out) }()
 
 	deadline := time.Now().Add(3 * time.Second)
 	for !strings.Contains(out.String(), "Dashboard: http://127.0.0.1:") {
