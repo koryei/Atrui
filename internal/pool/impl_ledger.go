@@ -1,0 +1,257 @@
+package pool
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"math"
+	"sync"
+	"time"
+)
+
+// The ledger is the spending record. Every request an API account makes is one
+// row: how many tokens went in and out and what that cost.
+//
+// Money is stored as whole millionths of a dollar ("micro-dollars"). A price of
+// $1 per million tokens is exactly one micro-dollar per token, so the arithmetic
+// is exact and sums never drift the way repeated floating-point additions do.
+// Every conversion rounds UP: when in doubt the ledger over-counts, so the
+// ceilings can only ever trigger early, never late.
+
+const ledgerSchema = `
+CREATE TABLE IF NOT EXISTS ledger (
+	id                INTEGER PRIMARY KEY AUTOINCREMENT,
+	account_id        TEXT NOT NULL,
+	ticket_id         TEXT NOT NULL,
+	tier              TEXT NOT NULL,
+	model             TEXT NOT NULL,
+	day               TEXT NOT NULL,
+	at                INTEGER NOT NULL,
+	prompt_tokens     INTEGER NOT NULL DEFAULT 0,
+	completion_tokens INTEGER NOT NULL DEFAULT 0,
+	cached_tokens     INTEGER NOT NULL DEFAULT 0,
+	cost_micro        INTEGER NOT NULL,
+	settled           INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ledger_by_account_day ON ledger (account_id, day);
+`
+
+// dayOf names the budget day: the calendar date in UTC, so the daily budget
+// resets at the same moment everywhere, whatever time zone the machine is in.
+func dayOf(t time.Time) string { return t.UTC().Format("2006-01-02") }
+
+// nextDay is the moment the daily budget resets.
+func nextDay(t time.Time) time.Time {
+	u := t.UTC()
+	return time.Date(u.Year(), u.Month(), u.Day()+1, 0, 0, 0, 0, time.UTC)
+}
+
+// microOf converts dollars to micro-dollars, rounding up.
+func microOf(usd float64) int64 { return int64(math.Ceil(usd*1e6 - 1e-9)) }
+
+func usdOf(micro int64) float64 { return float64(micro) / 1e6 }
+
+// costMicro prices one request. Cached prompt tokens are billed at the (lower)
+// cached rate and the rest of the prompt at the normal input rate.
+func costMicro(p Prices, u Usage) int64 {
+	fresh := u.PromptTokens - u.CachedTokens
+	total := float64(fresh)*p.InputPerMTok + float64(u.CachedTokens)*p.CachedInputPerMTok +
+		float64(u.CompletionTokens)*p.OutputPerMTok
+	return int64(math.Ceil(total - 1e-9))
+}
+
+// budgetLimits is what the ledger enforces for one account.
+type budgetLimits struct {
+	daily, total int64 // micro-dollars
+	tiers        map[Tier]TierModel
+}
+
+// ledger implements Ledger on top of the pool's SQLite database.
+type ledger struct {
+	db     *sql.DB
+	now    func() time.Time
+	limits map[string]budgetLimits
+	// globalDaily caps all accounts together per day; zero means no cap.
+	globalDaily int64
+}
+
+func newLedger(db *sql.DB, now func() time.Time, accounts []Account, globalDailyUSD float64) (*ledger, error) {
+	if _, err := db.Exec(ledgerSchema); err != nil {
+		return nil, fmt.Errorf("prepare spending ledger: %w", err)
+	}
+	l := &ledger{db: db, now: now, limits: map[string]budgetLimits{}, globalDaily: microOf(globalDailyUSD)}
+	for _, a := range accounts {
+		l.limits[a.ID] = budgetLimits{daily: microOf(a.DailyBudgetUSD), total: microOf(a.TotalBudgetUSD), tiers: a.Tiers}
+	}
+	return l, nil
+}
+
+// Reserve implements Ledger.
+func (l *ledger) Reserve(accountID, ticketID string, tier Tier, promptTokens, maxCompletionTokens int) (Reservation, error) {
+	limit, ok := l.limits[accountID]
+	if !ok {
+		return nil, fmt.Errorf("%w: %q", ErrUnknownAccount, accountID)
+	}
+	tm, ok := limit.tiers[tier]
+	if !ok {
+		return nil, fmt.Errorf("account %s does not serve %s", accountID, tier)
+	}
+	if promptTokens < 0 || maxCompletionTokens < 0 {
+		return nil, errors.New("token counts cannot be negative")
+	}
+	// Worst case: the whole prompt at the full input price (no cache discount)
+	// and a completely used output allowance.
+	worst := costMicro(tm.Prices, Usage{PromptTokens: promptTokens, CompletionTokens: maxCompletionTokens})
+	if worst < 1 {
+		worst = 1
+	}
+
+	now := l.now()
+	day := dayOf(now)
+	var rowID int64
+	err := inTx(l.db, func(tx *sql.Tx) error {
+		today, total, err := sums(tx, accountID, day)
+		if err != nil {
+			return err
+		}
+		switch {
+		case total+worst > limit.total:
+			return &BudgetError{AccountID: accountID, Scope: "total"}
+		case today+worst > limit.daily:
+			return &BudgetError{AccountID: accountID, Scope: "daily"}
+		}
+		if l.globalDaily > 0 {
+			var all int64
+			if err := tx.QueryRow(`SELECT COALESCE(SUM(cost_micro), 0) FROM ledger WHERE day = ?`, day).Scan(&all); err != nil {
+				return err
+			}
+			if all+worst > l.globalDaily {
+				return &BudgetError{AccountID: accountID, Scope: "global"}
+			}
+		}
+		res, err := tx.Exec(`INSERT INTO ledger (account_id, ticket_id, tier, model, day, at, cost_micro)
+			VALUES (?, ?, ?, ?, ?, ?, ?)`, accountID, ticketID, tier, tm.Model, day, now.UnixNano(), worst)
+		if err != nil {
+			return err
+		}
+		rowID, err = res.LastInsertId()
+		return err
+	})
+	if err != nil {
+		var budget *BudgetError
+		if errors.As(err, &budget) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("record spending: %w", err)
+	}
+	return &reservation{l: l, id: rowID, worst: worst, prices: tm.Prices}, nil
+}
+
+// sums returns what an account has spent today and in total, counting money
+// that is merely reserved at its worst-case value.
+func sums(q interface {
+	QueryRow(string, ...any) *sql.Row
+}, accountID, day string) (today, total int64, err error) {
+	err = q.QueryRow(`SELECT
+			COALESCE(SUM(CASE WHEN day = ? THEN cost_micro ELSE 0 END), 0),
+			COALESCE(SUM(cost_micro), 0)
+		FROM ledger WHERE account_id = ?`, day, accountID).Scan(&today, &total)
+	return today, total, err
+}
+
+// spendSummary is what the ledger knows about one account's spending.
+type spendSummary struct {
+	todayMicro, totalMicro int64
+	requestsToday          int
+	firstDay               string // empty when nothing was ever recorded
+}
+
+// spendByAccount reads every account's spending in one query.
+func (l *ledger) spendByAccount() (map[string]spendSummary, error) {
+	day := dayOf(l.now())
+	rows, err := l.db.Query(`SELECT account_id,
+			COALESCE(SUM(CASE WHEN day = ? THEN cost_micro ELSE 0 END), 0),
+			COALESCE(SUM(cost_micro), 0),
+			COALESCE(SUM(CASE WHEN day = ? THEN 1 ELSE 0 END), 0),
+			MIN(day)
+		FROM ledger GROUP BY account_id`, day, day)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]spendSummary{}
+	for rows.Next() {
+		var (
+			id string
+			s  spendSummary
+		)
+		if err := rows.Scan(&id, &s.todayMicro, &s.totalMicro, &s.requestsToday, &s.firstDay); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out[id] = s
+	}
+	return out, errors.Join(rows.Err(), rows.Close())
+}
+
+// reservation is one open row in the ledger.
+type reservation struct {
+	l      *ledger
+	id     int64
+	worst  int64
+	prices Prices
+
+	mu   sync.Mutex
+	done bool
+}
+
+func (r *reservation) MaxCostUSD() float64 { return usdOf(r.worst) }
+
+func (r *reservation) finish() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.done {
+		return errors.New("reservation already settled or cancelled")
+	}
+	r.done = true
+	return nil
+}
+
+// Settle implements Reservation.
+func (r *reservation) Settle(u Usage) (float64, error) {
+	if u.PromptTokens < 0 || u.CompletionTokens < 0 || u.CachedTokens < 0 || u.CachedTokens > u.PromptTokens {
+		return 0, fmt.Errorf("impossible token counts: %+v", u)
+	}
+	if err := r.finish(); err != nil {
+		return 0, err
+	}
+	cost := costMicro(r.prices, u)
+	_, err := r.l.db.Exec(`UPDATE ledger SET prompt_tokens = ?, completion_tokens = ?, cached_tokens = ?,
+		cost_micro = ?, settled = 1 WHERE id = ?`, u.PromptTokens, u.CompletionTokens, u.CachedTokens, cost, r.id)
+	if err != nil {
+		return 0, fmt.Errorf("record spending: %w", err)
+	}
+	return usdOf(cost), nil
+}
+
+// Cancel implements Reservation.
+func (r *reservation) Cancel() {
+	if r.finish() != nil {
+		return
+	}
+	// If this write fails the worst-case amount simply stays on the books,
+	// which is the safe direction to be wrong in.
+	r.l.db.Exec(`DELETE FROM ledger WHERE id = ? AND settled = 0`, r.id)
+}
+
+// inTx runs fn in a transaction, committing only if it succeeds.
+func inTx(db *sql.DB, fn func(*sql.Tx) error) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		tx.Rollback()
+		return err
+	}
+	return tx.Commit()
+}
