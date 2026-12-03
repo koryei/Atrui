@@ -111,6 +111,7 @@ func (r *ticketRun) runAgent(ctx context.Context) bool {
 			r.fail(fmt.Errorf("the agent could not run: %w", err))
 			return false
 		case res.Success:
+			r.failedCheck = res.FailedCheck
 			return true
 		case !res.RateLimited:
 			r.fail(errors.New(res.Summary + tailOf(res.Output, 800)))
