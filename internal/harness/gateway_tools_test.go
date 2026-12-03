@@ -1,0 +1,205 @@
+package harness
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func newTestToolbox(t *testing.T) (*toolbox, string) {
+	t.Helper()
+	dir := t.TempDir()
+	return newToolbox(dir, []string{"src/", "notes.txt"}, "echo checking"), dir
+}
+
+func TestToolsRefuseEveryWayOutOfTheProject(t *testing.T) {
+	box, dir := newTestToolbox(t)
+	outside := t.TempDir()
+	must(t, os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("top secret"), 0o644))
+	must(t, os.WriteFile(filepath.Join(dir, ".env"), []byte("KEY=1"), 0o644))
+	must(t, os.MkdirAll(filepath.Join(dir, ".git"), 0o755))
+
+	paths := []string{"../secret.txt", "src/../../secret.txt", "/etc/passwd", ".git/config", ".env", "src/.env.local", "..", "a\x00b"}
+	for _, p := range paths {
+		for _, tool := range []string{"read_file", "list_files", "write_file"} {
+			out := box.call(context.Background(), tool, `{"path":`+quote(p)+`,"content":"x"}`)
+			if !strings.HasPrefix(out, toolErrorPrefix) {
+				t.Errorf("%s %q was allowed: %q", tool, p, out)
+			}
+		}
+	}
+	if runtime.GOOS != "windows" {
+		// A link inside the project that points outside it must not be followed.
+		must(t, os.Symlink(outside, filepath.Join(dir, "src")))
+		if out := box.call(context.Background(), "read_file", `{"path":"src/secret.txt"}`); !strings.Contains(out, "outside the project") {
+			t.Errorf("symlink escape on read: %q", out)
+		}
+		if out := box.call(context.Background(), "write_file", `{"path":"src/new.txt","content":"x"}`); !strings.HasPrefix(out, toolErrorPrefix) {
+			t.Errorf("symlink escape on write: %q", out)
+		}
+		if _, err := os.Stat(filepath.Join(outside, "new.txt")); err == nil {
+			t.Error("a file was written outside the project through a link")
+		}
+	}
+}
+
+func quote(s string) string {
+	out := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\x00", `\u0000`).Replace(s)
+	return `"` + out + `"`
+}
+
+func TestWritesAreLimitedToTheFileScope(t *testing.T) {
+	box, dir := newTestToolbox(t)
+	ctx := context.Background()
+
+	for _, ok := range []string{"src/a.go", "src/deep/er/b.go", "notes.txt"} {
+		if out := box.call(ctx, "write_file", `{"path":"`+ok+`","content":"hi"}`); strings.HasPrefix(out, toolErrorPrefix) {
+			t.Errorf("%s should be allowed: %s", ok, out)
+		}
+	}
+	// "src2" shares a prefix with "src/" but is a different folder.
+	for _, no := range []string{"main.go", "src2/a.go", "notes.txt.bak", "./other/x.go"} {
+		if out := box.call(ctx, "write_file", `{"path":"`+no+`","content":"hi"}`); !strings.Contains(out, "outside the files you may change") {
+			t.Errorf("%s should be refused: %s", no, out)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "src2")); err == nil {
+		t.Error("a refused write still created a folder")
+	}
+}
+
+func TestAppendBuildsLongFilesInPieces(t *testing.T) {
+	box, dir := newTestToolbox(t)
+	ctx := context.Background()
+	box.call(ctx, "write_file", `{"path":"notes.txt","content":"one\n"}`)
+	box.call(ctx, "write_file", `{"path":"notes.txt","content":"two\n","append":true}`)
+	if data, _ := os.ReadFile(filepath.Join(dir, "notes.txt")); string(data) != "one\ntwo\n" {
+		t.Errorf("notes.txt = %q", data)
+	}
+	box.call(ctx, "write_file", `{"path":"notes.txt","content":"fresh\n"}`)
+	if data, _ := os.ReadFile(filepath.Join(dir, "notes.txt")); string(data) != "fresh\n" {
+		t.Errorf("without append the file is replaced; got %q", data)
+	}
+}
+
+func TestReadingAndListingStayShort(t *testing.T) {
+	box, dir := newTestToolbox(t)
+	ctx := context.Background()
+	must(t, os.WriteFile(filepath.Join(dir, "big.txt"), []byte(strings.Repeat("x", 20000)), 0o644))
+	for i := 0; i < 100; i++ {
+		must(t, os.WriteFile(filepath.Join(dir, fmt.Sprintf("f%03d", i)), nil, 0o644))
+	}
+
+	read := box.call(ctx, "read_file", `{"path":"big.txt"}`)
+	if len(read) > maxReadBytes+200 || !strings.Contains(read, "offset=6000") {
+		t.Errorf("read returned %d bytes: ...%q", len(read), read[len(read)-80:])
+	}
+	if next := box.call(ctx, "read_file", `{"path":"big.txt","offset":19990}`); len(next) != 10 {
+		t.Errorf("the tail read returned %d bytes", len(next))
+	}
+	list := box.call(ctx, "list_files", `{}`)
+	if lines := strings.Count(list, "\n") + 1; lines != maxListEntries+1 || !strings.Contains(list, "more") {
+		t.Errorf("list has %d lines", lines)
+	}
+	if strings.Contains(list, ".git") {
+		t.Error("the listing should hide .git")
+	}
+}
+
+func TestRunCheckReportsPassAndFailure(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses sh")
+	}
+	box, _ := newTestToolbox(t)
+	ctx := context.Background()
+
+	if out := box.call(ctx, "run_check", ``); !strings.Contains(out, "check passed") || !strings.Contains(out, "checking") {
+		t.Errorf("passing check: %q", out)
+	}
+	box.check = "echo broken >&2; exit 3"
+	if out := box.call(ctx, "run_check", `{}`); !strings.Contains(out, "FAILED (exit 3)") || !strings.Contains(out, "broken") {
+		t.Errorf("failing check: %q", out)
+	}
+	box.check = ""
+	if out := box.call(ctx, "run_check", `{}`); !strings.HasPrefix(out, toolErrorPrefix) {
+		t.Errorf("no check configured: %q", out)
+	}
+	for _, spec := range box.specs() {
+		if spec.Function.Name == "run_check" {
+			t.Error("run_check should not be offered when there is no check command")
+		}
+	}
+}
+
+func TestBadToolCallsBecomeTextTheModelCanReadNotCrashes(t *testing.T) {
+	box, _ := newTestToolbox(t)
+	for _, c := range [][2]string{{"delete_everything", `{}`}, {"read_file", `{not json`}, {"read_file", `{"path":"missing.txt"}`}} {
+		if out := box.call(context.Background(), c[0], c[1]); !strings.HasPrefix(out, toolErrorPrefix) {
+			t.Errorf("%s(%s) = %q", c[0], c[1], out)
+		}
+	}
+}
+
+func TestSpecSummaryKeepsHeadingsAndFirstLinesOnly(t *testing.T) {
+	dir := t.TempDir()
+	if got := specSummary(dir, 1000); got != "" {
+		t.Errorf("no SPEC.md should give an empty summary, got %q", got)
+	}
+	must(t, os.WriteFile(filepath.Join(dir, "SPEC.md"), []byte("# Title\n\nThe point.\nSecond line.\n\n## Part\nPart intro.\nPart detail.\n"), 0o644))
+	if got := specSummary(dir, 1000); got != "# Title\nThe point.\n## Part\nPart intro." {
+		t.Errorf("summary = %q", got)
+	}
+	if got := specSummary(dir, 20); len(got) > 20 || !strings.HasPrefix(got, "# Title") {
+		t.Errorf("a tiny budget gave %q", got)
+	}
+	must(t, os.WriteFile(filepath.Join(dir, "SPEC.md"), []byte("just\nplain\nlines\n"), 0o644))
+	if got := specSummary(dir, 1000); got != "just\nplain\nlines" {
+		t.Errorf("unstructured spec gave %q", got)
+	}
+}
+
+func TestFitContextTrimsOldestFirstAndKeepsTheLatestTurn(t *testing.T) {
+	big := strings.Repeat("y", 3000)
+	msgs := []chatMessage{
+		{Role: "system", Content: text("sys")},
+		{Role: "user", Content: text("task")},
+		{Role: "assistant", ToolCalls: []toolCall{{ID: "1"}}},
+		{Role: "tool", ToolCallID: "1", Content: text(big)}, // old
+		{Role: "assistant", ToolCalls: []toolCall{{ID: "2"}}},
+		{Role: "tool", ToolCallID: "2", Content: text(big)}, // latest turn
+	}
+	msgs[2].ToolCalls[0].Function.Arguments = `{"content":"` + big + `"}`
+
+	// Old content (about 2,000 tokens) must go, but not the latest turn.
+	budget := conversationTokens(msgs, 0) - 1500
+	if err := fitContext(msgs, 0, budget); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(msgs[2].ToolCalls[0].Function.Arguments, "omitted") {
+		t.Error("the old, large tool arguments should have been replaced")
+	}
+	if *msgs[3].Content != removedOutput {
+		t.Error("the oldest tool output should have been trimmed")
+	}
+	if *msgs[5].Content != big {
+		t.Error("the latest tool output must be kept")
+	}
+	if msgs[0].Content == nil || *msgs[1].Content != "task" {
+		t.Error("instructions and task must never be trimmed")
+	}
+
+	if err := fitContext(msgs, 0, 10); err == nil {
+		t.Error("an impossible budget should be reported, not ignored")
+	}
+}
+
+func TestOversizedTicketIsRefusedInsteadOfCut(t *testing.T) {
+	_, err := buildGatewayMessages(Request{Prompt: strings.Repeat("word ", 9000), WorkDir: t.TempDir()}, 300, DefaultLimits)
+	if err == nil || !strings.Contains(err.Error(), "too long") {
+		t.Errorf("err = %v", err)
+	}
+}
