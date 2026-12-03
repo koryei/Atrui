@@ -18,13 +18,56 @@ Strict `.gitignore`, MIT license, README, `atrui seats login`, three-platform cr
 ## Pass 4 - Waterfall router, budget guard, API adapters (done, merged as PR #1)
 API accounts with tiered waterfall routing and failover, an exact spending ledger with daily, total and global ceilings, a dependency-free OpenAI-compatible agent loop plus an OpenCode runner, a `runaway_run` alert, `blackboard.RunnableTickets()`, account mode in the work loop, `.env` loading, and the dashboard's accounts view.
 
-## Pass 5 - 10 accounts, $60/day, burst workers (done, in review)
+## Pass 5 - 10 accounts, $60/day, burst workers (done, merged as PR #2)
 Branch `feat/pass5-10acct-60day`.
 1. Roster: `vibe_1` removed; `agentrun_1..10` with `tier1_particle` $1/day and `tier2_openai` $5/day per account, $60/day global, sleep at 95% ($57) until midnight UTC.
 2. `pool`: per-tier daily caps, tier-aware pausing, global sleep line.
 3. 24 workers by default, 4 parallel test runs (`testGate`, `--max-concurrent-tests`), breaker 15 turns / $1.00.
 4. `harness`: `max_completion_tokens` with automatic fallback to `max_tokens`.
 5. `swarm/TASKS.jsonl` is now Atrui's own 15-ticket v1.0 plan; `atrui init` copies `swarm/TASKS.example.jsonl` instead.
+
+## Pass 6 - Native AgentRun Cloud adapter (in progress)
+Branch `feat/pass6-agentrun-adapter`.
+
+### Why
+Pass 4 and 5 assumed `AGENTRUN_BASE_URL` was an OpenAI-style chat server. Reading the real project
+(`github.com/Parcha-ai/agentrun`, Apache-2.0, checked 2026-12-02) showed that AgentRun Cloud is an
+**agent platform**: you create an agent, start a run on it, and poll the run. It does the model calls and the
+tool use itself, on its own machine, and bills the run to the workspace's credits. The chat-style gateway is
+only a separate, optional feature of the self-hosted server. So accounts need their own adapter.
+
+### The verified contract (source: the repo's `/v2` OpenAPI document, the Python and TypeScript clients)
+| Thing | Verified value |
+| --- | --- |
+| Hosted base URL | `https://api.agentrun.ai/v2` (the clients add `/v2` when the address has none) |
+| Auth | `Authorization: Bearer <key>`; hosted keys start `ar_live_` |
+| Create agent | `POST /agents` `{definition:{id,version,name,instructions,skills,tools,...}}` -> `201` Agent with `agent_id`; an existing id answers `409 agent_exists` |
+| Start run | `POST /agents/{agent_id}/runs` `{input:{content}, max_cost_usd, file_ids}` -> `202` Run; accepts `Idempotency-Key` |
+| Poll run | `GET /runs/{run_id}` -> `status` (`queued`, `working`, `input_required`, `completed`, `failed`, `cancelled`), `poll_after_ms`, `result.final_answer`, `error`, `cost` |
+| Cost and tokens | `cost.usd` (null = unknown, never $0), `cost.basis`, `cost.charge_state`, `cost.cap_usd`, `cost.tokens{input,output,cache_read,cache_write}` |
+| Files in | `POST /files` `{path,size_bytes}` -> `{file, upload{method:PUT,url,headers}}`, then `PUT` the bytes (the key goes only to the API's own origin) |
+| Files out | `GET /runs/{id}/files` (`complete` is false until the final push), `GET /runs/{id}/files/{path}` |
+| Stop | `POST /runs/{id}/cancel` -> `202` (usage so far is billed) |
+| Errors | `{"error":{"code","message","retryable","retry_after_ms?","details?"}}`; `429 rate_limited` carries `Retry-After`; `402 insufficient_credits` and `402 spend_cap_reached` are the budget errors |
+| A run at its cap | `status: input_required` with `pending.kind: "budget"` (the run is parked, nothing more is spent) |
+| Models | `vendor/id`: `particle/particle-1`, `openai/gpt-6.2-sol`, `openai/gpt-6.2-astra` |
+| Real list prices ($ per million tokens) | particle-1 0.25 in / 0.03 cached / 1.00 out; gpt-6.2-sol 2 / 0.10 / 10; gpt-6.2-astra 8 / 0.40 / 40 |
+| Partner credits | claimed in the Console (Billing -> Partner credits, $1,000 offer); runs bill in credits (`credits_charged`) |
+
+### Not verifiable from source (needs one live call; the adapter fails loudly, never silently)
+- The frozen hosted contract has **no `model` field** on an agent definition ("the host binds it"), while the
+  current open-source server accepts `definition.model` as `vendor/id`. Whether the hosted API takes it is unknown.
+- Whether the hosted sandbox can run `go test` (so the `bash` tool is left off; the local acceptance gate decides).
+- The exact meaning of `cost.tokens.input` versus `cache_read` for the ledger's token columns.
+
+### Design
+- `provider_type: agentrun` beside `openai_compatible`; `Adapter` named `agentrun` in `internal/harness`.
+- Agent per account and model, created once (id derived from a hash of its definition, so a restart reuses it).
+- The ledger reserves the run's `max_cost_usd` up front and settles the real `cost.usd` (new dollar-based
+  `ReserveRun` / `SettleUSD`); an unknown cost is booked at the reserved worst case.
+- Files: the ticket's in-scope files and one small context bundle go up; only files inside `file_scope` come back.
+  The local `acceptance_cmd` stays the real gate.
+- 429 and budget errors return at once (no waiting), so the pool rotates accounts in well under a second.
 
 ## Next
 - Run the v1.0 board: `cp .env.example .env`, fill in the keys, `atrui start`.
