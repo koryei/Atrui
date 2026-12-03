@@ -1,20 +1,41 @@
-# Secrets and local config — never commit these
+# ---------------------------------------------------------------------------
+# Secrets and local state: NEVER commit these.
+#
+# Seat logins (auth tokens), the seat database and per-ticket worktrees all
+# live on your own machine. The patterns below have no leading slash on
+# purpose, so they match in any folder of the project, not only the top one.
+# ---------------------------------------------------------------------------
+
+# Environment files (webhook URLs, bot tokens). A template may be committed.
 .env
 .env.*
 !.env.example
 
+# Seat login folders (CODEX_HOME / CLAUDE_CONFIG_DIR) hold auth tokens
+profiles/
+
+# SQLite databases and their write-ahead / shared-memory side files
+*.db
+*.db-wal
+*.db-shm
+
+# Per-ticket git worktrees created while agents work
+worktrees/
+
+# Atrui's own run-time folder (seat database, worktrees)
+.atrui/
+
+# ---------------------------------------------------------------------------
 # Build output
+# ---------------------------------------------------------------------------
+bin/
 /atrui
 /atrui.exe
-/bin/
 /dist/
 /build/
 *.test
 *.out
 coverage.txt
-
-# Atrui runtime state (worktrees, seat homes with logins)
-/.atrui/
 
 # Dependencies
 node_modules/
