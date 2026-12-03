@@ -15,7 +15,7 @@ type claudeAdapter struct {
 func (claudeAdapter) Agent() Agent { return AgentClaude }
 
 func (a claudeAdapter) Execute(ctx context.Context, req Request) (Result, error) {
-	if err := requireSeatHome(req, "CLAUDE_CONFIG_DIR="+req.SeatHome+" claude login"); err != nil {
+	if err := requireSeatHome(req, "CLAUDE_CONFIG_DIR="+req.SeatHome+" claude auth login"); err != nil {
 		return Result{}, err
 	}
 	return runAgent(ctx, buildClaudeInvocation(a.bin, req), "claude")
