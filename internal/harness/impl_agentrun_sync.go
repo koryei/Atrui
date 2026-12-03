@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -70,6 +71,7 @@ type uploads struct {
 	scoped  []projectFile // files the ticket may change
 	context []byte        // the content of ATRUI_CONTEXT.md; empty when nothing qualified
 	skipped []string      // files left out because they looked like they held a secret
+	unsent  []string      // files the ticket may change that did not fit in the run's file allowance
 }
 
 // maxInlineBytes is the most file text that is put inside a run's own message
@@ -86,6 +88,46 @@ func (u uploads) fitsInline() bool {
 		total += len(f.data)
 	}
 	return total <= maxInlineBytes
+}
+
+// fitTo makes the upload fit the number of files a run may carry. The files a
+// ticket may change come first, those the ticket text names before the rest,
+// with one place kept for the read-only context bundle. Files that do not fit
+// are listed in unsent: the agent is told their names, and anything it writes
+// under them is not accepted, so a file it never saw cannot be overwritten.
+func (u uploads) fitTo(limit int, ticketText string) uploads {
+	if limit <= 0 {
+		limit = defaultMaxFiles
+	}
+	room := limit
+	if len(u.context) > 0 && room > 1 {
+		room-- // the context bundle takes one place
+	} else if len(u.context) > 0 {
+		u.context = nil
+	}
+	if len(u.scoped) <= room {
+		return u
+	}
+	ranked := slices.Clone(u.scoped)
+	text := strings.ToLower(ticketText)
+	named := func(f projectFile) bool {
+		return strings.Contains(text, strings.ToLower(f.rel)) || strings.Contains(text, strings.ToLower(path.Base(f.rel)))
+	}
+	slices.SortStableFunc(ranked, func(a, b projectFile) int {
+		switch {
+		case named(a) && !named(b):
+			return -1
+		case !named(a) && named(b):
+			return 1
+		}
+		return strings.Compare(a.rel, b.rel)
+	})
+	u.scoped = ranked[:room]
+	for _, f := range ranked[room:] {
+		u.unsent = append(u.unsent, f.rel)
+	}
+	slices.Sort(u.unsent)
+	return u
 }
 
 // gatherUploads reads the files to send. It never fails because of one odd
@@ -230,6 +272,12 @@ func (r syncReport) String() string {
 // run's files only after it has finished copying them, so the list is asked
 // for again until it says it is complete or wait has passed.
 func fetchChanges(ctx context.Context, c *arClient, runID, root string, scope []string, wait, every time.Duration) (syncReport, error) {
+	return fetchChangesExcept(ctx, c, runID, root, scope, nil, wait, every)
+}
+
+// fetchChangesExcept is fetchChanges that also leaves alone the files in
+// unsent: files the agent was never shown, which it must not replace.
+func fetchChangesExcept(ctx context.Context, c *arClient, runID, root string, scope, unsent []string, wait, every time.Duration) (syncReport, error) {
 	var report syncReport
 	list, err := listWhenComplete(ctx, c, runID, wait, every)
 	if err != nil {
@@ -242,7 +290,7 @@ func fetchChanges(ctx context.Context, c *arClient, runID, root string, scope []
 		switch {
 		case rel == contextFileName || hidden(rel):
 			continue
-		case !toolbox.inScope(rel):
+		case !toolbox.inScope(rel) || slices.Contains(unsent, rel):
 			report.ignored = append(report.ignored, rel)
 			continue
 		case len(report.written)+report.unchanged >= maxFetchFiles:

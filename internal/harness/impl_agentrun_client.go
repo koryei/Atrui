@@ -25,6 +25,7 @@ import (
 //
 //	POST /agents                       create an agent (its answer names the agent_id)
 //	GET  /agents/{id}                  read an agent that already exists
+//	GET  /capabilities                 the limits a run must stay within (files per run, ...)
 //	POST /agents/{id}/runs             start a run on it
 //	GET  /runs/{id}                    read the run (status, cost, answer)
 //	POST /runs/{id}/cancel             stop a run
@@ -426,6 +427,29 @@ func (c *arClient) agentID(ctx context.Context, asked string) string {
 		return asked
 	}
 	return agent.AgentID
+}
+
+// arLimits are the limits AgentRun says it enforces (GET /capabilities). A
+// zero figure means "not stated".
+type arLimits struct {
+	MaxFilesPerRun  int `json:"max_files_per_run"`
+	MaxMessageChars int `json:"max_message_chars"`
+}
+
+// defaultMaxFiles is what a run is allowed when AgentRun cannot be asked. The
+// hosted service has answered "at most 20 files here", so this is the safe
+// figure.
+const defaultMaxFiles = 20
+
+// readLimits asks AgentRun for its limits.
+func (c *arClient) readLimits(ctx context.Context) (arLimits, error) {
+	var caps struct {
+		Limits arLimits `json:"limits"`
+	}
+	if err := c.call(ctx, http.MethodGet, "/capabilities", nil, nil, &caps); err != nil {
+		return arLimits{}, err
+	}
+	return caps.Limits, nil
 }
 
 // runRequest is what starts a run.

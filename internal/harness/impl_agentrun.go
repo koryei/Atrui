@@ -29,6 +29,9 @@ type agentRunAdapter struct {
 	client *http.Client
 	agents *agentCache
 
+	limitsMu sync.Mutex
+	limits   map[string]arLimits // by AgentRun address: the limits are the service's, not the key's
+
 	// Timings. They are fields so that tests can make them tiny.
 	pollMin, pollMax time.Duration // how often to look at a run
 	filesWait        time.Duration // how long to wait for a run's files to be copied
@@ -40,6 +43,7 @@ func newAgentRunAdapter() *agentRunAdapter {
 	return &agentRunAdapter{
 		client:     &http.Client{Timeout: 2 * time.Minute},
 		agents:     newAgentCache(),
+		limits:     map[string]arLimits{},
 		pollMin:    500 * time.Millisecond,
 		pollMax:    5 * time.Second,
 		filesWait:  time.Minute,
@@ -150,6 +154,7 @@ func (j *agentRunJob) run(ctx context.Context) (Result, error) {
 		reservation.Cancel()
 		return failure("could not read the worktree: " + err.Error()), nil
 	}
+	up = up.fitTo(j.a.limitsFor(ctx, j.client).MaxFilesPerRun, j.req.Prompt)
 	fileIDs, inline, err := j.sendFiles(ctx, up)
 	if err != nil {
 		return j.beforeStart(ctx, "send the ticket's files", err)
@@ -333,7 +338,7 @@ func (j *agentRunJob) finish(ctx context.Context, run arRun, waitErr error, up u
 
 // bringBack copies the finished files into the worktree.
 func (j *agentRunJob) bringBack(ctx context.Context, run arRun, up uploads) Result {
-	report, err := fetchChanges(ctx, j.client, run.RunID, j.req.WorkDir, j.req.FileScope, j.a.filesWait, j.a.pollMin)
+	report, err := fetchChangesExcept(ctx, j.client, run.RunID, j.req.WorkDir, j.req.FileScope, up.unsent, j.a.filesWait, j.a.pollMin)
 	if err != nil {
 		return failure("the run finished but its files could not be brought back: " + err.Error())
 	}
@@ -456,6 +461,7 @@ func runInput(req Request, up uploads, inline bool) string {
 	switch {
 	case inline:
 		b.WriteString(inlineFiles(up))
+		b.WriteString(unsentNote(up))
 	case len(up.scoped) > 0 || len(up.context) > 0:
 		if len(up.scoped) > 0 {
 			names := make([]string, len(up.scoped))
@@ -467,6 +473,7 @@ func runInput(req Request, up uploads, inline bool) string {
 		if len(up.context) > 0 {
 			fmt.Fprintf(&b, "- %s holds the project's other files, for reading only.\n", contextFileName)
 		}
+		b.WriteString(unsentNote(up))
 	}
 	if req.Check != "" {
 		fmt.Fprintf(&b, "- When you finish, this command is run to accept your work (you cannot run it): %s\n", req.Check)
@@ -583,4 +590,36 @@ func fenceFor(text string) string {
 		}
 	}
 	return strings.Repeat("`", longest+1)
+}
+
+// unsentNote tells the agent about files it may change that could not be
+// sent, because a run may carry only so many files.
+func unsentNote(up uploads) string {
+	if len(up.unsent) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("- These files also exist in your file scope but could not be sent, because a run may carry only a limited number of files: %s. Do not create or overwrite files with these names (anything written under them is thrown away); put new code in new files.\n", strings.Join(up.unsent, ", "))
+}
+
+// limitsFor returns AgentRun's limits, asking once per address. When they
+// cannot be read, the known hosted figure is used for this run and the question
+// is asked again next time, so a run still starts.
+func (a *agentRunAdapter) limitsFor(ctx context.Context, c *arClient) arLimits {
+	a.limitsMu.Lock()
+	known, ok := a.limits[c.base]
+	a.limitsMu.Unlock()
+	if ok {
+		return known
+	}
+	read, err := c.readLimits(ctx)
+	if err != nil {
+		return arLimits{MaxFilesPerRun: defaultMaxFiles}
+	}
+	if read.MaxFilesPerRun <= 0 {
+		read.MaxFilesPerRun = defaultMaxFiles
+	}
+	a.limitsMu.Lock()
+	a.limits[c.base] = read
+	a.limitsMu.Unlock()
+	return read
 }
