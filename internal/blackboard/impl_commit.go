@@ -18,7 +18,7 @@ import (
 //
 // Work the agent already committed itself is accepted too, as long as it is in
 // scope; only uncommitted changes need a commit made here.
-func (s *store) commitTicketWork(ctx context.Context, t Ticket, req MergeRequest) error {
+func (s *store) commitTicketWork(ctx context.Context, t Ticket, req MergeRequest, target string) error {
 	branch, err := gitText(ctx, req.WorktreePath, "branch", "--show-current")
 	if err != nil {
 		return err
@@ -31,14 +31,15 @@ func (s *store) commitTicketWork(ctx context.Context, t Ticket, req MergeRequest
 	if err != nil {
 		return err
 	}
-	committed, err := branchPaths(ctx, req.WorktreePath, s.mainBranch)
+	committed, err := branchPaths(ctx, req.WorktreePath, target)
 	if err != nil {
 		return err
 	}
 
 	changed := slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(uncommitted), committed...))))
 	if len(changed) == 0 {
-		return ErrNothingToCommit
+		// Matches both ErrNothingToCommit and ErrUnresolvedBlocker.
+		return fmt.Errorf("%w: %w", ErrUnresolvedBlocker, ErrNothingToCommit)
 	}
 	if outside := outsideScope(changed, t.FileScope); len(outside) > 0 {
 		return &ScopeViolationError{Paths: outside}
@@ -87,9 +88,9 @@ func parseStatusZ(out string) []string {
 	return paths
 }
 
-// branchPaths lists the files changed on the current branch since it left main.
-func branchPaths(ctx context.Context, dir, mainBranch string) ([]string, error) {
-	out, err := git(ctx, dir, "diff", "--name-only", "-z", mainBranch+"...HEAD")
+// branchPaths lists the files changed on the current branch since it left base.
+func branchPaths(ctx context.Context, dir, base string) ([]string, error) {
+	out, err := git(ctx, dir, "diff", "--name-only", "-z", base+"...HEAD")
 	if err != nil {
 		return nil, err
 	}

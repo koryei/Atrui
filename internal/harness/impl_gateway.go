@@ -108,7 +108,7 @@ func (r *gatewayRun) loop(ctx context.Context) (Result, error) {
 		if err := ctx.Err(); err != nil {
 			return r.interrupted(err)
 		}
-		if err := fitContext(r.msgs, r.toolsTokens, budget); err != nil {
+		if err := checkFits(r.msgs, r.toolsTokens, budget); err != nil {
 			return r.failure(err.Error()), nil
 		}
 
@@ -129,6 +129,7 @@ func (r *gatewayRun) loop(ctx context.Context) (Result, error) {
 
 		reply, err := r.client.complete(ctx, chatRequest{
 			Model: r.req.Model, Messages: r.msgs, Tools: r.specs, ToolChoice: "auto", MaxAnswerTokens: r.limits.MaxCompletionTokens,
+			PromptCacheKey: r.req.CacheKey, ReasoningEffort: r.req.Reasoning,
 		})
 		r.requests++
 		if err != nil {
@@ -173,7 +174,8 @@ func (r *gatewayRun) runTools(ctx context.Context, calls []toolCall) {
 			out = toolErrorPrefix + "the output limit for this turn was reached; ask again next turn"
 		default:
 			out = r.tools.call(ctx, call.Function.Name, call.Function.Arguments)
-			out = cutUTF8(out, budget)
+			// Cut once, now: the message is never edited after it is added.
+			out = cutUTF8(out, min(budget, maxToolMessageBytes))
 			budget -= len(out)
 		}
 		fmt.Fprintf(&r.log, "turn %d: %s %s\n", r.requests, call.Function.Name, firstLine(out))
@@ -186,9 +188,27 @@ func firstLine(s string) string {
 	return cutUTF8(line, 100)
 }
 
-// result fills in the totals every outcome reports.
+// result fills in the totals every outcome reports, including the exit code
+// of every check the agent ran (recorded by the toolbox, not by the model).
 func (r *gatewayRun) result(summary string) Result {
-	return Result{Summary: summary, Output: r.log.String(), Usage: r.usage, CostUSD: r.costUSD, Turns: r.requests, ExitCode: 0}
+	exits := r.tools.checkExits()
+	return Result{
+		Summary: summary, Output: r.log.String(), Usage: r.usage, CostUSD: r.costUSD, Turns: r.requests, ExitCode: 0,
+		CheckExits: exits, FailedCheck: unresolvedCheck(exits),
+	}
+}
+
+// unresolvedCheck describes the last check when it failed and no later check
+// passed; otherwise it returns "".
+func unresolvedCheck(exits []int) string {
+	if len(exits) == 0 || exits[len(exits)-1] == 0 {
+		return ""
+	}
+	last := exits[len(exits)-1]
+	if last < 0 {
+		return "the agent's last check could not finish"
+	}
+	return fmt.Sprintf("the agent's last check exited with code %d", last)
 }
 
 func (r *gatewayRun) finished(final chatMessage) Result {

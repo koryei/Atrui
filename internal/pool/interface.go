@@ -224,16 +224,29 @@ type Account struct {
 
 // Route describes the work that needs an account.
 type Route struct {
+	// TicketID names the work. An id of the form "<project>/<ticket>" also
+	// counts against that project's daily budget (see SetProjectDailyBudget).
 	TicketID string
 	Role     Role
 	// Retries is how many times this ticket has already failed.
 	Retries int
+	// Force, when set, picks the tier directly instead of the rule in Tier.
+	// It is how the caller sends routine workers to a stronger model, or the
+	// orchestrator to the cheap one.
+	Force Tier
+	// Model, when set, only accepts accounts whose model for the tier
+	// contains this text, for example "sol" or "astra". It keeps the
+	// expensive model for escalations only.
+	Model string
 }
 
-// Tier applies the routing rule: orchestrator work, and any ticket that has
-// already failed once, may use the brain tier; everything else uses the cheap
-// volume tier.
+// Tier applies the routing rule: Force when it is set; otherwise
+// orchestrator work, and any ticket that has already failed once, may use the
+// brain tier, and everything else uses the cheap volume tier.
 func (r Route) Tier() Tier {
+	if r.Force != "" {
+		return r.Force
+	}
 	if r.Role == RoleOrchestrator || r.Retries >= 1 {
 		return TierBrain
 	}
@@ -329,6 +342,12 @@ type Ledger interface {
 	// spending cap to give the run. Finish it with SettleUSD, or Cancel when
 	// the run never started.
 	ReserveRun(accountID, ticketID string, tier Tier, wantUSD, leastUSD float64) (Reservation, error)
+
+	// SetProjectDailyBudget caps what one project may spend per UTC day,
+	// across every account, on top of all the other ceilings. Money counts
+	// against a project when its ticket id is "<project>/<ticket>". Zero or
+	// less removes the cap. A refusal has the scope "project".
+	SetProjectDailyBudget(project string, usd float64)
 }
 
 // BudgetError says which ceiling stopped a request. It matches

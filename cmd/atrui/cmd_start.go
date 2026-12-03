@@ -34,6 +34,8 @@ func runStart(args []string, stdout, stderr io.Writer) error {
 	flags.StringVar(&cfg.CodexModel, "codex-model", "", "model for Codex seats (default: Codex's own default)")
 	flags.StringVar(&cfg.CodexReasoning, "codex-reasoning", "", "reasoning effort for Codex seats, e.g. low, medium, high")
 	flags.StringVar(&cfg.ClaudeModel, "claude-model", "", "model for Claude seats (default: Claude's own default)")
+	headless := flags.Bool("headless", false, "plain text output only (no full-screen terminal view)")
+	noStage := flags.Bool("no-stage", false, "merge finished tickets straight into main instead of the stage branch")
 	if err := parseFlags(flags, args); err != nil {
 		return err
 	}
@@ -73,7 +75,11 @@ func runStart(args []string, stdout, stderr io.Writer) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return serve(ctx, a, *addr, cfg, stdout)
+	opts := fleetOptions{addr: *addr, stage: !*noStage}
+	if !*headless && isTerminal(stdout) {
+		opts.ui = runTerminalUI
+	}
+	return serveFleet(ctx, a, *dir, opts, cfg, stdout)
 }
 
 // serve runs the dashboard and the work loop until ctx ends, then stops both

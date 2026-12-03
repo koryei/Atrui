@@ -34,7 +34,7 @@ func buildClaudeInvocation(bin string, req Request) invocation {
 	return invocation{
 		Name: bin,
 		Args: args,
-		Env:  []string{"CLAUDE_CONFIG_DIR=" + req.SeatHome},
+		Env:  agentEnv(req, "CLAUDE_CONFIG_DIR="+req.SeatHome),
 		Dir:  req.WorkDir,
 	}
 }

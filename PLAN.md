@@ -72,6 +72,72 @@ Done: provider type, dollar-based ledger (`ReserveRun` / `SettleUSD`), per-tier 
   The local `acceptance_cmd` stays the real gate.
 - 429 and budget errors return at once (no waiting), so the pool rotates accounts in well under a second.
 
+## Pass 7 - Agent CLI & event bus, silent workers, cache prefix, many projects, TUI (done, in PR)
+Branch `feat/pass7-cli-bus-tui`. Built in five slices, each its own run of atomic commits
+(contract, implementation, wiring, tests) with `gofmt`, `go vet` and `CGO_ENABLED=0 go test -race ./...` green after each.
+
+### Slice 1 - `internal/bus` and the agent CLI
+- `internal/bus`: an in-memory publish/subscribe core, a SQLite (WAL) log of every event in `~/.atrui/bus.db`, and a
+  Unix-domain-socket server at `~/.atrui/run.sock` (folder 0700, socket 0600, so only the same user can talk to it).
+  Requests are one JSON line each way. The bus knows nothing about git or tickets: `cmd/atrui` registers handlers.
+- New `internal/contract`: reads a package's `interface.go` once, keeps the exported declarations in memory.
+- Commands: `atrui contract <pkg>`, `atrui lock <path>`, `atrui emit <event> "<msg>"`, `atrui ping --ask "<q>"`,
+  `atrui done --msg "<commit>"`. Agents learn who they are from `ATRUI_TICKET` / `ATRUI_PROJECT` in their environment.
+- `done` runs `gofmt -l`, `go vet ./...` and the ticket's `acceptance_cmd`, then fast-forwards the ticket onto a local
+  `stage` branch, pushes `stage` to `origin`, and after every 10 green commits promotes `stage` to `main` by opening
+  a PR (`gh`). Merging straight into `main` stays off unless a project says `promote: merge`; global rules forbid
+  silent pushes to protected branches.
+- "Sub-millisecond" means the daemon's handling time (measured and returned in each reply, tested to stay under
+  1 ms for `contract`, `lock` and `emit`). Starting any program costs a few more milliseconds that Atrui cannot remove.
+- `ping --ask` needs the orchestrator to answer: it is one particle-1 call (`Harness.Ask`), with a timeout. If no
+  daemon or no account is available the command says so at once and the worker carries on with its best guess.
+
+### Slice 2 - Orchestrator, silent workers, guardrails
+- particle-1 (tier 1) is the Orchestrator and Wave Reporter: it slices goals into 1-2 file tickets, keeps `STATE.md`,
+  and writes digests. Workers use Sol (tier 2); Astra (accounts 6-10) is only for escalations. Routing gets a
+  `Route.Prefer` model hint so tier 2 can pick Sol first.
+- Workers: `max_completion_tokens` 2048, no narration, commit summary of at most 12 words, reasoning Medium
+  (High on a retry or a ticket marked complex). The hosted AgentRun contract has no verified reasoning setting yet, so
+  there the level is sent as an instruction only (to be confirmed with a live call).
+- `blackboard.ErrUnresolvedBlocker`: a completed run is refused when the diff is empty, adds a stub marker
+  (`// TODO`, `panic("not implemented")`, `unimplemented!()`, `todo!()`), touches files outside `file_scope`, or ends with
+  a failed `run_check` that was not fixed afterwards. The harness reports tool exit codes; Go decides, not the model.
+- Workers never wait for a person: prompts say so, CLI agents run with `CI=1`, `GIT_TERMINAL_PROMPT=0`, and a question
+  from a hosted run fails the attempt.
+
+### Slice 3 - Append-only prompt cache
+- The gateway builds one frozen system prefix: Worker CLI Contract, then the synced rules file, `SPEC.md`,
+  `BRAND_KIT.md`, then every `interface.go` contract sorted by path (bytes), padded to a 128-token boundary (estimated).
+- Turn history is only ever appended to. Tool output is cut to a fixed size when it is added; earlier messages are
+  never rewritten. A run that outgrows its context stops with a clear reason instead of rewriting history.
+- `prompt_cache_key` is sticky per package (`atrui/<project>/<package>`). The cache hit rate is measured from the
+  `cached_tokens` the provider reports and shown in the KPIs. 92-97% is a target we measure, not something code can promise.
+- The rules text comes from a local file path in the project config (the synced `koryei/Rules` checkout). Nothing is
+  fetched from the network and nothing is sent unless the path is set.
+
+### Slice 4 - Many projects, moonshot, portfolio
+- `atrui project add|list|remove` (registry in `~/.atrui/projects.yaml`): path, `--daily-budget`, `--mode standard|moonshot`.
+  One daemon runs one work loop per project over one shared pool and one shared ledger; each project's daily budget
+  is a ledger ceiling in addition to the $60 global one.
+- Moonshot / catch-up: when spend is under the target pace, or the project is moonshot, tickets marked complex go to
+  Astra; QA suites go to Groundbox only when a Groundbox is configured (T-010 is not built yet, so it stays off).
+- `EventMilestoneShipped` writes a verified summary (commits, tests that passed) to `PORTFOLIO.md` in the project.
+
+### Slice 5 - TUI and Wrapped KPIs
+- Bare `atrui` on a terminal opens a bubbletea + lipgloss TUI (tabs: Live Threads, Projects, Accounts & Cache; command
+  bar `:goal`, `:budget`, `:project`). `atrui start --headless` (and any non-terminal run) keeps today's plain output.
+- KPIs computed from the bus event log: cache hit %, $/commit, commits/hour, first-pass merge rate, lines +/-,
+  spend per project. Shown in the TUI and on the :3000 dashboard.
+
+### Pass 7 status
+All five slices are built and tested with stand-ins. Differences from the design above:
+- `atrui done` verifies (gofmt, vet, acceptance) and records the commit message; the ff-merge onto `stage`, push and
+  promotion happen when the agent's run ends, through the same gated merge as every other ticket.
+- The KPI maths lives in `internal/kpi`; `web.Status` gained `Projects` and `KPIs`.
+- Not verified live: `gh pr create`, pushing `stage`, the hosted AgentRun reasoning field, the TUI on a real terminal.
+- Groundbox QA routing: `projects.Project.Groundbox` / `pass7.Groundbox` exist, nothing acts on them (T-010).
+- Per-project workers: each project's loop gets `--workers` workers; shared accounts cap real concurrency.
+
 ## Next
 - Run the v1.0 board: `cp .env.example .env`, fill in the keys, `atrui start`.
 - Confirm the prices and model ids in `swarm/seats.yaml` against your own AgentRun price list before the first long run (they are AgentRun's list as read on 2026-12-02).

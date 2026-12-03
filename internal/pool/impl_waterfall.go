@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -174,12 +175,16 @@ func (s *accountState) state(now time.Time, spend spendSummary) State {
 
 // pick chooses the next account for a tier: the lowest priority number among
 // healthy accounts, and among those the one picked least recently.
-func (b *accountBook) pick(tier Tier, now time.Time, spend map[string]spendSummary) *accountState {
+func (b *accountBook) pick(tier Tier, model string, now time.Time, spend map[string]spendSummary) *accountState {
 	var best *accountState
 	for _, id := range b.order {
 		s := b.states[id]
-		if _, serves := s.account.Tiers[tier]; !serves || !s.healthy(tier, now, spend[id]) {
+		tm, serves := s.account.Tiers[tier]
+		if !serves || !s.healthy(tier, now, spend[id]) {
 			continue
+		}
+		if model != "" && !strings.Contains(tm.Model, model) {
+			continue // the route asked for a particular model family
 		}
 		if best == nil || s.account.Priority < best.account.Priority ||
 			(s.account.Priority == best.account.Priority && s.lastPick < best.lastPick) {
@@ -235,7 +240,7 @@ func (b *accountBook) acquireLocked(route Route) (Lease, error) {
 	if b.asleep(spend) {
 		return Lease{}, ErrNoAccountAvailable // the day's money is nearly gone; everything rests until midnight UTC
 	}
-	chosen := b.pick(tier, now, spend)
+	chosen := b.pick(tier, route.Model, now, spend)
 	if chosen == nil {
 		return Lease{}, ErrNoAccountAvailable
 	}
@@ -415,4 +420,12 @@ func (r *registry) ReserveRun(accountID, ticketID string, tier Tier, wantUSD, le
 		return nil, fmt.Errorf("%w: %q", ErrUnknownAccount, accountID)
 	}
 	return r.book.ledger.ReserveRun(accountID, ticketID, tier, wantUSD, leastUSD)
+}
+
+// SetProjectDailyBudget lets the registry act as the Ledger for project caps.
+// A pool without accounts spends nothing, so there is nothing to cap.
+func (r *registry) SetProjectDailyBudget(project string, usd float64) {
+	if r.book != nil {
+		r.book.ledger.SetProjectDailyBudget(project, usd)
+	}
 }

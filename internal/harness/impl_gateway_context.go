@@ -9,23 +9,29 @@ import (
 	"unicode/utf8"
 )
 
-// Token bloat is what makes agents expensive: every request re-sends the whole
-// conversation. This file keeps each request small. The gateway measures the
-// conversation before every request and, when it is too long, replaces the
-// oldest tool output with a short note. The model keeps what it just did and
-// loses what it did long ago.
+// Token cost is what makes agents expensive: every request re-sends the whole
+// conversation. Providers soften this with a prompt cache: when a request
+// starts with exactly the same bytes as an earlier one, that part is served
+// from the cache at a fraction of the price. The cache only helps if earlier
+// messages never change, so the conversation here is append-only:
+//
+//   - the opening messages (instructions, then the ticket) are fixed;
+//   - every later message is added at the end and never edited again;
+//   - tool output is cut to a fixed size at the moment it is added, never later;
+//   - a run whose conversation no longer fits stops with a clear reason,
+//     instead of quietly rewriting history (which would also break the cache).
 
 // bytesPerToken is deliberately pessimistic. English text averages about four
 // bytes per token and code a little less, so assuming three over-counts, and
-// over-counting is the safe direction for both the 8k limit and the budget.
+// over-counting is the safe direction for both the context limit and the budget.
 const bytesPerToken = 3
 
 const (
 	messageOverheadTokens  = 6
 	toolCallOverheadTokens = 8
-	// The two stubs that replace old content.
-	removedOutput = "[earlier output removed to save space]"
-	removedArgs   = `{"omitted":"earlier content removed to save space"}`
+	// maxToolMessageBytes is the most one tool answer may add to the
+	// conversation (about 1,300 tokens). The rest is cut off when it is added.
+	maxToolMessageBytes = 4000
 	// roomForWork is how much of the prompt budget is kept free for the tool
 	// results the model is about to receive.
 	roomForWork = 1500
@@ -52,41 +58,16 @@ func conversationTokens(msgs []chatMessage, toolsTokens int) int {
 	return total
 }
 
-// errContextTooLarge means even after trimming the request cannot fit.
-var errContextTooLarge = errors.New("the conversation does not fit in the context limit even after trimming")
+// errContextFull means the next request would not fit in the context limit.
+var errContextFull = errors.New("the conversation has grown past the context limit")
 
-// fitContext shrinks old messages, in place, until the conversation is at most
-// budget tokens. The first two messages (instructions and the ticket) and
-// everything from the model's latest answer onwards are never touched.
-func fitContext(msgs []chatMessage, toolsTokens, budget int) error {
-	if conversationTokens(msgs, toolsTokens) <= budget {
-		return nil
+// checkFits reports whether the conversation still fits in budget tokens. It
+// never changes the messages: see the note at the top of this file.
+func checkFits(msgs []chatMessage, toolsTokens, budget int) error {
+	if used := conversationTokens(msgs, toolsTokens); used > budget {
+		return fmt.Errorf("%w (about %d tokens, limit %d); the ticket should be split into smaller ones", errContextFull, used, budget)
 	}
-	protectedFrom := len(msgs)
-	for i := len(msgs) - 1; i >= 2; i-- {
-		if msgs[i].Role == "assistant" {
-			protectedFrom = i
-			break
-		}
-	}
-	// Oldest first, so recent work survives longest.
-	for i := 2; i < protectedFrom; i++ {
-		m := &msgs[i]
-		switch {
-		case m.Role == "tool" && m.Content != nil && len(*m.Content) > len(removedOutput):
-			m.Content = text(removedOutput)
-		case m.Role == "assistant":
-			for j := range m.ToolCalls {
-				if len(m.ToolCalls[j].Function.Arguments) > len(removedArgs) {
-					m.ToolCalls[j].Function.Arguments = removedArgs
-				}
-			}
-		}
-		if conversationTokens(msgs, toolsTokens) <= budget {
-			return nil
-		}
-	}
-	return fmt.Errorf("%w (%d tokens, limit %d)", errContextTooLarge, conversationTokens(msgs, toolsTokens), budget)
+	return nil
 }
 
 // maxSpecBytes is the most of SPEC.md that is ever sent: roughly 1,300 tokens.
@@ -160,14 +141,22 @@ const gatewaySystemPrompt = `You are a careful software engineer working alone i
 // buildGatewayMessages creates the opening conversation: the instructions, then
 // the ticket with a summary of SPEC.md. It fails if the ticket alone is too big
 // for the limit, because shrinking the ticket itself would change the task.
+//
+// When the request carries a SystemPrefix, that prefix is the instructions. It
+// already holds the project's spec and contracts, byte-for-byte the same for
+// every run, so no spec summary is added to the ticket.
 func buildGatewayMessages(req Request, toolsTokens int, lim Limits) ([]chatMessage, error) {
 	budget := lim.MaxContextTokens - lim.MaxCompletionTokens
 	user := req.Prompt
 	if len(req.FileScope) > 0 {
 		user += "\n\nFiles you may change: " + strings.Join(req.FileScope, ", ")
 	}
+	system := gatewaySystemPrompt
+	if req.SystemPrefix != "" {
+		system = req.SystemPrefix
+	}
 	msgs := []chatMessage{
-		{Role: "system", Content: text(gatewaySystemPrompt)},
+		{Role: "system", Content: text(system)},
 		{Role: "user", Content: text(user)},
 	}
 
@@ -176,6 +165,9 @@ func buildGatewayMessages(req Request, toolsTokens int, lim Limits) ([]chatMessa
 	room := budget - conversationTokens(msgs, toolsTokens) - roomForWork
 	if room <= 0 {
 		return nil, fmt.Errorf("the ticket is too long to send: about %d tokens against a limit of %d per request", conversationTokens(msgs, toolsTokens), budget)
+	}
+	if req.SystemPrefix != "" {
+		return msgs, nil
 	}
 	if spec := specSummary(req.WorkDir, min(maxSpecBytes, room*bytesPerToken)); spec != "" {
 		msgs[1].Content = text(user + "\n\nProject spec (summary):\n" + spec)

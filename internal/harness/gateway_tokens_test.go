@@ -88,3 +88,15 @@ func TestGatewayGivesUpWhenBothNamesAreRefused(t *testing.T) {
 		t.Errorf("a refused request must not be charged: settled %d, committed $%v", meter.settled, meter.committed)
 	}
 }
+
+func TestReasoningEffortIsSentOnlyWhenSet(t *testing.T) {
+	api := newFakeAPI(t, answer("done"), answer("done"))
+	req, _ := gatewayRequest(t, api, &fakeMeter{})
+	runGateway(t, req)
+	req.Reasoning = "high"
+	runGateway(t, req)
+	seen := api.requests()
+	if seen[0].ReasoningEffort != "" || seen[1].ReasoningEffort != "high" {
+		t.Fatalf("reasoning efforts sent = %q, %q", seen[0].ReasoningEffort, seen[1].ReasoningEffort)
+	}
+}

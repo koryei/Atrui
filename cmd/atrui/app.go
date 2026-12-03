@@ -73,6 +73,18 @@ func newApp(dir string, daemon bool) (*app, error) {
 	return a, nil
 }
 
+// newSharedApp builds the parts of a second project (board, sandbox, notifier)
+// around a pool that another project already opened, so every project spends
+// from the same accounts and the same ledger. Do not Close it: the pool
+// belongs to the first app.
+func newSharedApp(dir string, shared pool.Pool) (*app, error) {
+	a := &app{dir: dir, pool: shared}
+	if err := a.openProject(true); err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
 // openProject opens the ticket board, the sandbox and the notifier.
 func (a *app) openProject(daemon bool) error {
 	tasks := filepath.Join(a.dir, swarmDirName, "TASKS.jsonl")

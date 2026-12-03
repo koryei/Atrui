@@ -54,6 +54,9 @@ type Ticket struct {
 	// Attempts counts how many times the ticket has been started.
 	Attempts int    `json:"attempts"`
 	Note     string `json:"note,omitempty"`
+	// Complex marks a ticket that needs more careful work: its runs think
+	// harder, and in moonshot or catch-up mode it may go to a stronger model.
+	Complex bool `json:"complex,omitempty"`
 }
 
 // Gate limits how many test commands run at the same time across the whole
@@ -73,6 +76,15 @@ type MergeRequest struct {
 	// TestGate, when set, makes the acceptance command wait for a free place
 	// before it starts.
 	TestGate Gate
+	// Target is the branch the work lands on. Empty means main (the branch the
+	// main checkout is on). Any other branch, such as an integration branch
+	// called "stage", is moved forward without being checked out, and is
+	// created from main the first time it is needed.
+	Target string
+	// FailedCheck, when not empty, says the agent's own last test run failed
+	// and was never followed by a passing one. The harness records exit codes;
+	// this field lets Go refuse the work instead of trusting the agent's word.
+	FailedCheck string
 }
 
 // MergeResult describes a landed ticket.
@@ -111,10 +123,18 @@ type Board interface {
 	MarkStatus(id string, status Status, note string) error
 
 	// CommitAndMerge commits the agent's work (every changed file must be inside
-	// the ticket's file scope), rebases it onto main, runs the ticket's
-	// acceptance command, and fast-forward merges it into main. If anything
-	// fails, main is left untouched. It needs a board opened with OpenRepo.
+	// the ticket's file scope), rebases it onto the target branch (main unless
+	// req.Target says otherwise), runs the ticket's acceptance command, and
+	// fast-forwards the target to it. If anything fails, the target is left
+	// untouched. Work that is empty, adds a stub marker, leaves the file scope
+	// or ends on a failed check is refused with ErrUnresolvedBlocker. It needs
+	// a board opened with OpenRepo.
 	CommitAndMerge(ctx context.Context, req MergeRequest) (MergeResult, error)
+
+	// AddTicket appends a new ticket to the board, for example one the
+	// orchestrator split off a larger goal. Its status starts as todo and its
+	// id must not be taken yet.
+	AddTicket(t Ticket) error
 
 	// RevertCommit undoes a merged commit with `git revert`.
 	RevertCommit(ctx context.Context, sha string) error
@@ -144,7 +164,14 @@ var (
 	// fast-forward merge would land somewhere unexpected.
 	ErrNotOnMain = errors.New("main checkout is not on the main branch")
 	// ErrNothingToCommit: the agent finished without changing any files.
+	// It also matches ErrUnresolvedBlocker.
 	ErrNothingToCommit = errors.New("nothing to commit")
+	// ErrUnresolvedBlocker: the agent said it was done, but the work shows it
+	// is not: nothing changed, a placeholder such as "// TODO" or
+	// panic("not implemented") was added, files outside the scope were
+	// touched, or its last test run failed. The error is a *BlockerError
+	// (or wraps ErrNothingToCommit / *ScopeViolationError).
+	ErrUnresolvedBlocker = errors.New("unresolved blocker")
 	// ErrOutOfScope: the agent changed files outside the ticket's file scope.
 	// The error is a *ScopeViolationError listing them.
 	ErrOutOfScope = errors.New("changes outside the ticket's file scope")
@@ -165,7 +192,27 @@ func (e *ScopeViolationError) Error() string {
 	return "changed files outside the file scope: " + strings.Join(e.Paths, ", ")
 }
 
-func (e *ScopeViolationError) Unwrap() error { return ErrOutOfScope }
+// Unwrap lets the error match both ErrOutOfScope and ErrUnresolvedBlocker.
+func (e *ScopeViolationError) Unwrap() []error {
+	return []error{ErrOutOfScope, ErrUnresolvedBlocker}
+}
+
+// BlockerError explains why finished-looking work was refused.
+type BlockerError struct {
+	// Reason is a sentence the next attempt (and a human) can act on.
+	Reason string
+	// Lines lists the offending added lines, as "file: text", when there are any.
+	Lines []string
+}
+
+func (e *BlockerError) Error() string {
+	if len(e.Lines) == 0 {
+		return "unresolved blocker: " + e.Reason
+	}
+	return "unresolved blocker: " + e.Reason + ": " + strings.Join(e.Lines, "; ")
+}
+
+func (e *BlockerError) Unwrap() error { return ErrUnresolvedBlocker }
 
 // AcceptanceError reports a failed acceptance command. Output holds the end of
 // what the command printed, which usually names the failing test.

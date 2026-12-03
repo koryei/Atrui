@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"sync"
 	"time"
 )
@@ -79,6 +80,39 @@ type ledger struct {
 	// the next UTC day; zero means no sleep threshold. It is below globalDaily,
 	// so a day that reaches it still has a margin before the hard cap.
 	globalSleep int64
+
+	// projectDaily caps each project's spending per day (micro-dollars).
+	projectMu    sync.Mutex
+	projectDaily map[string]int64
+}
+
+// SetProjectDailyBudget implements Ledger.
+func (l *ledger) SetProjectDailyBudget(project string, usd float64) {
+	l.projectMu.Lock()
+	defer l.projectMu.Unlock()
+	if l.projectDaily == nil {
+		l.projectDaily = map[string]int64{}
+	}
+	if project = strings.TrimSpace(project); project == "" {
+		return
+	}
+	if usd <= 0 {
+		delete(l.projectDaily, project)
+		return
+	}
+	l.projectDaily[project] = microOf(usd)
+}
+
+// projectCap returns the project a ticket id belongs to and its daily cap.
+func (l *ledger) projectCap(ticketID string) (string, int64, bool) {
+	project, _, found := strings.Cut(ticketID, "/")
+	if !found || project == "" {
+		return "", 0, false
+	}
+	l.projectMu.Lock()
+	defer l.projectMu.Unlock()
+	cap, ok := l.projectDaily[project]
+	return project, cap, ok
 }
 
 // setSleepFraction sets the sleep threshold as a share of the global daily cap.
@@ -178,7 +212,7 @@ func (l *ledger) reserve(accountID, ticketID string, tier Tier, limit budgetLimi
 		grant int64
 	)
 	err := inTx(l.db, func(tx *sql.Tx) error {
-		ceilings, err := l.ceilings(tx, accountID, tier, limit, day)
+		ceilings, err := l.ceilings(tx, accountID, ticketID, tier, limit, day)
 		if err != nil {
 			return err
 		}
@@ -210,7 +244,7 @@ func (l *ledger) reserve(accountID, ticketID string, tier Tier, limit budgetLimi
 // ceilings lists, in the order they are reported, the room left under each
 // limit that applies to this account and tier today. Money that is only
 // reserved counts as spent, so the room can never be promised twice.
-func (l *ledger) ceilings(tx *sql.Tx, accountID string, tier Tier, limit budgetLimits, day string) ([]ceiling, error) {
+func (l *ledger) ceilings(tx *sql.Tx, accountID, ticketID string, tier Tier, limit budgetLimits, day string) ([]ceiling, error) {
 	today, total, err := sums(tx, accountID, day)
 	if err != nil {
 		return nil, err
@@ -234,6 +268,15 @@ func (l *ledger) ceilings(tx *sql.Tx, accountID string, tier Tier, limit budgetL
 			out = append(out, ceiling{"sleep", 0}) // nothing may start until the next UTC day
 		}
 		out = append(out, ceiling{"global", l.globalDaily - all})
+	}
+	if project, cap, capped := l.projectCap(ticketID); capped {
+		var spent int64
+		prefix := project + "/"
+		if err := tx.QueryRow(`SELECT COALESCE(SUM(cost_micro), 0) FROM ledger WHERE day = ? AND substr(ticket_id, 1, ?) = ?`,
+			day, len(prefix), prefix).Scan(&spent); err != nil {
+			return nil, err
+		}
+		out = append(out, ceiling{"project", cap - spent})
 	}
 	return out, nil
 }

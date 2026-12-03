@@ -100,3 +100,20 @@ func validateRequest(req Request) error {
 // safeFlagValue allows empty values and plain names such as "gpt-5-codex" or
 // "high". Anything else could smuggle extra options into the command line.
 var safeFlagValue = regexp.MustCompile(`^[A-Za-z0-9._:/-]*$`)
+
+// Ask hands the question to the adapter for q.Agent, if that adapter can
+// answer single questions.
+func (d *dispatcher) Ask(ctx context.Context, q Question) (Answer, error) {
+	adapter, ok := d.adapters[q.Agent]
+	if !ok {
+		return Answer{}, fmt.Errorf("%w: %q", ErrUnknownAgent, q.Agent)
+	}
+	asker, ok := adapter.(Asker)
+	if !ok {
+		return Answer{}, fmt.Errorf("%w: %q", ErrCannotAsk, q.Agent)
+	}
+	if strings.TrimSpace(q.Text) == "" {
+		return Answer{}, fmt.Errorf("%w: the question is empty", ErrInvalidRequest)
+	}
+	return asker.Ask(ctx, q)
+}

@@ -22,6 +22,14 @@ Commands:
   status   print a summary of seats and tickets
   seats    list every seat and what it is doing
            (seats login <seat-id> signs a seat in)
+  project  add, list or remove the projects one daemon looks after
+
+Commands for agents (they talk to the running daemon):
+  contract <package>        a package's public interface
+  lock <filepath>           is this file in use by another ticket?
+  emit <event> "<message>"  record an event
+  ping --ask "<question>"   ask the orchestrator
+  done --msg "<summary>"    check finished work before it is merged
 
 Every command accepts --dir <folder> to point at another project.
 Run "atrui <command> -h" for a command's own flags.
@@ -42,8 +50,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 		"start":  runStart,  // cmd:start
 		"status": runStatus, // cmd:status
 		"seats":  runSeats,  // cmd:seats
+
+		"contract": runContract, // cmd:contract
+		"lock":     runLock,     // cmd:lock
+		"emit":     runEmit,     // cmd:emit
+		"ping":     runPing,     // cmd:ping
+		"done":     runDone,     // cmd:done
+		"project":  runProject,  // cmd:project
 	}
 
+	if len(args) == 0 && isTerminal(stdout) {
+		return exitCode("start", runStart(nil, stdout, stderr), stderr)
+	}
 	if len(args) == 0 {
 		fmt.Fprint(stderr, usage)
 		return 2
@@ -59,7 +77,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	err := handler(args[1:], stdout, stderr)
+	return exitCode(name, handler(args[1:], stdout, stderr), stderr)
+}
+
+// exitCode turns a command's result into the process exit code.
+func exitCode(name string, err error, stderr io.Writer) int {
 	switch {
 	case err == nil, errors.Is(err, flag.ErrHelp):
 		return 0

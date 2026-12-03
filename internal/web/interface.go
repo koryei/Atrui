@@ -38,6 +38,38 @@ type Status struct {
 	Routing []RoutingView `json:"routing"`
 	// ActiveRoutes shows which account every running ticket is using.
 	ActiveRoutes []ActiveRouteView `json:"active_routes"`
+
+	// Projects lists every project this daemon works on (empty when the
+	// daemon runs a single unnamed project).
+	Projects []ProjectView `json:"projects"`
+	// KPIs is the "Wrapped" scorecard for the last 24 hours, computed from
+	// recorded events. Nil when the daemon keeps no event log.
+	KPIs *KPIView `json:"kpis,omitempty"`
+}
+
+// ProjectView is one project's line in the dashboard.
+type ProjectView struct {
+	Name           string  `json:"name"`
+	Mode           string  `json:"mode"`
+	Todo           int     `json:"todo"`
+	InProgress     int     `json:"in_progress"`
+	Done           int     `json:"done"`
+	Blocked        int     `json:"blocked"`
+	SpentTodayUSD  float64 `json:"spent_today_usd"`
+	DailyBudgetUSD float64 `json:"daily_budget_usd"`
+}
+
+// KPIView is the Wrapped scorecard.
+type KPIView struct {
+	Commits          int                `json:"commits"`
+	CommitsPerHour   float64            `json:"commits_per_hour"`
+	FirstPassPct     float64            `json:"first_pass_pct"`
+	CacheHitPct      float64            `json:"cache_hit_pct"`
+	HasCacheData     bool               `json:"has_cache_data"`
+	CostPerCommitUSD float64            `json:"cost_per_commit_usd"`
+	LinesAdded       int                `json:"lines_added"`
+	LinesRemoved     int                `json:"lines_removed"`
+	SpendByProject   map[string]float64 `json:"spend_by_project"`
 }
 
 // AccountView is one API account: its state and how much of its budget is left.

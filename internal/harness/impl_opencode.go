@@ -30,5 +30,5 @@ func buildOpenCodeInvocation(bin string, req Request) invocation {
 		args = append(args, "--model", req.Model)
 	}
 	args = append(args, req.Prompt) // the prompt is always last
-	return invocation{Name: bin, Args: args, Dir: req.WorkDir}
+	return invocation{Name: bin, Args: args, Env: agentEnv(req), Dir: req.WorkDir}
 }
