@@ -123,7 +123,7 @@ func (b *syncBuffer) String() string {
 
 func TestServeStartsDashboardAndStopsCleanly(t *testing.T) {
 	dir := initProject(t)
-	a, err := newApp(dir)
+	a, err := newApp(dir, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestServeStartsDashboardAndStopsCleanly(t *testing.T) {
 }
 
 func TestAppStatusBuildsDashboardSnapshot(t *testing.T) {
-	a, err := newApp(initProject(t))
+	a, err := newApp(initProject(t), false)
 	if err != nil {
 		t.Fatal(err)
 	}

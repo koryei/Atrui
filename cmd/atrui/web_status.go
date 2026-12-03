@@ -34,7 +34,7 @@ func (a *app) Status(ctx context.Context) (web.Status, error) {
 	}
 	for _, e := range a.env.ListEnvs() {
 		status.Worktrees = append(status.Worktrees, web.WorktreeView{
-			TicketID: e.TicketID, Path: e.Path, Branch: e.Branch, FileScope: e.FileScope,
+			TicketID: e.TicketID, Path: e.Path, Branch: e.Branch, FileScope: e.FileScope, CreatedAt: e.CreatedAt,
 		})
 	}
 	for _, c := range commits {

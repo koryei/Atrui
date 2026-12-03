@@ -19,6 +19,10 @@ import (
 // swarmDirName is the folder (inside the project) holding seats.yaml and TASKS.jsonl.
 const swarmDirName = "swarm"
 
+// stateDirName is the folder (inside the project, git-ignored) for run-time
+// state: the seat database and the per-ticket worktrees.
+const stateDirName = ".atrui"
+
 // app is the wiring point: it owns one instance of each black-box package and
 // is the only place that knows how they are connected. The packages themselves
 // never import each other's internals, only their public contracts.
@@ -31,41 +35,77 @@ type app struct {
 	notifier notify.Notifier
 }
 
-// newApp builds every component for the project in dir. It only reads files;
-// it never starts agents or changes anything on disk.
+// newApp builds every component for the project in dir.
 //
-// Notifications are configured from the environment so that webhook secrets
-// never have to be written into a file that could be committed:
+// daemon is true only for `atrui start`, the one command that hands out seats
+// and runs agents. It changes three things:
+//   - seats left "busy" by a run that died are freed (a read-only command such
+//     as `atrui seats` must not do that, or it would wipe the flags of a daemon
+//     that is running right now);
+//   - tickets are merged into the project's git repository, which therefore has
+//     to exist;
+//   - every ticket gets its own git worktree.
+//
+// Read-only commands get a plain folder provisioner instead, which never
+// touches git.
+//
+// Notifications are configured from the environment so that secrets never have
+// to be written into a file that could be committed:
 //
 //	ATRUI_NOTIFY_PROVIDER  console (default), discord or telegram
-//	ATRUI_WEBHOOK_URL      the webhook address for discord or telegram
-func newApp(dir string) (*app, error) {
-	seats, err := pool.Load(filepath.Join(dir, swarmDirName, "seats.yaml"))
-	if err != nil {
-		return nil, withInitHint(err)
-	}
-	board, err := blackboard.Open(filepath.Join(dir, swarmDirName, "TASKS.jsonl"))
-	if err != nil {
-		return nil, withInitHint(err)
-	}
-	notifier, err := notify.New(notify.Config{
-		Provider:   notify.Provider(os.Getenv("ATRUI_NOTIFY_PROVIDER")),
-		WebhookURL: os.Getenv("ATRUI_WEBHOOK_URL"),
-		Out:        os.Stderr,
+//	ATRUI_WEBHOOK_URL      the Discord webhook address
+//	ATRUI_BOT_TOKEN        Telegram bot token (or a Discord bot token, to read replies)
+//	ATRUI_CHAT_ID          the Telegram chat to message
+func newApp(dir string, daemon bool) (*app, error) {
+	seats, err := pool.Open(filepath.Join(dir, swarmDirName, "seats.yaml"), pool.OpenOptions{
+		DBPath:    filepath.Join(dir, stateDirName, "pool.db"),
+		ResetBusy: daemon,
 	})
 	if err != nil {
-		return nil, err
+		return nil, withInitHint(err)
 	}
 
-	return &app{
-		dir:      dir,
-		pool:     seats,
-		board:    board,
-		env:      sandbox.New(filepath.Join(dir, ".atrui", "worktrees")),
-		harness:  harness.New(),
-		notifier: notifier,
-	}, nil
+	a := &app{dir: dir, pool: seats}
+	if err := a.openProject(daemon); err != nil {
+		seats.Close()
+		return nil, err
+	}
+	return a, nil
 }
+
+// openProject opens the ticket board, the sandbox and the notifier.
+func (a *app) openProject(daemon bool) error {
+	tasks := filepath.Join(a.dir, swarmDirName, "TASKS.jsonl")
+	worktrees := filepath.Join(a.dir, stateDirName, "worktrees")
+
+	var err error
+	if daemon {
+		if a.board, err = blackboard.OpenRepo(tasks, a.dir, ""); err != nil {
+			return withInitHint(err)
+		}
+		if a.env, err = sandbox.NewWorktree(a.dir, worktrees); err != nil {
+			return fmt.Errorf("%w\n  hint: `atrui start` runs each ticket in a git worktree, so the project must be a git repository on branch main", err)
+		}
+	} else {
+		if a.board, err = blackboard.Open(tasks); err != nil {
+			return withInitHint(err)
+		}
+		a.env = sandbox.New(worktrees)
+	}
+
+	a.harness = harness.New()
+	a.notifier, err = notify.New(notify.Config{
+		Provider:   notify.Provider(os.Getenv("ATRUI_NOTIFY_PROVIDER")),
+		WebhookURL: os.Getenv("ATRUI_WEBHOOK_URL"),
+		BotToken:   os.Getenv("ATRUI_BOT_TOKEN"),
+		ChatID:     os.Getenv("ATRUI_CHAT_ID"),
+		Out:        os.Stderr,
+	})
+	return err
+}
+
+// Close releases what the app holds open (the seat database).
+func (a *app) Close() error { return a.pool.Close() }
 
 // withInitHint turns "file not found" into advice a newcomer can act on.
 func withInitHint(err error) error {

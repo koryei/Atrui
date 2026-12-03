@@ -15,10 +15,11 @@ func runStatus(args []string, stdout, stderr io.Writer) error {
 	if err := parseFlags(flags, args); err != nil {
 		return err
 	}
-	a, err := newApp(*dir)
+	a, err := newApp(*dir, false)
 	if err != nil {
 		return err
 	}
+	defer a.Close()
 	tickets, err := a.board.ListTickets()
 	if err != nil {
 		return err

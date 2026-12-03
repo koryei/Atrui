@@ -21,7 +21,7 @@ func runStart(args []string, stdout, stderr io.Writer) error {
 	if err := parseFlags(flags, args); err != nil {
 		return err
 	}
-	a, err := newApp(*dir)
+	a, err := newApp(*dir, true)
 	if err != nil {
 		return err
 	}

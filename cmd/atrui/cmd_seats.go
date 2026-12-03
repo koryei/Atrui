@@ -16,10 +16,11 @@ func runSeats(args []string, stdout, stderr io.Writer) error {
 	if err := parseFlags(flags, args); err != nil {
 		return err
 	}
-	a, err := newApp(*dir)
+	a, err := newApp(*dir, false)
 	if err != nil {
 		return err
 	}
+	defer a.Close()
 
 	table := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(table, "SEAT\tROLE\tPROVIDER\tSTATE\tCOOLDOWN\tUSED (5H)\tHOME")
