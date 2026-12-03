@@ -1,0 +1,89 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"time"
+
+	"github.com/koryei/atrui/internal/bus"
+	"github.com/koryei/atrui/internal/web"
+)
+
+// fleetOptions are the choices of one `atrui start`.
+type fleetOptions struct {
+	addr  string
+	stage bool
+	// ui, when set, shows a live screen until the person quits. Without it
+	// the daemon prints plain lines and runs until Ctrl-C.
+	ui func(ctx context.Context, f *fleet, stdout io.Writer) error
+}
+
+// serveFleet runs the event log, the command socket, the dashboard and one
+// work loop per project until ctx ends. Like serve, it stops everything
+// cleanly: running agents are interrupted and their worktrees removed.
+func serveFleet(ctx context.Context, a *app, dir string, opts fleetOptions, cfg orchestratorConfig, stdout io.Writer) error {
+	list, err := projectsToRun(dir)
+	if err != nil {
+		return err
+	}
+	logPath, err := bus.DefaultLogPath()
+	if err != nil {
+		return err
+	}
+	events, err := bus.Open(logPath)
+	if err != nil {
+		return fmt.Errorf("open the event log: %w", err)
+	}
+	defer events.Close()
+	sock, err := bus.DefaultSocketPath()
+	if err != nil {
+		return err
+	}
+	f, err := newFleet(a, list, cfg, events, sock, opts.stage)
+	if err != nil {
+		return err
+	}
+	srv, err := web.StartServer(ctx, opts.addr, f)
+	if err != nil {
+		return err
+	}
+
+	fmt.Fprintf(stdout, "Atrui is running (%d projects, %d seats, %d API accounts, workers: %d, tests at once: %d)\n",
+		len(f.runs), len(a.pool.ListSeats()), len(a.pool.ListAccounts()), cfg.Workers, cfg.withDefaults().MaxConcurrentTests)
+	fmt.Fprintf(stdout, "Dashboard: %s\nAgent commands: %s\n", dashboardURL(srv.Addr()), sock)
+
+	runCtx, finished := context.WithCancel(ctx)
+	defer finished()
+	loopErr := make(chan error, 1)
+	go func() {
+		defer finished()
+		loopErr <- f.run(runCtx, sock)
+	}()
+
+	var uiErr error
+	if opts.ui != nil {
+		uiErr = opts.ui(runCtx, f, stdout)
+		finished() // leaving the screen stops the daemon
+	} else {
+		fmt.Fprintln(stdout, "Press Ctrl-C to stop.")
+	}
+	<-runCtx.Done()
+	err = <-loopErr
+
+	stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return errors.Join(err, uiErr, srv.Shutdown(stopCtx))
+}
+
+// isTerminal says whether w is a real terminal (and not a file or a pipe).
+func isTerminal(w io.Writer) bool {
+	file, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	info, err := file.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}

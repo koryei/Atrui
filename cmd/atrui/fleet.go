@@ -1,0 +1,147 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"sync"
+
+	"github.com/koryei/atrui/internal/bus"
+	"github.com/koryei/atrui/internal/contract"
+	"github.com/koryei/atrui/internal/pool"
+	"github.com/koryei/atrui/internal/projects"
+)
+
+// Pass 7 defaults: finished work lands on "stage", and every ten green
+// commits a pull request moves it to main. Workers use the Sol model,
+// answering in at most 2048 tokens; Astra is kept for escalations.
+const (
+	stageBranch            = "stage"
+	promoteEvery           = 10
+	workerModelFamily      = "sol"
+	escalationModelFamily  = "astra"
+	workerCompletionTokens = 2048
+)
+
+// fleet is everything one daemon runs: the shared pool, one work loop per
+// project, the event log and the command socket.
+type fleet struct {
+	primary *app
+	runs    []*projectRun
+	bus     bus.Bus
+	server  bus.Server
+}
+
+// projectsToRun lists the projects of this daemon: the registered ones, or
+// the single project in dir when none are registered.
+func projectsToRun(dir string) ([]projects.Project, error) {
+	reg, err := projects.Open("")
+	if err != nil {
+		return nil, err
+	}
+	list, err := reg.List()
+	if err != nil {
+		return nil, err
+	}
+	if len(list) > 0 {
+		return list, nil
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	return []projects.Project{{Name: filepath.Base(abs), Path: abs, Mode: projects.ModeStandard, Promote: projects.PromotePR}}, nil
+}
+
+// newFleet builds a work loop for every project over the primary app's pool.
+func newFleet(primary *app, list []projects.Project, cfg orchestratorConfig, b bus.Bus, sock string, stage bool) (*fleet, error) {
+	sw := &fleet{primary: primary, bus: b}
+	accounts := len(primary.pool.ListAccounts()) > 0
+
+	for _, p := range list {
+		pa, err := appForProject(primary, p)
+		if err != nil {
+			return nil, fmt.Errorf("project %s: %w", p.Name, err)
+		}
+		if p.DailyBudgetUSD > 0 {
+			primary.pool.SetProjectDailyBudget(p.Name, p.DailyBudgetUSD)
+		}
+		cache, err := contract.New(p.Path)
+		if err != nil {
+			return nil, fmt.Errorf("project %s: %w", p.Name, err)
+		}
+		pc := cfg
+		pc.pass7 = projectSettings(p, pa, cache, accounts, stage)
+		pc.Bus, pc.SocketPath = b, sock
+		sw.runs = append(sw.runs, &projectRun{name: p.Name, dir: p.Path, orch: newOrchestrator(pa, pc), contracts: cache})
+	}
+	return sw, nil
+}
+
+func appForProject(primary *app, p projects.Project) (*app, error) {
+	if absSame(primary.dir, p.Path) {
+		return primary, nil
+	}
+	return newSharedApp(p.Path, primary.pool)
+}
+
+func absSame(a, b string) bool {
+	x, _ := filepath.Abs(a)
+	y, _ := filepath.Abs(b)
+	return x == y
+}
+
+// projectSettings turns a registered project into the work loop's Pass 7
+// settings. Worker routing only applies when API accounts exist.
+func projectSettings(p projects.Project, a *app, cache contract.Cache, accounts, stage bool) pass7 {
+	s := pass7{Project: p.Name, Moonshot: p.Mode == projects.ModeMoonshot, DailyTargetUSD: p.DailyBudgetUSD}
+	if stage {
+		s.Stage, s.PromoteEvery, s.PromoteMode = stageBranch, promoteEvery, p.Promote
+		if _, err := execRunner(context.Background(), p.Path, "git", "remote", "get-url", "origin"); err == nil {
+			s.Remote = "origin"
+		}
+	}
+	if accounts {
+		s.WorkerTier, s.WorkerModel, s.EscalateModel = pool.TierBrain, workerModelFamily, escalationModelFamily
+		s.WorkerCompletionTokens = workerCompletionTokens
+		if prefix, err := buildPrefix(p.Path, p.RulesPath, cache); err == nil {
+			s.SystemPrefix = prefix
+		}
+	}
+	return s
+}
+
+// run starts the command socket and every project's work loop, and returns
+// when all loops have ended (when ctx ends, or they ran out of work).
+func (sw *fleet) run(ctx context.Context, sock string) error {
+	d := newDaemon(sw.bus)
+	for _, r := range sw.runs {
+		d.add(r)
+	}
+	srv, err := bus.Listen(sock)
+	if err != nil {
+		return fmt.Errorf("cannot listen for agent commands: %w", err)
+	}
+	sw.server = srv
+	d.register(srv)
+	go srv.Serve(ctx)
+	defer srv.Close()
+
+	var wg sync.WaitGroup
+	errs := make(chan error, len(sw.runs))
+	for _, r := range sw.runs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs <- r.orch.Run(ctx)
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	var all []error
+	for e := range errs {
+		all = append(all, e)
+	}
+	return errors.Join(all...)
+}
