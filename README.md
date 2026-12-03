@@ -347,6 +347,103 @@ The dashboard shows each account's money left today, its average spend per day,
 how many days the total budget lasts at that pace, and which tier each running
 ticket is using.
 
+## Pass 7: the agent commands, stage branch, many projects, terminal view
+
+This part is about what happens while `atrui start` is running.
+
+### Commands the agents use
+
+While the daemon runs, every agent it starts can type these. They reach the
+daemon through a private socket (`~/.atrui/run.sock`, readable only by you) and
+answer at once. If the daemon is not running they say so clearly, and the agent
+can carry on without them.
+
+| Command | What it does |
+| --- | --- |
+| `atrui contract <package>` | Prints the public interface of a package (what its `interface.go` offers). If no daemon is running it reads the file directly. |
+| `atrui lock <filepath>` | Says whether another ticket is working on that file. |
+| `atrui emit <event> "<message>"` | Writes a note into the event log. |
+| `atrui ping --ask "<question>"` | Asks the orchestrator (the cheap `particle-1` model). It may add prerequisite tickets. With no daemon or no free account it says so immediately. |
+| `atrui done --msg "<summary>"` | Checks the finished work (`gofmt`, `go vet` for Go projects, and the ticket's acceptance command). The summary must be at most 12 words. |
+
+Agents know who they are from the `ATRUI_TICKET` and `ATRUI_PROJECT` settings
+Atrui gives them. Nobody can answer an agent's questions while it works, so
+agents never wait for a person.
+
+About speed: "sub-millisecond" means the time the daemon spends handling one of
+these requests (it is measured and returned with each answer). Starting the
+`atrui` program itself costs a few more milliseconds that Atrui cannot remove.
+
+### Stage branch and promotion
+
+Finished tickets are no longer merged straight into `main`. Each one is checked
+(the acceptance command, plus a refusal of empty changes, stub markers such as
+`TODO`, files outside the ticket's scope, and a test the agent saw fail and
+never fixed) and then lands on a local branch called `stage`. If the project
+has a remote called `origin`, `stage` is pushed there after every landing.
+After every 10 verified commits Atrui opens a **pull request** from `stage` to
+`main` using the `gh` program. A person merges it. Only a project that sets
+`promote: merge` in `~/.atrui/projects.yaml` has Atrui merge that pull request
+too. Nothing is ever pushed to `main` directly. Use `atrui start --no-stage` for
+the old behaviour (merge straight into `main`, locally).
+
+### Roles, models and the prompt cache
+
+- The **orchestrator** is `particle-1` (the cheap tier). It cuts goals into
+  tickets of one or two files, answers questions from workers and keeps notes.
+- **Workers** use the Sol model of the brain tier. Astra is only used for
+  complex tickets (`"complex": true`) in a `moonshot` project, or when a
+  project is behind its daily spending target.
+- Workers answer in at most 2048 tokens, write no explanations, and use medium
+  reasoning (high for complex tickets and retries). The hosted AgentRun API has
+  no confirmed reasoning setting yet, so there the level is only sent as an
+  instruction.
+- Every worker prompt starts with the same text: the worker rules, an optional
+  rules file from a local path you configure (`rules_path`), `SPEC.md`,
+  `BRAND_KIT.md` and the public interface of every package, padded to a whole
+  number of 128-token blocks (an estimate). Earlier parts of a conversation are
+  never rewritten, and each package has its own cache key. This lets the AI
+  provider reuse what it has already read at a lower price. A 92 to 97 percent
+  cache hit rate is a target that Atrui measures and shows; it is not a promise.
+
+### Many projects at once
+
+```text
+atrui project add ~/code/shop --daily-budget 20 --mode standard
+atrui project add ~/code/game --daily-budget 25 --mode moonshot
+atrui project list
+atrui project remove game
+```
+
+The list lives in `~/.atrui/projects.yaml` (or `$ATRUI_HOME/projects.yaml`).
+One daemon runs one work loop per project. They all spend from the same
+accounts and the same ledger. Each project has its own daily budget, which can
+never push the total past the global limit ($60 a day in the shipped roster).
+Run `atrui start` from the folder that holds the shared `swarm/seats.yaml`.
+When a project finishes all its tickets, a verified summary is added to its
+`PORTFOLIO.md`.
+
+Groundbox (isolated QA sandboxes) is not built yet. `groundbox: true` in a
+project is accepted but does nothing.
+
+### The terminal view and the Wrapped scorecard
+
+Typing `atrui` on its own in a terminal starts the daemon with a full-screen
+view (as does `atrui start`; add `--headless` for plain text, which is also what
+you get when output goes to a file or a pipe). It has three tabs: **Live
+Threads**, **Multi-Project Queue** and **10-Account Burn & Cache Meter**. Press
+`1`, `2`, `3` or Tab to switch, `q` to quit (this also stops the daemon). Press
+`:` to type a command: `:goal <text>` has the orchestrator cut a goal into
+tickets, `:budget <project> <dollars>` changes a project's daily limit until
+restart, and `:project add|list|remove` edits the project list (changes apply
+after a restart).
+
+The same screen and the dashboard on `http://localhost:3000` show the **Wrapped**
+scorecard for the last 24 hours, worked out from recorded events only: cache hit
+percentage, cost per commit, commits per hour, the share of tickets merged on
+the first attempt, lines added and removed, and spending per project. A figure
+with no data says "no data yet" instead of showing zero.
+
 ## Tickets
 
 `swarm/TASKS.jsonl` has one ticket per line:
@@ -359,6 +456,8 @@ ticket is using.
   it fail the ticket. Tickets with overlapping scopes never run at the same time.
 - `acceptance_cmd`: a shell command that must exit 0 before the work is merged.
 - `depends_on`: ticket IDs that must be `done` first.
+- `complex`: optional; marks a hard ticket that may be sent to the stronger
+  model in moonshot or catch-up mode.
 
 ## Alerts (optional)
 
@@ -442,6 +541,14 @@ talking to each other only through their `interface.go`.
   `atrui seats login <id>` first.
 - While running, `swarm/TASKS.jsonl` is updated in place, so git shows it as
   modified.
+
+- Pass 7 has only been tested with stand-in services and local test repositories:
+  no live `gh` pull request, no live push, no real AgentRun reasoning field, and
+  the terminal view has been tested by driving it without a terminal, not on a
+  real screen. `atrui done` checks the work and records the commit message; the
+  merge itself follows when the agent's run ends. With several projects, each
+  project gets its own set of workers; the shared accounts decide how many run
+  at once.
 
 ## License
 
