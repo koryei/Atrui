@@ -362,6 +362,9 @@ func (j *agentRunJob) failedRun(run arRun) Result {
 		return failure("the run failed on AgentRun, which gave no reason")
 	}
 	res := failure(fmt.Sprintf("the run failed on AgentRun (%s): %s", e.Code, e.Message))
+	if len(e.NextAction) > 0 && string(e.NextAction) != "null" {
+		res.Summary += " [AgentRun suggests: " + shorten(string(e.NextAction), 300) + "]"
+	}
 	switch {
 	case e.Code == "insufficient_credits":
 		res.BudgetExhausted = true

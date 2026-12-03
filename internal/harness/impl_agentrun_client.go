@@ -348,6 +348,9 @@ type arRunError struct {
 	Retryable bool           `json:"retryable"`
 	Limit     string         `json:"limit"` // "usd" or "requests" for a spend cap
 	Details   map[string]any `json:"details"`
+	// NextAction is AgentRun's own advice for what to do about the failure. It
+	// is kept as it came, to be shown to a person, never acted on.
+	NextAction json.RawMessage `json:"next_action"`
 }
 
 // arPending says what a run that stopped to wait for a person is waiting for.
