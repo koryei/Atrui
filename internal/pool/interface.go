@@ -171,6 +171,12 @@ type TierModel struct {
 	// per day, inside the account's own daily budget. Zero means no separate
 	// cap for the tier.
 	DailyBudgetUSD float64 `json:"daily_budget_usd,omitempty" yaml:"daily_budget_usd"`
+	// RunCapUSD is the spending cap each whole run asks for on this tier. It
+	// matters for services that run the agent themselves (AgentRun): the run
+	// is capped up front, and the cap is set aside from the day's budget while
+	// the run works, so a small cap lets several runs share one tier. Zero
+	// means "use the harness's own per-run limit".
+	RunCapUSD float64 `json:"run_cap_usd,omitempty" yaml:"run_cap_usd"`
 }
 
 // Account is one API-backed account. The first group of fields comes from
