@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	mrand "math/rand/v2"
 	"net/http"
 	"net/url"
 	"strings"
@@ -37,11 +38,37 @@ const (
 	maxErrorBytes = 600
 )
 
+// retryPolicy says how a call is repeated when AgentRun answers 502, 503 or
+// 504. These are "try again in a moment" answers: nothing was done, so asking
+// again is safe. Every call that creates something carries an Idempotency-Key,
+// so even a request that did get through would not be done twice.
+type retryPolicy struct {
+	retries int           // repeats after the first try
+	base    time.Duration // the first wait; each next one is twice as long
+	max     time.Duration // no single wait is longer than this
+}
+
+// defaultRetry waits about 1, 2 and 4 seconds (plus a little randomness) so a
+// short outage is ridden out inside one call.
+var defaultRetry = retryPolicy{retries: 3, base: time.Second, max: 30 * time.Second}
+
+// wait is how long to pause before repeat number n (counting from 0). When
+// AgentRun said how long to wait, that is used, within the maximum.
+func (p retryPolicy) wait(n int, advised time.Duration) time.Duration {
+	d := advised
+	if d <= 0 {
+		d = p.base << n
+		d += time.Duration(mrand.Int64N(int64(d)/4 + 1)) // up to 25% extra, so accounts do not all come back together
+	}
+	return min(d, p.max)
+}
+
 // arClient is one account's connection: an address and a key.
 type arClient struct {
-	http *http.Client
-	base string // ends in /v2, no trailing slash
-	key  string
+	http  *http.Client
+	base  string // ends in /v2, no trailing slash
+	key   string
+	retry retryPolicy
 }
 
 // normalizeAgentRunBase turns the configured address into the one requests go
@@ -82,7 +109,28 @@ func newARClient(httpClient *http.Client, endpoint, key string) (*arClient, erro
 	// never carry it somewhere else.
 	noRedirect := *httpClient
 	noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &arClient{http: &noRedirect, base: base, key: key}, nil
+	return &arClient{http: &noRedirect, base: base, key: key, retry: defaultRetry}, nil
+}
+
+// withRetry runs attempt, and runs it again after a pause while AgentRun keeps
+// answering "unavailable" (see retryPolicy). Any other outcome, good or bad,
+// is returned at once: a rate limit above all must reach the caller
+// immediately so the next account can take over.
+func (c *arClient) withRetry(ctx context.Context, attempt func() error) error {
+	for n := 0; ; n++ {
+		err := attempt()
+		var api *arError
+		if !errors.As(err, &api) || !api.transient() || n >= c.retry.retries {
+			return err
+		}
+		timer := time.NewTimer(c.retry.wait(n, api.RetryAfter))
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return err
+		case <-timer.C:
+		}
+	}
 }
 
 // arError is an error answer from AgentRun. Its fields come from the error
@@ -91,6 +139,7 @@ type arError struct {
 	Status     int
 	Code       string
 	Message    string
+	Route      string // "POST /v2/agents/x/runs": which call was refused, so a wrong address is easy to spot
 	Retryable  bool
 	RetryAfter time.Duration
 	Details    map[string]any
@@ -104,7 +153,20 @@ func (e *arError) Error() string {
 	if e.Message != "" {
 		text += ": " + e.Message
 	}
+	if e.Route != "" {
+		text += " (" + e.Route + ")"
+	}
 	return text
+}
+
+// transient is true when AgentRun said it cannot answer right now (HTTP 502,
+// 503 or 504). Asking again a little later usually works.
+func (e *arError) transient() bool {
+	switch e.Status {
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	}
+	return false
 }
 
 // rateLimited is true when AgentRun asked us to slow down (HTTP 429).
@@ -122,6 +184,9 @@ func (e *arError) outOfMoney() bool {
 // usual envelope (a proxy's HTML page, say) by keeping a short piece of text.
 func errorFrom(resp *http.Response, body []byte) *arError {
 	e := &arError{Status: resp.StatusCode}
+	if resp.Request != nil && resp.Request.URL != nil {
+		e.Route = resp.Request.Method + " " + resp.Request.URL.Path
+	}
 	var envelope struct {
 		Error struct {
 			Code         string         `json:"code"`
@@ -155,15 +220,24 @@ func shorten(s string, n int) string {
 }
 
 // call sends one JSON request and decodes the JSON answer into out (when out
-// is not nil). It never retries: a rate limit must reach the caller at once so
-// the next account can take over.
+// is not nil). It repeats the request after a pause while AgentRun answers
+// "unavailable" (502, 503, 504; see retryPolicy), and nothing else: a rate
+// limit must reach the caller at once so the next account can take over.
 func (c *arClient) call(ctx context.Context, method, path string, headers map[string]string, in, out any) error {
-	var body io.Reader
+	var data []byte
 	if in != nil {
-		data, err := json.Marshal(in)
-		if err != nil {
+		var err error
+		if data, err = json.Marshal(in); err != nil {
 			return fmt.Errorf("encode request: %w", err)
 		}
+	}
+	return c.withRetry(ctx, func() error { return c.callOnce(ctx, method, path, headers, data, out) })
+}
+
+// callOnce is one try of call.
+func (c *arClient) callOnce(ctx context.Context, method, path string, headers map[string]string, data []byte, out any) error {
+	var body io.Reader
+	if data != nil {
 		body = bytes.NewReader(data)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
@@ -173,7 +247,7 @@ func (c *arClient) call(ctx context.Context, method, path string, headers map[st
 	req.Header.Set("Authorization", "Bearer "+c.key)
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "atrui")
-	if in != nil {
+	if data != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	for name, value := range headers {
@@ -185,17 +259,17 @@ func (c *arClient) call(ctx context.Context, method, path string, headers map[st
 		return c.scrub(err)
 	}
 	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxJSONBytes))
+	answer, err := io.ReadAll(io.LimitReader(resp.Body, maxJSONBytes))
 	if err != nil {
 		return c.scrub(err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return errorFrom(resp, data)
+		return errorFrom(resp, answer)
 	}
-	if out == nil || len(bytes.TrimSpace(data)) == 0 {
+	if out == nil || len(bytes.TrimSpace(answer)) == 0 {
 		return nil
 	}
-	if err := json.Unmarshal(data, out); err != nil {
+	if err := json.Unmarshal(answer, out); err != nil {
 		return fmt.Errorf("AgentRun sent an answer that could not be read: %w", err)
 	}
 	return nil
@@ -390,6 +464,12 @@ func (c *arClient) uploadFile(ctx context.Context, path string, data []byte, sum
 // be on another host (a storage service), and the key is for AgentRun alone:
 // it is sent only when the address is AgentRun's own.
 func (c *arClient) sendBytes(ctx context.Context, up fileUpload, data []byte) error {
+	return c.withRetry(ctx, func() error { return c.sendBytesOnce(ctx, up, data) })
+}
+
+// sendBytesOnce is one try of sendBytes. Sending the same bytes twice is
+// harmless: AgentRun treats it as a repeat.
+func (c *arClient) sendBytesOnce(ctx context.Context, up fileUpload, data []byte) error {
 	base, err := url.Parse(c.base + "/")
 	if err != nil {
 		return err

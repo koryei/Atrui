@@ -207,6 +207,9 @@ func (j *agentRunJob) apiFailure(doing string, err error) Result {
 	}
 	res := failure(fmt.Sprintf("could not %s: %v", doing, api))
 	switch {
+	case api.transient():
+		res.Unavailable, res.RetryAfter = true, api.RetryAfter
+		res.Summary = fmt.Sprintf("AgentRun cannot answer right now, even after retrying: could not %s: %v", doing, api)
 	case api.rateLimited():
 		res.RateLimited, res.RetryAfter = true, api.RetryAfter
 		res.Summary = "the AgentRun rate limit was hit (429)"
