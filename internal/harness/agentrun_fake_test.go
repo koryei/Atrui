@@ -28,6 +28,8 @@ type fakeAgentRun struct {
 	// Behaviour. Each hook is optional; n counts calls from 1.
 	onCreateAgent func(n int) (status int, body any) // nil: create it
 	onStartRun    func(n int) (status int, body any) // nil: accept the run
+	onReserveFile func(n int) (status int, body any) // nil: reserve the file
+	mintAgentIDs  bool                               // answer with an id of the server's own, not the one asked for
 	onPoll        func(n int) map[string]any         // nil: the run is completed
 	outFiles      map[string]string                  // files the run "wrote"
 	incompleteFor int                                // list calls that answer complete=false first
@@ -35,10 +37,12 @@ type fakeAgentRun struct {
 	redirectAgent string                             // when set, creating an agent answers with a redirect to here
 
 	// Records.
-	agents        map[string]bool
-	agentCreates  int // POST /agents calls
+	agents        map[string]bool   // ids of the agents that exist
+	agentAskedFor map[string]string // id asked for -> id given
+	agentCreates  int               // POST /agents calls
 	agentBodies   []map[string]any
 	runBodies     []map[string]any
+	startedOn     []string // the agent id in the path of every attempt to start a run
 	fileRequests  []map[string]any
 	uploaded      map[string]string // file path -> content, as received
 	pendingUpload map[string]string // file id -> file path
@@ -53,7 +57,7 @@ type fakeAgentRun struct {
 func newFakeAgentRun(t *testing.T) *fakeAgentRun {
 	t.Helper()
 	f := &fakeAgentRun{
-		t: t, agents: map[string]bool{}, uploaded: map[string]string{}, pendingUpload: map[string]string{},
+		t: t, agents: map[string]bool{}, agentAskedFor: map[string]string{}, uploaded: map[string]string{}, pendingUpload: map[string]string{},
 		outFiles: map[string]string{},
 	}
 	f.api = httptest.NewServer(http.HandlerFunc(f.serveAPI))
@@ -109,6 +113,8 @@ func (f *fakeAgentRun) serveAPI(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, f.redirectAgent, http.StatusTemporaryRedirect)
 	case r.Method == http.MethodPost && path == "/agents":
 		f.createAgent(w, r)
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "/agents/") && strings.Count(path, "/") == 2:
+		f.getAgent(w, strings.TrimPrefix(path, "/agents/"))
 	case r.Method == http.MethodPost && path == "/files":
 		f.reserveFile(w, r)
 	case r.Method == http.MethodPut && strings.HasPrefix(path, "/uploads/"):
@@ -146,18 +152,38 @@ func (f *fakeAgentRun) createAgent(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	def, _ := body["definition"].(map[string]any)
-	id, _ := def["id"].(string)
-	if f.agents[id] {
+	asked, _ := def["id"].(string)
+	if _, exists := f.agentAskedFor[asked]; exists {
 		writeJSON(w, http.StatusConflict, errorBody("agent_exists", "an agent with this id exists", 0))
 		return
 	}
+	id := asked
+	if f.mintAgentIDs {
+		id = "minted-" + asked
+	}
 	f.agents[id] = true
+	f.agentAskedFor[asked] = id
 	writeJSON(w, http.StatusCreated, map[string]any{"agent_id": id})
+}
+
+func (f *fakeAgentRun) getAgent(w http.ResponseWriter, asked string) {
+	id, ok := f.agentAskedFor[asked]
+	if !ok {
+		writeJSON(w, http.StatusNotFound, errorBody("not_found", "no such agent", 0))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"agent_id": id})
 }
 
 func (f *fakeAgentRun) reserveFile(w http.ResponseWriter, r *http.Request) {
 	body := readBody(r)
 	f.fileRequests = append(f.fileRequests, body)
+	if f.onReserveFile != nil {
+		if status, answer := f.onReserveFile(len(f.fileRequests)); status != 0 {
+			writeJSON(w, status, answer)
+			return
+		}
+	}
 	id := "file_" + strconv.Itoa(len(f.fileRequests))
 	f.pendingUpload[id], _ = body["path"].(string)
 	base := f.api.URL + "/v2/uploads/"
@@ -187,6 +213,12 @@ func (f *fakeAgentRun) serveStorage(w http.ResponseWriter, r *http.Request) {
 func (f *fakeAgentRun) startRun(w http.ResponseWriter, r *http.Request) {
 	body := readBody(r)
 	f.runBodies = append(f.runBodies, body)
+	agent := strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/v2"), "/agents/"), "/runs")
+	f.startedOn = append(f.startedOn, agent)
+	if !f.agents[agent] {
+		writeJSON(w, http.StatusNotFound, errorBody("not_found", "Nothing is at this path", 0))
+		return
+	}
 	if f.onStartRun != nil {
 		if status, answer := f.onStartRun(len(f.runBodies)); status != 0 {
 			writeJSON(w, status, answer)
