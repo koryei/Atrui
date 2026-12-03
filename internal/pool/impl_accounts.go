@@ -139,6 +139,9 @@ func accountTiers(e accountEntry) (map[Tier]TierModel, error) {
 		if err := checkTierBudget(tm.DailyBudgetUSD, e.DailyBudget); err != nil {
 			return nil, fmt.Errorf("tier %s: %w", tier, err)
 		}
+		if err := checkRunCap(tm.RunCapUSD, tm.DailyBudgetUSD, e.DailyBudget); err != nil {
+			return nil, fmt.Errorf("tier %s: %w", tier, err)
+		}
 		tiers[tier] = tm
 	}
 	return tiers, nil
@@ -156,6 +159,25 @@ func checkTierBudget(tierDaily, accountDaily float64) error {
 	}
 	if tierDaily > accountDaily {
 		return fmt.Errorf("daily_budget_usd (%.2f) is more than the account's daily_budget_usd (%.2f)", tierDaily, accountDaily)
+	}
+	return nil
+}
+
+// checkRunCap validates an optional per-run cap. Zero means "not set". A cap
+// bigger than the tier's or the account's own day could never be granted, so
+// every run would be refused: that is almost certainly a typo.
+func checkRunCap(runCap, tierDaily, accountDaily float64) error {
+	if runCap == 0 {
+		return nil
+	}
+	if !positive(runCap) {
+		return errors.New("run_cap_usd must be greater than zero (or left out)")
+	}
+	if tierDaily > 0 && runCap > tierDaily {
+		return fmt.Errorf("run_cap_usd (%.2f) is more than the tier's daily_budget_usd (%.2f)", runCap, tierDaily)
+	}
+	if runCap > accountDaily {
+		return fmt.Errorf("run_cap_usd (%.2f) is more than the account's daily_budget_usd (%.2f)", runCap, accountDaily)
 	}
 	return nil
 }
