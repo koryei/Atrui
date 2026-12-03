@@ -96,6 +96,7 @@ type agentRunJob struct {
 	client *arClient
 	def    agentDefinition
 	cap    RunReservation // set once money is reserved
+	agent  string         // the id AgentRun gave the agent; runs are started on this
 	last   arRun          // the run as last read; empty until it starts
 }
 
@@ -138,7 +139,7 @@ func (j *agentRunJob) run(ctx context.Context) (Result, error) {
 	}
 	j.cap = reservation
 
-	if err := j.a.agents.ensure(j.cacheKey(), func() error { return j.client.createAgent(ctx, j.def) }); err != nil {
+	if err := j.ensureAgent(ctx); err != nil {
 		return j.beforeStart(ctx, "create the agent", err)
 	}
 	up, err := gatherUploads(j.req.WorkDir, j.req.FileScope)
@@ -174,15 +175,43 @@ func (j *agentRunJob) cacheKey() string {
 	return hex.EncodeToString(sum[:])
 }
 
+// ensureAgent makes sure the agent exists and remembers the id AgentRun knows
+// it by. Agents are created once per account and model, however many tickets
+// start together.
+func (j *agentRunJob) ensureAgent(ctx context.Context) error {
+	id, err := j.a.agents.ensure(j.cacheKey(), func() (string, error) { return j.client.createAgent(ctx, j.def) })
+	if err == nil {
+		j.agent = id
+	}
+	return err
+}
+
 // start starts the run. A network failure is tried once more with the same
 // idempotency key: if the first try did reach AgentRun, the second answers
 // with that same run instead of starting another.
+//
+// A "404 not_found" means AgentRun does not know the agent under that id (it
+// was removed, or the remembered id is stale). The agent is then looked up or
+// created afresh, once, and the run is started again.
 func (j *agentRunJob) start(ctx context.Context, body runRequest) (arRun, error) {
 	key := idempotencyKey()
-	run, err := j.client.createRun(ctx, j.def.ID, body, key)
+	run, err := j.startOnce(ctx, body, key)
+	var api *arError
+	if errors.As(err, &api) && api.Status == http.StatusNotFound && ctx.Err() == nil {
+		j.a.agents.forget(j.cacheKey())
+		if err := j.ensureAgent(ctx); err != nil {
+			return arRun{}, err
+		}
+		run, err = j.startOnce(ctx, body, key)
+	}
+	return run, err
+}
+
+func (j *agentRunJob) startOnce(ctx context.Context, body runRequest, key string) (arRun, error) {
+	run, err := j.client.createRun(ctx, j.agent, body, key)
 	var api *arError
 	if err != nil && !errors.As(err, &api) && ctx.Err() == nil {
-		run, err = j.client.createRun(ctx, j.def.ID, body, key)
+		run, err = j.client.createRun(ctx, j.agent, body, key)
 	}
 	return run, err
 }
@@ -453,18 +482,26 @@ func clamp(d, low, high time.Duration) time.Duration {
 // once however many tickets start at the same moment.
 type agentCache struct {
 	mu    sync.Mutex
-	known map[string]bool
+	known map[string]string // key -> the id AgentRun gave the agent
 	locks map[string]*sync.Mutex
 }
 
 func newAgentCache() *agentCache {
-	return &agentCache{known: map[string]bool{}, locks: map[string]*sync.Mutex{}}
+	return &agentCache{known: map[string]string{}, locks: map[string]*sync.Mutex{}}
 }
 
-// ensure runs create unless this agent is already known. Callers asking for
-// the same agent at the same time wait for one creation; a failed creation is
-// not remembered, so the next ticket tries again.
-func (c *agentCache) ensure(key string, create func() error) error {
+// forget drops what is remembered about an agent, so the next ensure makes
+// sure of it again.
+func (c *agentCache) forget(key string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.known, key)
+}
+
+// ensure runs create unless this agent is already known, and returns the
+// agent's id. Callers asking for the same agent at the same time wait for one
+// creation; a failed creation is not remembered, so the next ticket tries again.
+func (c *agentCache) ensure(key string, create func() (string, error)) (string, error) {
 	c.mu.Lock()
 	lock := c.locks[key]
 	if lock == nil {
@@ -476,16 +513,17 @@ func (c *agentCache) ensure(key string, create func() error) error {
 	lock.Lock()
 	defer lock.Unlock()
 	c.mu.Lock()
-	done := c.known[key]
+	id, done := c.known[key]
 	c.mu.Unlock()
 	if done {
-		return nil
+		return id, nil
 	}
-	if err := create(); err != nil {
-		return err
+	id, err := create()
+	if err != nil {
+		return "", err
 	}
 	c.mu.Lock()
-	c.known[key] = true
+	c.known[key] = id
 	c.mu.Unlock()
-	return nil
+	return id, nil
 }

@@ -23,7 +23,8 @@ import (
 // Everything here comes from AgentRun's own published API description and
 // client libraries (github.com/Parcha-ai/agentrun). The routes used are:
 //
-//	POST /agents                       create an agent
+//	POST /agents                       create an agent (its answer names the agent_id)
+//	GET  /agents/{id}                  read an agent that already exists
 //	POST /agents/{id}/runs             start a run on it
 //	GET  /runs/{id}                    read the run (status, cost, answer)
 //	POST /runs/{id}/cancel             stop a run
@@ -387,17 +388,44 @@ type agentDefinition struct {
 	Model        string   `json:"model,omitempty"`
 }
 
-// createAgent makes the agent, and treats "it already exists" as success: the
-// id is derived from the definition, so an agent with that id is the same one.
-func (c *arClient) createAgent(ctx context.Context, def agentDefinition) error {
+// createAgent makes the agent and returns the id to start runs on. That is the
+// id AgentRun answers with (agent_id), which is not guaranteed to be the one
+// Atrui asked for: starting a run on a guessed id is what once ended in
+// "404 not_found". Only when the answer carries no id is the asked-for one used.
+//
+// "It already exists" is success, because the asked-for id is derived from the
+// whole definition, so an agent with that id is the same one; its real id is
+// then read back.
+func (c *arClient) createAgent(ctx context.Context, def agentDefinition) (string, error) {
 	body := map[string]any{"definition": def}
 	headers := map[string]string{"Idempotency-Key": "atrui-agent-" + def.ID}
-	err := c.call(ctx, http.MethodPost, "/agents", headers, body, nil)
-	var api *arError
-	if errors.As(err, &api) && api.Code == "agent_exists" {
-		return nil
+	var made struct {
+		AgentID string `json:"agent_id"`
 	}
-	return err
+	err := c.call(ctx, http.MethodPost, "/agents", headers, body, &made)
+	var api *arError
+	switch {
+	case errors.As(err, &api) && api.Code == "agent_exists":
+		return c.agentID(ctx, def.ID), nil
+	case err != nil:
+		return "", err
+	case made.AgentID != "":
+		return made.AgentID, nil
+	}
+	return def.ID, nil
+}
+
+// agentID reads back the id of an agent that already exists. It falls back to
+// the asked-for id when the agent cannot be read, so a failure here shows up
+// as the run's own clear error instead of a vague one.
+func (c *arClient) agentID(ctx context.Context, asked string) string {
+	var agent struct {
+		AgentID string `json:"agent_id"`
+	}
+	if err := c.call(ctx, http.MethodGet, "/agents/"+url.PathEscape(asked), nil, nil, &agent); err != nil || agent.AgentID == "" {
+		return asked
+	}
+	return agent.AgentID
 }
 
 // runRequest is what starts a run.
