@@ -137,6 +137,13 @@ func git(t *testing.T, dir string, args ...string) string {
 
 func newSwarm(t *testing.T, tickets ...blackboard.Ticket) *swarmFixture {
 	t.Helper()
+	return newSwarmWith(t, testRoster, tickets...)
+}
+
+// newSwarmWith builds the same fixture around any roster. The text SEATS in it
+// stands for the folder that holds the seats' login folders.
+func newSwarmWith(t *testing.T, rosterYAML string, tickets ...blackboard.Ticket) *swarmFixture {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("acceptance commands in these tests use sh")
 	}
@@ -175,7 +182,7 @@ func newSwarm(t *testing.T, tickets ...blackboard.Ticket) *swarmFixture {
 	tasks := filepath.Join(root, "TASKS.jsonl")
 	roster := filepath.Join(root, "seats.yaml")
 	must(t, os.WriteFile(tasks, []byte(strings.Join(lines, "\n")+"\n"), 0o644))
-	must(t, os.WriteFile(roster, []byte(strings.ReplaceAll(testRoster, "SEATS", filepath.Join(root, "seats"))), 0o644))
+	must(t, os.WriteFile(roster, []byte(strings.ReplaceAll(rosterYAML, "SEATS", filepath.Join(root, "seats"))), 0o644))
 
 	seats, err := pool.Open(roster, pool.OpenOptions{DBPath: filepath.Join(root, "pool.db"), ResetBusy: true})
 	must(t, err)
@@ -188,6 +195,7 @@ func newSwarm(t *testing.T, tickets ...blackboard.Ticket) *swarmFixture {
 	f := &swarmFixture{t: t, repo: repo, pool: seats, board: board, env: env, agent: &fakeAgent{act: writesFile("out.txt")}, notifier: &fakeNotifier{}}
 	f.o = &orchestrator{
 		pool: seats, board: board, env: env, agents: f.agent, notifier: f.notifier,
+		accountMode: len(seats.ListAccounts()) > 0,
 		cfg: orchestratorConfig{
 			Workers: 1, Drain: true,
 			PollInterval: 5 * time.Millisecond, ReplyPollInterval: 5 * time.Millisecond,
