@@ -142,8 +142,13 @@ const (
 type ProviderType string
 
 // ProviderOpenAICompatible is any service that speaks the OpenAI "chat
-// completions" HTTP protocol.
+// completions" HTTP protocol. Atrui runs its own small agent loop against it.
 const ProviderOpenAICompatible ProviderType = "openai_compatible"
+
+// ProviderAgentRun is AgentRun Cloud (https://api.agentrun.ai/v2). It is not a
+// chat server: you create an agent, start a run on it and wait for the result,
+// and AgentRun does the model calls and tool use itself on its own machine.
+const ProviderAgentRun ProviderType = "agentrun"
 
 // StateBudgetPaused is the state of an account that has used up its daily or
 // total budget. It comes back by itself at the start of the next day (UTC),
