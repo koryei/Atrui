@@ -52,7 +52,8 @@ func commitMessage(t blackboard.Ticket) string {
 		subject = string(r)
 	}
 	if room := maxSubjectLength - len(prefix); len(subject) > room {
-		subject = strings.TrimSpace(subject[:room-3]) + "..."
+		// shorten cuts on a character boundary, so accents are never split.
+		subject = strings.TrimSpace(strings.TrimSuffix(shorten(subject, room-3), "...")) + "..."
 	}
 	return prefix + subject
 }
