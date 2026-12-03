@@ -72,7 +72,7 @@ Done: provider type, dollar-based ledger (`ReserveRun` / `SettleUSD`), per-tier 
   The local `acceptance_cmd` stays the real gate.
 - 429 and budget errors return at once (no waiting), so the pool rotates accounts in well under a second.
 
-## Pass 7 - Agent CLI & event bus, silent workers, cache prefix, many projects, TUI (done, in PR)
+## Pass 7 - Agent CLI & event bus, silent workers, cache prefix, many projects, TUI (done, merged as PR #4)
 Branch `feat/pass7-cli-bus-tui`. Built in five slices, each its own run of atomic commits
 (contract, implementation, wiring, tests) with `gofmt`, `go vet` and `CGO_ENABLED=0 go test -race ./...` green after each.
 
