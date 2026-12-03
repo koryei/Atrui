@@ -56,6 +56,13 @@ type Ticket struct {
 	Note     string `json:"note,omitempty"`
 }
 
+// Gate limits how many test commands run at the same time across the whole
+// program. Acquire waits for a free place (or for ctx to end) and returns the
+// function that gives the place back.
+type Gate interface {
+	Acquire(ctx context.Context) (release func(), err error)
+}
+
 // MergeRequest asks the board to land a finished ticket.
 type MergeRequest struct {
 	TicketID     string
@@ -63,6 +70,9 @@ type MergeRequest struct {
 	Branch       string
 	// Message is the commit message, in Conventional Commits format.
 	Message string
+	// TestGate, when set, makes the acceptance command wait for a free place
+	// before it starts.
+	TestGate Gate
 }
 
 // MergeResult describes a landed ticket.

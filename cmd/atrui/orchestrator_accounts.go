@@ -188,6 +188,7 @@ func (r *ticketRun) accountRequest(limits harness.Limits) (harness.Request, erro
 		FileScope: t.FileScope,
 		Check:     t.AcceptanceCmd,
 		Limits:    limits,
+		TestGate:  o.testGate,
 		// Every request is paid through the ledger, which is where the daily
 		// and total ceilings are enforced.
 		Meter: ledgerMeter{ledger: o.pool, accountID: lease.Account.ID, ticketID: t.ID, tier: lease.Tier},

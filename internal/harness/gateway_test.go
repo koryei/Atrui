@@ -204,8 +204,8 @@ func TestGatewayWritesFilesRunsTheCheckAndFinishes(t *testing.T) {
 			t.Errorf("request %d authorization = %q", i, a)
 		}
 	}
-	if seen[0].Model != "test-model" || seen[0].MaxTokens != DefaultLimits.MaxCompletionTokens || len(seen[0].Tools) != 4 {
-		t.Errorf("first request = model %q, max_tokens %d, tools %d", seen[0].Model, seen[0].MaxTokens, len(seen[0].Tools))
+	if seen[0].Model != "test-model" || seen[0].MaxCompletionTokens != DefaultLimits.MaxCompletionTokens || seen[0].MaxTokens != 0 || len(seen[0].Tools) != 4 {
+		t.Errorf("first request = model %q, max_completion_tokens %d, max_tokens %d, tools %d", seen[0].Model, seen[0].MaxCompletionTokens, seen[0].MaxTokens, len(seen[0].Tools))
 	}
 	// The check really ran, and its result was shown to the model.
 	last := seen[2].Messages[len(seen[2].Messages)-1]
@@ -234,7 +234,7 @@ func TestGatewayRefusesToWriteOutsideTheFileScopeAndTellsTheModel(t *testing.T) 
 	}
 }
 
-func TestGatewayStopsAfterTwelveToolTurns(t *testing.T) {
+func TestGatewayStopsAfterFifteenToolTurns(t *testing.T) {
 	api := newFakeAPI(t, toolsAsk([2]string{"list_files", `{}`})) // asks for a tool forever
 	meter := &fakeMeter{}
 	req, _ := gatewayRequest(t, api, meter)
@@ -244,12 +244,12 @@ func TestGatewayStopsAfterTwelveToolTurns(t *testing.T) {
 	if res.Success || res.Tripped != "turns" {
 		t.Fatalf("result = %+v, want the turn breaker", res)
 	}
-	if !strings.Contains(res.Summary, "12") {
+	if !strings.Contains(res.Summary, "15") {
 		t.Errorf("summary = %q", res.Summary)
 	}
-	// Twelve tool turns were allowed; the request that asked for a 13th stopped the run.
-	if got := len(api.requests()); got != 13 {
-		t.Errorf("%d requests were sent, want 13", got)
+	// Fifteen tool turns were allowed; the request that asked for a 16th stopped the run.
+	if got := len(api.requests()); got != 16 {
+		t.Errorf("%d requests were sent, want 16", got)
 	}
 }
 

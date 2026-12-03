@@ -54,7 +54,7 @@ func (s *store) CommitAndMerge(ctx context.Context, req MergeRequest) (MergeResu
 		return MergeResult{}, err
 	}
 	if ticket.AcceptanceCmd != "" {
-		if err := runAcceptance(ctx, req.WorktreePath, ticket.AcceptanceCmd); err != nil {
+		if err := runGatedAcceptance(ctx, req, ticket.AcceptanceCmd); err != nil {
 			return MergeResult{}, err
 		}
 	}
@@ -233,4 +233,18 @@ func noHistory(err error) bool {
 		}
 	}
 	return false
+}
+
+// runGatedAcceptance runs the acceptance command once the request's test gate
+// (if it has one) has a free place. The place is held only while the command
+// runs, and the wait is not counted against the command's own time limit.
+func runGatedAcceptance(ctx context.Context, req MergeRequest, command string) error {
+	if req.TestGate != nil {
+		release, err := req.TestGate.Acquire(ctx)
+		if err != nil {
+			return fmt.Errorf("could not get a place to run the acceptance command: %w", err)
+		}
+		defer release()
+	}
+	return runAcceptance(ctx, req.WorktreePath, command)
 }

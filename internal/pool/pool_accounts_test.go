@@ -15,7 +15,7 @@ accounts:
     provider_type: openai_compatible
     base_url: "${VIBE_BASE_URL}"
     api_key_env: VIBE_API_KEY
-    tier: tier1_volume
+    tier: tier1_particle
     model: cheap-model
     prices: { input_per_mtok: 1, cached_input_per_mtok: 0.1, output_per_mtok: 2 }
     priority: 1
@@ -27,8 +27,8 @@ accounts:
     base_url: "https://api.example.test/v1"
     api_key_env: AGENTRUN_API_KEY_1
     tiers:
-      tier1_volume: { model: volume-model, prices: { input_per_mtok: 1, output_per_mtok: 2 } }
-      tier2_brain:  { model: brain-model,  prices: { input_per_mtok: 5, cached_input_per_mtok: 1, output_per_mtok: 10 } }
+      tier1_particle: { model: volume-model, prices: { input_per_mtok: 1, output_per_mtok: 2 } }
+      tier2_openai:  { model: brain-model,  prices: { input_per_mtok: 5, cached_input_per_mtok: 1, output_per_mtok: 10 } }
     priority: 2
     max_concurrent: 1
     daily_budget_usd: 0.20
@@ -38,8 +38,8 @@ accounts:
     base_url: "https://api.example.test/v1"
     api_key_env: AGENTRUN_API_KEY_2
     tiers:
-      tier1_volume: { model: volume-model, prices: { input_per_mtok: 1, output_per_mtok: 2 } }
-      tier2_brain:  { model: brain-model,  prices: { input_per_mtok: 5, cached_input_per_mtok: 1, output_per_mtok: 10 } }
+      tier1_particle: { model: volume-model, prices: { input_per_mtok: 1, output_per_mtok: 2 } }
+      tier2_openai:  { model: brain-model,  prices: { input_per_mtok: 5, cached_input_per_mtok: 1, output_per_mtok: 10 } }
     priority: 2
     max_concurrent: 1
     daily_budget_usd: 0.20
@@ -81,9 +81,9 @@ func TestRosterMayMixSeatsAndAccounts(t *testing.T) {
 
 func TestRosterRefusesAccountsThatCouldWeakenAnyCeiling(t *testing.T) {
 	const prefix = "accounts:\n  - id: a\n    provider_type: openai_compatible\n    base_url: https://x.test/v1\n    api_key_env: A_KEY\n"
-	const good = "    tier: tier1_volume\n    model: m\n    prices: {input_per_mtok: 1, output_per_mtok: 2}\n    daily_budget_usd: 1\n    total_budget_usd: 10\n"
+	const good = "    tier: tier1_particle\n    model: m\n    prices: {input_per_mtok: 1, output_per_mtok: 2}\n    daily_budget_usd: 1\n    total_budget_usd: 10\n"
 	cases := map[string]string{
-		"missing prices":         prefix + "    tier: tier1_volume\n    model: m\n    daily_budget_usd: 1\n    total_budget_usd: 10\n",
+		"missing prices":         prefix + "    tier: tier1_particle\n    model: m\n    daily_budget_usd: 1\n    total_budget_usd: 10\n",
 		"zero input price":       strings.Replace(prefix+good, "input_per_mtok: 1", "input_per_mtok: 0", 1),
 		"zero output price":      strings.Replace(prefix+good, "output_per_mtok: 2", "output_per_mtok: 0", 1),
 		"cached above input":     strings.Replace(prefix+good, "output_per_mtok: 2", "output_per_mtok: 2, cached_input_per_mtok: 3", 1),
@@ -94,10 +94,10 @@ func TestRosterRefusesAccountsThatCouldWeakenAnyCeiling(t *testing.T) {
 		"key itself in the file": strings.Replace(prefix+good, "A_KEY", "sk-live-123456", 1),
 		"password in base_url":   strings.Replace(prefix+good, "https://x.test/v1", "https://user:secret@x.test/v1", 1),
 		"base_url not http":      strings.Replace(prefix+good, "https://x.test/v1", "ftp://x.test", 1),
-		"unknown tier":           strings.Replace(prefix+good, "tier1_volume", "tier9", 1),
+		"unknown tier":           strings.Replace(prefix+good, "tier1_particle", "tier9", 1),
 		"unknown provider_type":  strings.Replace(prefix+good, "openai_compatible", "carrier_pigeon", 1),
 		"unsafe model name":      strings.Replace(prefix+good, "model: m", "model: \"m; rm -rf\"", 1),
-		"both forms at once":     prefix + good + "    tiers:\n      tier2_brain: {model: b, prices: {input_per_mtok: 1, output_per_mtok: 2}}\n",
+		"both forms at once":     prefix + good + "    tiers:\n      tier2_openai: {model: b, prices: {input_per_mtok: 1, output_per_mtok: 2}}\n",
 		"typo in a field name":   prefix + good + "    dailly_budget_usd: 1\n",
 		"duplicate account id":   prefix + good + "  - id: a\n    provider_type: openai_compatible\n    base_url: https://x.test/v1\n    api_key_env: B_KEY\n" + good,
 		"negative global cap":    "global_daily_budget_usd: -1\n" + prefix + good,

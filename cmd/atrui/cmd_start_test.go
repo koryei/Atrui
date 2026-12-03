@@ -83,3 +83,22 @@ func TestStartLetsAPersonChooseTheNumberOfWorkers(t *testing.T) {
 		t.Errorf("a negative --workers should be a usage error (exit 2), got %d", code)
 	}
 }
+
+func TestStartLimitsParallelTestsToFourByDefaultAndAcceptsAnotherNumber(t *testing.T) {
+	dir := accountProject(t)
+	t.Setenv("AGENTRUN_API_KEY_1", "k1")
+	t.Setenv("AGENTRUN_API_KEY_2", "k2")
+	t.Setenv("VIBE_API_KEY", "k0")
+
+	_, stdout, _ := runCLI(t, "start", "--dir", dir, "--once", "--addr", "127.0.0.1:0")
+	if !strings.Contains(stdout, "tests at once: 4") {
+		t.Errorf("the default should be 4 tests at once:\n%s", stdout)
+	}
+	_, stdout, _ = runCLI(t, "start", "--dir", dir, "--once", "--max-concurrent-tests", "2", "--addr", "127.0.0.1:0")
+	if !strings.Contains(stdout, "tests at once: 2") {
+		t.Errorf("--max-concurrent-tests 2 was not respected:\n%s", stdout)
+	}
+	if code, _, _ := runCLI(t, "start", "--dir", dir, "--max-concurrent-tests", "0"); code != 2 {
+		t.Errorf("zero tests at once would block everything; want a usage error (exit 2), got %d", code)
+	}
+}

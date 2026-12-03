@@ -85,8 +85,14 @@ func checkAccountsReady(accounts []pool.Account) error {
 	return fmt.Errorf("API accounts are not ready (copy .env.example to .env and fill it in):\n  - %s", strings.Join(problems, "\n  - "))
 }
 
+// defaultMaxWorkers is the most tickets run at once by default: a "burst wave"
+// across the accounts. Tests are limited separately (see testGate), so more
+// workers than test places is fine: workers mostly wait for the AI service.
+const defaultMaxWorkers = 24
+
 // autoWorkers is how many tickets to run at once when --workers is not given:
-// one per request slot across all API accounts, or 2 for command-line seats.
+// one per request slot across all API accounts, but never more than
+// defaultMaxWorkers, or 2 for command-line seats.
 func autoWorkers(accounts []pool.Account) int {
 	slots := 0
 	for _, a := range accounts {
@@ -95,7 +101,7 @@ func autoWorkers(accounts []pool.Account) int {
 	if slots == 0 {
 		return 2
 	}
-	return slots
+	return min(slots, defaultMaxWorkers)
 }
 
 // ledgerMeter is the harness.Meter for one account's run. It pays for each

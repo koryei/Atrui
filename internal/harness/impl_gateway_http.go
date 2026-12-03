@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -48,7 +49,15 @@ type chatRequest struct {
 	Messages   []chatMessage `json:"messages"`
 	Tools      []toolSpec    `json:"tools,omitempty"`
 	ToolChoice string        `json:"tool_choice,omitempty"`
-	MaxTokens  int           `json:"max_tokens"`
+	// The answer's length limit goes out under ONE of these two names (see
+	// chatClient.complete): newer models, such as the GPT-6.2 family, only
+	// accept max_completion_tokens, while many other servers only know
+	// max_tokens.
+	MaxTokens           int `json:"max_tokens,omitempty"`
+	MaxCompletionTokens int `json:"max_completion_tokens,omitempty"`
+	// MaxAnswerTokens is how long the answer may be; complete() copies it into
+	// whichever of the two fields above the server accepts.
+	MaxAnswerTokens int `json:"-"`
 }
 
 type chatResponse struct {
@@ -83,6 +92,16 @@ type apiError struct {
 
 func (e *apiError) Error() string { return fmt.Sprintf("the API answered %d: %s", e.Status, e.Message) }
 
+// The two names servers use for the answer-length limit.
+const (
+	paramMaxCompletionTokens = "max_completion_tokens"
+	paramMaxTokens           = "max_tokens"
+)
+
+// learnedParams remembers, per server address, which of the two names worked,
+// so only the first request to a server that wants the other one is repeated.
+var learnedParams sync.Map // completions URL -> parameter name
+
 // chatClient talks to one OpenAI-compatible server.
 type chatClient struct {
 	http     *http.Client
@@ -116,9 +135,71 @@ func (c *chatClient) completionsURL() string {
 	return base + "/chat/completions"
 }
 
-// complete sends one request. A server that answered with a failure is
-// reported as *apiError; anything else (no network, cancelled) is a plain error.
+// tokenParam is the name to try first: what worked before for this server, or
+// max_completion_tokens, which current OpenAI models require.
+func (c *chatClient) tokenParam() string {
+	if name, ok := learnedParams.Load(c.completionsURL()); ok {
+		return name.(string)
+	}
+	return paramMaxCompletionTokens
+}
+
+func otherParam(name string) string {
+	if name == paramMaxTokens {
+		return paramMaxCompletionTokens
+	}
+	return paramMaxTokens
+}
+
+// rejectsParam says whether a failed answer is the server refusing the
+// answer-length parameter we used, as opposed to any other problem.
+func rejectsParam(err error, name string) bool {
+	var apiErr *apiError
+	if !errors.As(err, &apiErr) || (apiErr.Status != http.StatusBadRequest && apiErr.Status != http.StatusUnprocessableEntity) {
+		return false
+	}
+	message := strings.ToLower(apiErr.Message)
+	if !strings.Contains(message, name) {
+		return false
+	}
+	for _, sign := range []string{"unsupported", "unrecognized", "unknown", "not supported", "not permitted", "unexpected", "extra", "instead"} {
+		if strings.Contains(message, sign) {
+			return true
+		}
+	}
+	return false
+}
+
+// complete sends one request. The answer-length limit goes out as
+// max_completion_tokens; if the server refuses that name it is sent once more
+// as max_tokens (or the other way round), and the name that worked is
+// remembered. A refused request is not billed, so the repeat costs nothing.
+//
+// A server that answered with a failure is reported as *apiError; anything
+// else (no network, cancelled) is a plain error.
 func (c *chatClient) complete(ctx context.Context, body chatRequest) (chatReply, error) {
+	name := c.tokenParam()
+	reply, err := c.send(ctx, body, name)
+	if err == nil || !rejectsParam(err, name) {
+		return reply, err
+	}
+	other := otherParam(name)
+	reply, retryErr := c.send(ctx, body, other)
+	if retryErr != nil {
+		return chatReply{}, retryErr
+	}
+	learnedParams.Store(c.completionsURL(), other)
+	return reply, nil
+}
+
+// send makes one attempt, with the answer limit under the given name.
+func (c *chatClient) send(ctx context.Context, body chatRequest, param string) (chatReply, error) {
+	body.MaxTokens, body.MaxCompletionTokens = 0, 0
+	if param == paramMaxTokens {
+		body.MaxTokens = body.MaxAnswerTokens
+	} else {
+		body.MaxCompletionTokens = body.MaxAnswerTokens
+	}
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return chatReply{}, fmt.Errorf("encode request: %w", err)

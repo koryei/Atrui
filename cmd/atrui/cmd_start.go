@@ -27,6 +27,8 @@ func runStart(args []string, stdout, stderr io.Writer) error {
 	cfg := orchestratorConfig{}
 	flags.IntVar(&cfg.Workers, "workers", autoWorkersFlag,
 		"how many tickets to work on at the same time (default: one per API-account slot, or 2 with seats; 0 = dashboard only)")
+	flags.IntVar(&cfg.MaxConcurrentTests, "max-concurrent-tests", defaultMaxConcurrentTests,
+		"how many acceptance/check commands (such as go test -race) may run at the same time")
 	flags.BoolVar(&cfg.Drain, "once", false, "stop when no ticket is left to run, instead of waiting for new ones")
 	flags.DurationVar(&cfg.TicketTimeout, "ticket-timeout", 0, "longest one agent run may take (default 30m)")
 	flags.StringVar(&cfg.CodexModel, "codex-model", "", "model for Codex seats (default: Codex's own default)")
@@ -37,6 +39,9 @@ func runStart(args []string, stdout, stderr io.Writer) error {
 	}
 	if cfg.Workers < autoWorkersFlag {
 		return usageError{fmt.Errorf("--workers cannot be negative")}
+	}
+	if cfg.MaxConcurrentTests < 1 {
+		return usageError{fmt.Errorf("--max-concurrent-tests must be at least 1")}
 	}
 
 	// API keys and addresses may live in a .env file. It is read before
@@ -85,8 +90,9 @@ func serve(ctx context.Context, a *app, addr string, cfg orchestratorConfig, std
 		return err
 	}
 
-	fmt.Fprintf(stdout, "Atrui is running (%d seats, %d API accounts, %d tickets, agents: %v, workers: %d)\n",
-		len(a.pool.ListSeats()), len(a.pool.ListAccounts()), len(tickets), a.harness.Agents(), cfg.Workers)
+	fmt.Fprintf(stdout, "Atrui is running (%d seats, %d API accounts, %d tickets, agents: %v, workers: %d, tests at once: %d)\n",
+		len(a.pool.ListSeats()), len(a.pool.ListAccounts()), len(tickets), a.harness.Agents(), cfg.Workers,
+		cfg.withDefaults().MaxConcurrentTests)
 	fmt.Fprintf(stdout, "Dashboard: %s\n", dashboardURL(srv.Addr()))
 	fmt.Fprintln(stdout, "Press Ctrl-C to stop.")
 

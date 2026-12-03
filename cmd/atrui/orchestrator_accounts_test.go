@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,7 +26,7 @@ accounts:
     provider_type: openai_compatible
     base_url: https://vibe.example.test/v1
     api_key_env: VIBE_API_KEY
-    tier: tier1_volume
+    tier: tier1_particle
     model: cheap-model
     prices: { input_per_mtok: 1, output_per_mtok: 2 }
     priority: 1
@@ -37,8 +38,8 @@ accounts:
     base_url: https://agentrun.example.test/v1
     api_key_env: AGENTRUN_API_KEY_1
     tiers:
-      tier1_volume: { model: volume-1, prices: { input_per_mtok: 1, output_per_mtok: 2 } }
-      tier2_brain:  { model: brain-1,  prices: { input_per_mtok: 5, output_per_mtok: 10 } }
+      tier1_particle: { model: volume-1, prices: { input_per_mtok: 1, output_per_mtok: 2 } }
+      tier2_openai:  { model: brain-1,  prices: { input_per_mtok: 5, output_per_mtok: 10 } }
     priority: 2
     max_concurrent: 1
     daily_budget_usd: 1
@@ -48,8 +49,8 @@ accounts:
     base_url: https://agentrun.example.test/v1
     api_key_env: AGENTRUN_API_KEY_2
     tiers:
-      tier1_volume: { model: volume-2, prices: { input_per_mtok: 1, output_per_mtok: 2 } }
-      tier2_brain:  { model: brain-2,  prices: { input_per_mtok: 5, output_per_mtok: 10 } }
+      tier1_particle: { model: volume-2, prices: { input_per_mtok: 1, output_per_mtok: 2 } }
+      tier2_openai:  { model: brain-2,  prices: { input_per_mtok: 5, output_per_mtok: 10 } }
     priority: 2
     max_concurrent: 1
     daily_budget_usd: 1
@@ -325,5 +326,45 @@ func TestStalledBrainTicketDoesNotBlockCheapTicketsBehindIt(t *testing.T) {
 	}
 	if models := f.agent.modelsUsed(); !slices.Equal(models, []string{"cheap-model"}) {
 		t.Errorf("models used = %v, want only T-2's cheap run", models)
+	}
+}
+
+func TestAllWorkersShareOneTestGate(t *testing.T) {
+	f := newAccountSwarm(t, scopedTicket("T-1"), scopedTicket("T-2"), scopedTicket("T-3"))
+	f.o.cfg.Workers = 3
+	gate, err := newTestGate(1) // only one test may run at a time
+	must(t, err)
+	f.o.testGate = gate
+
+	// Each fake agent "runs its check" through the gate it was handed, the way
+	// the real run_check tool does, and notes how many checks overlapped.
+	var running, peak atomic.Int32
+	f.agent.act = func(n int, req harness.Request) (harness.Result, error) {
+		if req.TestGate == nil {
+			t.Error("the request carries no test gate")
+			return writesItsScope(n, req)
+		}
+		release, err := req.TestGate.Acquire(context.Background())
+		if err != nil {
+			return harness.Result{}, err
+		}
+		now := running.Add(1)
+		if now > peak.Load() {
+			peak.Store(now)
+		}
+		time.Sleep(20 * time.Millisecond)
+		running.Add(-1)
+		release()
+		return writesItsScope(n, req)
+	}
+	f.run()
+
+	if got := peak.Load(); got != 1 {
+		t.Errorf("%d checks overlapped, want 1: the workers must share one gate", got)
+	}
+	for _, id := range []string{"T-1", "T-2", "T-3"} {
+		if got := f.ticket(id); got.Status != blackboard.StatusDone {
+			t.Errorf("%s is %s (%s), want done", id, got.Status, got.Note)
+		}
 	}
 }

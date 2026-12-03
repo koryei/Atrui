@@ -59,10 +59,18 @@ type toolbox struct {
 	root  string   // the worktree
 	scope []string // where writing is allowed
 	check string   // the acceptance command, may be empty
+	// gate, when set, limits how many checks run at once (see Gate).
+	gate Gate
 }
 
 func newToolbox(workDir string, scope []string, check string) *toolbox {
 	return &toolbox{root: workDir, scope: scope, check: check}
+}
+
+// withGate makes the toolbox wait on gate before running a check.
+func (t *toolbox) withGate(gate Gate) *toolbox {
+	t.gate = gate
+	return t
 }
 
 func (t *toolbox) specs() []toolSpec {
@@ -284,6 +292,15 @@ func (t *toolbox) writeFile(p, content string, appendTo bool) (string, error) {
 func (t *toolbox) runCheck(ctx context.Context) (string, error) {
 	if t.check == "" {
 		return "", errors.New("no check command is configured for this ticket")
+	}
+	// Wait for a free place BEFORE the clock starts, so time spent queueing
+	// does not eat into the check's own time limit.
+	if t.gate != nil {
+		release, err := t.gate.Acquire(ctx)
+		if err != nil {
+			return "", fmt.Errorf("could not get a place to run the check: %w", err)
+		}
+		defer release()
 	}
 	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()

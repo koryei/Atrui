@@ -136,9 +136,28 @@ func accountTiers(e accountEntry) (map[Tier]TierModel, error) {
 			return nil, fmt.Errorf("tier %s: %w", tier, err)
 		}
 		tm.Prices = prices
+		if err := checkTierBudget(tm.DailyBudgetUSD, e.DailyBudget); err != nil {
+			return nil, fmt.Errorf("tier %s: %w", tier, err)
+		}
 		tiers[tier] = tm
 	}
 	return tiers, nil
+}
+
+// checkTierBudget validates an optional per-tier daily cap. Zero means "no
+// separate cap". A cap above the account's own daily budget could never apply,
+// which is almost certainly a typo, so it is refused.
+func checkTierBudget(tierDaily, accountDaily float64) error {
+	if tierDaily == 0 {
+		return nil
+	}
+	if !positive(tierDaily) {
+		return errors.New("daily_budget_usd must be greater than zero (or left out)")
+	}
+	if tierDaily > accountDaily {
+		return fmt.Errorf("daily_budget_usd (%.2f) is more than the account's daily_budget_usd (%.2f)", tierDaily, accountDaily)
+	}
+	return nil
 }
 
 // checkPrices requires real input and output prices: with a price of zero the
