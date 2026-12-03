@@ -431,7 +431,11 @@ func (j *agentRunJob) settleAnd(ctx context.Context, res Result, err error) (Res
 	case run.Cost.USD != nil:
 		// Still only the hold. Counting it means the whole cap, which is what
 		// the hold is, so nothing is lost by saying so.
-		res.Summary += " (AgentRun had not settled the charge in time, so the full cap was booked)"
+		state := "no state"
+		if run.Cost.ChargeState != nil {
+			state = *run.Cost.ChargeState
+		}
+		res.Summary += fmt.Sprintf(" (AgentRun had not settled the charge in time: it still showed $%.4f, %s; the full cap was booked)", *run.Cost.USD, state)
 	}
 	booked, settleErr := j.cap.SettleRun(cost, usage)
 	if settleErr != nil {

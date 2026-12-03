@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/koryei/atrui/internal/blackboard"
@@ -118,9 +119,10 @@ func (r *ticketRun) runOnAccount(ctx context.Context) bool {
 		case res.Success:
 			o.outages.recovered(r.lease.Account.ID)
 			r.failedCheck = res.FailedCheck
+			r.agentNote = strings.TrimSpace(res.Summary + " " + tailOf(res.Output, 400))
 			r.publishUsage(res)
-			o.logf("ticket %s: agent finished on %s: %d requests, %d tokens in, %d out, $%.4f",
-				t.ID, r.holder(), r.turns, res.Usage.PromptTokens, res.Usage.CompletionTokens, r.spent)
+			o.logf("ticket %s: agent finished on %s: %d requests, %d tokens in, %d out, $%.4f (%s)",
+				t.ID, r.holder(), r.turns, res.Usage.PromptTokens, res.Usage.CompletionTokens, r.spent, shorten(firstLine(res.Summary), 300))
 			return true
 		case res.Tripped != "":
 			r.stopRunaway(res.Tripped)
