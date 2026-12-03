@@ -46,9 +46,10 @@ type Limits struct {
 	MaxCompletionTokens int
 }
 
-// DefaultLimits are used when a request sets none: at most 12 turns, $0.35 and
-// 8,000 tokens of context per request.
-var DefaultLimits = Limits{MaxTurns: 12, MaxCostUSD: 0.35, MaxContextTokens: 8000, MaxCompletionTokens: 1500}
+// DefaultLimits are used when a request sets none: at most 15 turns, $1.00 and
+// 8,000 tokens of context per request. They are roomy enough for a multi-file
+// Go ticket and still stop a loop that has gone wrong.
+var DefaultLimits = Limits{MaxTurns: 15, MaxCostUSD: 1.00, MaxContextTokens: 8000, MaxCompletionTokens: 1500}
 
 // Usage is what one request consumed, as reported by the provider.
 type Usage struct {
