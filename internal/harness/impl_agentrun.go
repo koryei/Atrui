@@ -415,6 +415,11 @@ func runInput(req Request, up uploads) string {
 	if req.Check != "" {
 		fmt.Fprintf(&b, "- When you finish, this command is run to accept your work (you cannot run it): %s\n", req.Check)
 	}
+	// AgentRun's published contract has no reasoning setting that has been
+	// confirmed with a live call, so the level is passed as an instruction.
+	if req.Reasoning != "" {
+		fmt.Fprintf(&b, "- Reasoning effort for this ticket: %s.\n", req.Reasoning)
+	}
 	return b.String()
 }
 

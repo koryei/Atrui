@@ -61,6 +61,9 @@ type chatRequest struct {
 	// PromptCacheKey groups requests that share a prefix, so the provider
 	// sends them to the same prompt cache. Omitted when empty.
 	PromptCacheKey string `json:"prompt_cache_key,omitempty"`
+	// ReasoningEffort asks a reasoning model to think less or more ("low",
+	// "medium", "high"). Omitted when empty.
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 }
 
 type chatResponse struct {

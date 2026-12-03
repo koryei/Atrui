@@ -129,7 +129,7 @@ func (r *gatewayRun) loop(ctx context.Context) (Result, error) {
 
 		reply, err := r.client.complete(ctx, chatRequest{
 			Model: r.req.Model, Messages: r.msgs, Tools: r.specs, ToolChoice: "auto", MaxAnswerTokens: r.limits.MaxCompletionTokens,
-			PromptCacheKey: r.req.CacheKey,
+			PromptCacheKey: r.req.CacheKey, ReasoningEffort: r.req.Reasoning,
 		})
 		r.requests++
 		if err != nil {
