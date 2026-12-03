@@ -24,8 +24,13 @@ func runInit(args []string, stdout, stderr io.Writer) error {
 	if err := os.MkdirAll(target, 0o755); err != nil {
 		return fmt.Errorf("create %s: %w", target, err)
 	}
-	for _, name := range []string{"seats.yaml", "TASKS.jsonl"} {
-		created, err := writeTemplate(target, name)
+	// The built-in example tickets are saved under the name the board reads.
+	for _, file := range []struct{ template, name string }{
+		{"seats.yaml", "seats.yaml"},
+		{"TASKS.example.jsonl", "TASKS.jsonl"},
+	} {
+		name := file.name
+		created, err := writeTemplate(target, file.template, name)
 		if err != nil {
 			return err
 		}
@@ -84,10 +89,10 @@ func ensureIgnored(dir, pattern string) (added bool, err error) {
 
 // writeTemplate copies one embedded template into dir. It reports false,
 // without error, when the destination already exists.
-func writeTemplate(dir, name string) (created bool, err error) {
-	data, err := swarm.Templates.ReadFile(name)
+func writeTemplate(dir, template, name string) (created bool, err error) {
+	data, err := swarm.Templates.ReadFile(template)
 	if err != nil {
-		return false, fmt.Errorf("read built-in template %s: %w", name, err)
+		return false, fmt.Errorf("read built-in template %s: %w", template, err)
 	}
 	// O_EXCL makes "only create if missing" a single atomic step.
 	file, err := os.OpenFile(filepath.Join(dir, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)

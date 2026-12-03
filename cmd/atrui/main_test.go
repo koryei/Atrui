@@ -74,7 +74,7 @@ func TestStatusSummarisesSeatsAndTickets(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("code %d: %s", code, stderr)
 	}
-	for _, want := range []string{"20 total | 20 ready", "5 total | 5 todo", "T-001"} {
+	for _, want := range []string{"20 total | 20 ready", "3 total | 3 todo", "T-001"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("output is missing %q:\n%s", want, stdout)
 		}
@@ -161,8 +161,8 @@ func TestAppStatusBuildsDashboardSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(status.Seats) != 20 || len(status.Tickets) != 5 {
-		t.Errorf("seats %d, tickets %d; want 20 and 5", len(status.Seats), len(status.Tickets))
+	if len(status.Seats) != 20 || len(status.Tickets) != 3 {
+		t.Errorf("seats %d, tickets %d; want 20 and the 3 example tickets", len(status.Seats), len(status.Tickets))
 	}
 }
 

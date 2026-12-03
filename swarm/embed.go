@@ -2,13 +2,14 @@
 // atrui binary, so `atrui init` can write a ready-to-edit copy into any
 // project without needing this repository checked out.
 //
-// The files next to this one (seats.yaml, TASKS.jsonl) are the single source
-// of truth: edit them here and the next build picks the change up.
+// seats.yaml is the single source of truth for the roster: edit it here and the
+// next build picks the change up. The starter tickets come from
+// TASKS.example.jsonl, NOT from TASKS.jsonl, which is Atrui's own work list.
 package swarm
 
 import "embed"
 
-// Templates holds the default seats.yaml and TASKS.jsonl.
+// Templates holds the default seats.yaml and the example tickets.
 //
-//go:embed seats.yaml TASKS.jsonl
+//go:embed seats.yaml TASKS.example.jsonl
 var Templates embed.FS
