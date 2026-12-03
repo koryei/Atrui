@@ -224,16 +224,29 @@ type Account struct {
 
 // Route describes the work that needs an account.
 type Route struct {
+	// TicketID names the work. An id of the form "<project>/<ticket>" also
+	// counts against that project's daily budget (see SetProjectDailyBudget).
 	TicketID string
 	Role     Role
 	// Retries is how many times this ticket has already failed.
 	Retries int
+	// Force, when set, picks the tier directly instead of the rule in Tier.
+	// It is how the caller sends routine workers to a stronger model, or the
+	// orchestrator to the cheap one.
+	Force Tier
+	// Model, when set, only accepts accounts whose model for the tier
+	// contains this text, for example "sol" or "astra". It keeps the
+	// expensive model for escalations only.
+	Model string
 }
 
-// Tier applies the routing rule: orchestrator work, and any ticket that has
-// already failed once, may use the brain tier; everything else uses the cheap
-// volume tier.
+// Tier applies the routing rule: Force when it is set; otherwise
+// orchestrator work, and any ticket that has already failed once, may use the
+// brain tier, and everything else uses the cheap volume tier.
 func (r Route) Tier() Tier {
+	if r.Force != "" {
+		return r.Force
+	}
 	if r.Role == RoleOrchestrator || r.Retries >= 1 {
 		return TierBrain
 	}
