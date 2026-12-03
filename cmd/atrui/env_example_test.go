@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,10 +21,11 @@ func TestEnvExampleCoversTheShippedRoster(t *testing.T) {
 	dir := t.TempDir()
 	must(t, os.WriteFile(filepath.Join(dir, ".env"), example, 0o600))
 
-	forgetEnv(t, "VIBE_BASE_URL", "VIBE_API_KEY", "VIBE_MODEL", "AGENTRUN_BASE_URL",
-		"AGENTRUN_API_KEY_1", "AGENTRUN_API_KEY_2", "AGENTRUN_API_KEY_3",
-		"AGENTRUN_VOLUME_MODEL", "AGENTRUN_BRAIN_MODEL_1", "AGENTRUN_BRAIN_MODEL_2", "AGENTRUN_BRAIN_MODEL_3",
-		"ATRUI_NOTIFY_PROVIDER", "ATRUI_WEBHOOK_URL", "ATRUI_BOT_TOKEN", "ATRUI_CHAT_ID")
+	names := []string{"AGENTRUN_BASE_URL", "ATRUI_NOTIFY_PROVIDER", "ATRUI_WEBHOOK_URL", "ATRUI_BOT_TOKEN", "ATRUI_CHAT_ID"}
+	for n := 1; n <= 10; n++ {
+		names = append(names, fmt.Sprintf("AGENTRUN_KEY_%d", n))
+	}
+	forgetEnv(t, names...)
 	// loadDotEnv sets variables for the whole process; the forgetEnv calls above
 	// put each one back to unset when the test ends.
 	if _, _, err := loadDotEnv(dir); err != nil {

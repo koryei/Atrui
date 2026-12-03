@@ -55,99 +55,222 @@ seats:
 # and leaves the command-line seats above unused. DELETE THIS WHOLE SECTION to
 # use only the seats.
 #
-# Addresses, keys and model names are NOT written here. They come from the
+# The address and the ten keys are NOT written here. They come from the
 # environment (copy .env.example to .env and fill it in), so this file is safe
 # to commit.
 #
 # How tickets are routed
-#   tier1_particle  every routine dev, design and qa ticket. vibe_1 goes first
-#                 (it has the shorter 30-day credit, so it is burned first),
-#                 then agentrun_1..3 in turn (their 90-day credit is saved).
-#   tier2_openai   only orchestrator tickets, and any ticket that has already
-#                 failed once. Served by agentrun_1..3 only; it never falls
-#                 back to the cheap tier.
+#   tier1_particle  every routine dev, design and qa ticket, on the cheap
+#                   particle-1 model. The ten accounts take turns.
+#   tier2_openai    only orchestrator tickets, and any ticket that has already
+#                   failed once, on gpt-6.2-sol (agentrun_1..5) or
+#                   gpt-6.2-astra (agentrun_6..10). It never falls back to the
+#                   cheap tier.
 #
-# Money safety (all amounts are US dollars)
-#   daily_budget_usd   a hard cap per account per UTC day. When it is reached
-#                      the account pauses until the next day and the ticket
-#                      moves to the next account in the same tier.
-#   total_budget_usd   a hard cap for the whole credit period.
-#   global_daily_...   a hard cap across all accounts together.
+# Money safety (all amounts are US dollars; a day is a UTC day)
+#   Each account may spend   $1.00 a day on tier1_particle   (10 accounts = $10 a day)
+#                            $5.00 a day on tier2_openai     (10 accounts = $50 a day)
+#                            $6.00 a day in all              (10 accounts = $60 a day)
+#   global_daily_budget_usd  the hard cap for all accounts together: $60 a day.
+#   global_sleep_fraction    at 95% of that ($57) every account goes to sleep
+#                            until midnight UTC, so a day can never end over the
+#                            cap, even with requests still in flight.
+#   total_budget_usd         $600 per account = the $6,000 grant for 90 days.
+#                            (60 x 90 = $5,400, so the daily caps leave about
+#                            $600 of the grant unspent. Raise the daily caps
+#                            if you want to use all of it.)
 #   Before each request Atrui sets aside its worst-case cost; a request that
-#   would pass any cap is refused, so no cap can be overshot.
+#   would pass any limit is refused, so no limit can be overshot.
 #
 # !!! REPLACE THE PRICES BELOW WITH YOUR PROVIDER'S PRICE LIST !!!
 # They are deliberately on the high side so that, until you replace them, Atrui
-# over-estimates what it spends and pauses early rather than late. Prices are
+# over-estimates what it spends and stops early rather than late. Prices are
 # dollars per million tokens. cached_input_per_mtok is optional (it defaults to
 # the normal input price).
 #
-# Daily caps are the planned spend per account (vibe: $4.80 a day for 30 days;
-# agentrun: $7.85 a day for 90 days). total_budget_usd is that daily cap times
-# the number of days. Lower it if your actual credit is smaller.
-#
-# max_concurrent is how many tickets an account runs at once: 4 x 3 = 12 slots,
-# which is also the default number of workers.
+# max_concurrent is how many tickets an account runs at once: 10 x 3 = 30 slots.
+# Atrui starts 24 workers by default, so a burst of 24 tickets fits.
 # ---------------------------------------------------------------------------
-global_daily_budget_usd: 28.35   # 4.80 + 3 x 7.85
+global_daily_budget_usd: 60.00
+global_sleep_fraction: 0.95        # sleep at $57.00
 
 accounts:
-  - id: vibe_1
-    provider_type: openai_compatible
-    base_url: "${VIBE_BASE_URL}"
-    api_key_env: VIBE_API_KEY
-    tier: tier1_particle
-    model: "${VIBE_MODEL}"                 # DeepSeek V4.1 Flash 1017
-    prices: { input_per_mtok: 0.30, output_per_mtok: 1.00 }
-    priority: 1
-    max_concurrent: 3
-    daily_budget_usd: 4.80
-    total_budget_usd: 144.00               # 4.80 x 30 days
-
   - id: agentrun_1
     provider_type: openai_compatible
     base_url: "${AGENTRUN_BASE_URL}"
-    api_key_env: AGENTRUN_API_KEY_1
+    api_key_env: AGENTRUN_KEY_1
     tiers:
       tier1_particle:
-        model: "${AGENTRUN_VOLUME_MODEL}"  # Particle-1
+        model: particle-1
+        daily_budget_usd: 1.00
         prices: { input_per_mtok: 0.50, output_per_mtok: 2.00 }
       tier2_openai:
-        model: "${AGENTRUN_BRAIN_MODEL_1}" # GPT-6.2 Sol
+        model: gpt-6.2-sol
+        daily_budget_usd: 5.00
         prices: { input_per_mtok: 5.00, cached_input_per_mtok: 0.50, output_per_mtok: 20.00 }
-    priority: 2
+    priority: 1
     max_concurrent: 3
-    daily_budget_usd: 7.85
-    total_budget_usd: 706.50               # 7.85 x 90 days
+    daily_budget_usd: 6.00
+    total_budget_usd: 600.00
 
   - id: agentrun_2
     provider_type: openai_compatible
     base_url: "${AGENTRUN_BASE_URL}"
-    api_key_env: AGENTRUN_API_KEY_2
+    api_key_env: AGENTRUN_KEY_2
     tiers:
       tier1_particle:
-        model: "${AGENTRUN_VOLUME_MODEL}"
+        model: particle-1
+        daily_budget_usd: 1.00
         prices: { input_per_mtok: 0.50, output_per_mtok: 2.00 }
       tier2_openai:
-        model: "${AGENTRUN_BRAIN_MODEL_2}" # GPT-6.2 Sol
+        model: gpt-6.2-sol
+        daily_budget_usd: 5.00
         prices: { input_per_mtok: 5.00, cached_input_per_mtok: 0.50, output_per_mtok: 20.00 }
-    priority: 2
+    priority: 1
     max_concurrent: 3
-    daily_budget_usd: 7.85
-    total_budget_usd: 706.50
+    daily_budget_usd: 6.00
+    total_budget_usd: 600.00
 
   - id: agentrun_3
     provider_type: openai_compatible
     base_url: "${AGENTRUN_BASE_URL}"
-    api_key_env: AGENTRUN_API_KEY_3
+    api_key_env: AGENTRUN_KEY_3
     tiers:
       tier1_particle:
-        model: "${AGENTRUN_VOLUME_MODEL}"
+        model: particle-1
+        daily_budget_usd: 1.00
         prices: { input_per_mtok: 0.50, output_per_mtok: 2.00 }
       tier2_openai:
-        model: "${AGENTRUN_BRAIN_MODEL_3}" # GPT-6.2 Astra
-        prices: { input_per_mtok: 2.00, cached_input_per_mtok: 0.20, output_per_mtok: 8.00 }
-    priority: 2
+        model: gpt-6.2-sol
+        daily_budget_usd: 5.00
+        prices: { input_per_mtok: 5.00, cached_input_per_mtok: 0.50, output_per_mtok: 20.00 }
+    priority: 1
     max_concurrent: 3
-    daily_budget_usd: 7.85
-    total_budget_usd: 706.50
+    daily_budget_usd: 6.00
+    total_budget_usd: 600.00
+
+  - id: agentrun_4
+    provider_type: openai_compatible
+    base_url: "${AGENTRUN_BASE_URL}"
+    api_key_env: AGENTRUN_KEY_4
+    tiers:
+      tier1_particle:
+        model: particle-1
+        daily_budget_usd: 1.00
+        prices: { input_per_mtok: 0.50, output_per_mtok: 2.00 }
+      tier2_openai:
+        model: gpt-6.2-sol
+        daily_budget_usd: 5.00
+        prices: { input_per_mtok: 5.00, cached_input_per_mtok: 0.50, output_per_mtok: 20.00 }
+    priority: 1
+    max_concurrent: 3
+    daily_budget_usd: 6.00
+    total_budget_usd: 600.00
+
+  - id: agentrun_5
+    provider_type: openai_compatible
+    base_url: "${AGENTRUN_BASE_URL}"
+    api_key_env: AGENTRUN_KEY_5
+    tiers:
+      tier1_particle:
+        model: particle-1
+        daily_budget_usd: 1.00
+        prices: { input_per_mtok: 0.50, output_per_mtok: 2.00 }
+      tier2_openai:
+        model: gpt-6.2-sol
+        daily_budget_usd: 5.00
+        prices: { input_per_mtok: 5.00, cached_input_per_mtok: 0.50, output_per_mtok: 20.00 }
+    priority: 1
+    max_concurrent: 3
+    daily_budget_usd: 6.00
+    total_budget_usd: 600.00
+
+  - id: agentrun_6
+    provider_type: openai_compatible
+    base_url: "${AGENTRUN_BASE_URL}"
+    api_key_env: AGENTRUN_KEY_6
+    tiers:
+      tier1_particle:
+        model: particle-1
+        daily_budget_usd: 1.00
+        prices: { input_per_mtok: 0.50, output_per_mtok: 2.00 }
+      tier2_openai:
+        model: gpt-6.2-astra
+        daily_budget_usd: 5.00
+        prices: { input_per_mtok: 2.00, cached_input_per_mtok: 0.20, output_per_mtok: 8.00 }
+    priority: 1
+    max_concurrent: 3
+    daily_budget_usd: 6.00
+    total_budget_usd: 600.00
+
+  - id: agentrun_7
+    provider_type: openai_compatible
+    base_url: "${AGENTRUN_BASE_URL}"
+    api_key_env: AGENTRUN_KEY_7
+    tiers:
+      tier1_particle:
+        model: particle-1
+        daily_budget_usd: 1.00
+        prices: { input_per_mtok: 0.50, output_per_mtok: 2.00 }
+      tier2_openai:
+        model: gpt-6.2-astra
+        daily_budget_usd: 5.00
+        prices: { input_per_mtok: 2.00, cached_input_per_mtok: 0.20, output_per_mtok: 8.00 }
+    priority: 1
+    max_concurrent: 3
+    daily_budget_usd: 6.00
+    total_budget_usd: 600.00
+
+  - id: agentrun_8
+    provider_type: openai_compatible
+    base_url: "${AGENTRUN_BASE_URL}"
+    api_key_env: AGENTRUN_KEY_8
+    tiers:
+      tier1_particle:
+        model: particle-1
+        daily_budget_usd: 1.00
+        prices: { input_per_mtok: 0.50, output_per_mtok: 2.00 }
+      tier2_openai:
+        model: gpt-6.2-astra
+        daily_budget_usd: 5.00
+        prices: { input_per_mtok: 2.00, cached_input_per_mtok: 0.20, output_per_mtok: 8.00 }
+    priority: 1
+    max_concurrent: 3
+    daily_budget_usd: 6.00
+    total_budget_usd: 600.00
+
+  - id: agentrun_9
+    provider_type: openai_compatible
+    base_url: "${AGENTRUN_BASE_URL}"
+    api_key_env: AGENTRUN_KEY_9
+    tiers:
+      tier1_particle:
+        model: particle-1
+        daily_budget_usd: 1.00
+        prices: { input_per_mtok: 0.50, output_per_mtok: 2.00 }
+      tier2_openai:
+        model: gpt-6.2-astra
+        daily_budget_usd: 5.00
+        prices: { input_per_mtok: 2.00, cached_input_per_mtok: 0.20, output_per_mtok: 8.00 }
+    priority: 1
+    max_concurrent: 3
+    daily_budget_usd: 6.00
+    total_budget_usd: 600.00
+
+  - id: agentrun_10
+    provider_type: openai_compatible
+    base_url: "${AGENTRUN_BASE_URL}"
+    api_key_env: AGENTRUN_KEY_10
+    tiers:
+      tier1_particle:
+        model: particle-1
+        daily_budget_usd: 1.00
+        prices: { input_per_mtok: 0.50, output_per_mtok: 2.00 }
+      tier2_openai:
+        model: gpt-6.2-astra
+        daily_budget_usd: 5.00
+        prices: { input_per_mtok: 2.00, cached_input_per_mtok: 0.20, output_per_mtok: 8.00 }
+    priority: 1
+    max_concurrent: 3
+    daily_budget_usd: 6.00
+    total_budget_usd: 600.00

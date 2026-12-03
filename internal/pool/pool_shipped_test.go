@@ -2,6 +2,7 @@ package pool
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"testing"
 )
@@ -10,6 +11,14 @@ import (
 // tests pin them, so an edit that weakens a cap or changes the routing shows
 // up here instead of on a bill.
 func TestShippedRosterKeepsTheAgreedAccountsAndCeilings(t *testing.T) {
+	file, err := readRoster("../../swarm/seats.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file.GlobalDailyUSD != 60.00 || file.GlobalSleepFraction != 0.95 {
+		t.Errorf("global cap = $%.2f sleeping at %.2f, want $60.00 sleeping at 0.95 ($57.00)", file.GlobalDailyUSD, file.GlobalSleepFraction)
+	}
+
 	p, err := Load("../../swarm/seats.yaml")
 	if err != nil {
 		t.Fatal(err)
@@ -17,42 +26,59 @@ func TestShippedRosterKeepsTheAgreedAccountsAndCeilings(t *testing.T) {
 	defer p.Close()
 
 	accounts := map[string]Account{}
-	slots, dailyTotal := 0, 0.0
+	slots := 0
+	var daily, total, tier1, tier2 float64
 	for _, a := range p.ListAccounts() {
 		accounts[a.ID] = a
 		slots += a.MaxConcurrent
-		dailyTotal += a.DailyBudgetUSD
-	}
-	if len(accounts) != 4 {
-		t.Fatalf("accounts = %d, want vibe_1 and agentrun_1..3", len(accounts))
-	}
-	if slots != 12 {
-		t.Errorf("request slots = %d, want 12", slots)
-	}
-	if math.Abs(dailyTotal-28.35) > 1e-9 {
-		t.Errorf("daily caps add up to $%.2f, want $28.35 (4.80 + 3 x 7.85)", dailyTotal)
+		daily += a.DailyBudgetUSD
+		total += a.TotalBudgetUSD
+		tier1 += a.Tiers[TierVolume].DailyBudgetUSD
+		tier2 += a.Tiers[TierBrain].DailyBudgetUSD
 	}
 
-	vibe := accounts["vibe_1"]
-	if vibe.DailyBudgetUSD != 4.80 || vibe.TotalBudgetUSD != 144.00 || vibe.Priority != 1 {
-		t.Errorf("vibe_1 = %+v, want $4.80/day, $144 in all, first in line", vibe)
+	if len(accounts) != 10 {
+		t.Fatalf("accounts = %d, want agentrun_1..10", len(accounts))
 	}
-	if _, serves := vibe.Tiers[TierBrain]; serves || len(vibe.Tiers) != 1 {
-		t.Errorf("vibe_1 serves %v, want the volume tier only", vibe.Tiers)
+	if _, stillThere := accounts["vibe_1"]; stillThere {
+		t.Error("vibe_1 must be gone from the shipped roster")
+	}
+	if slots != 30 {
+		t.Errorf("request slots = %d, want 30 (10 accounts x 3), enough for 24 workers", slots)
+	}
+	for name, got := range map[string]struct{ got, want float64 }{
+		"daily caps":      {daily, 60.00},
+		"tier1_particle":  {tier1, 10.00},
+		"tier2_openai":    {tier2, 50.00},
+		"total (90 days)": {total, 6000.00},
+	} {
+		if math.Abs(got.got-got.want) > 1e-9 {
+			t.Errorf("%s add up to $%.2f, want $%.2f", name, got.got, got.want)
+		}
 	}
 
-	for _, id := range []string{"agentrun_1", "agentrun_2", "agentrun_3"} {
-		a := accounts[id]
-		if a.DailyBudgetUSD != 7.85 || a.TotalBudgetUSD != 706.50 || a.Priority <= vibe.Priority {
-			t.Errorf("%s = %+v, want $7.85/day, $706.50 in all, after vibe_1", id, a)
+	for n := 1; n <= 10; n++ {
+		id := fmt.Sprintf("agentrun_%d", n)
+		a, ok := accounts[id]
+		if !ok {
+			t.Fatalf("%s is missing", id)
 		}
-		_, volume := a.Tiers[TierVolume]
-		_, brain := a.Tiers[TierBrain]
-		if !volume || !brain {
-			t.Errorf("%s serves %v, want both tiers", id, a.Tiers)
+		if a.DailyBudgetUSD != 6.00 || a.TotalBudgetUSD != 600.00 || a.APIKeyEnv != fmt.Sprintf("AGENTRUN_KEY_%d", n) {
+			t.Errorf("%s = $%.2f/day, $%.2f total, key %s; want $6/day, $600 total, AGENTRUN_KEY_%d", id, a.DailyBudgetUSD, a.TotalBudgetUSD, a.APIKeyEnv, n)
+		}
+		cheap, brain := a.Tiers[TierVolume], a.Tiers[TierBrain]
+		if cheap.Model != "particle-1" || cheap.DailyBudgetUSD != 1.00 {
+			t.Errorf("%s tier1_particle = %+v, want particle-1 at $1.00/day", id, cheap)
+		}
+		wantModel := "gpt-6.2-sol"
+		if n > 5 {
+			wantModel = "gpt-6.2-astra"
+		}
+		if brain.Model != wantModel || brain.DailyBudgetUSD != 5.00 {
+			t.Errorf("%s tier2_openai = %+v, want %s at $5.00/day", id, brain, wantModel)
 		}
 	}
-	if p.ListSeats() == nil || len(p.ListSeats()) != 20 {
+	if len(p.ListSeats()) != 20 {
 		t.Errorf("seats = %d, want the 20 command-line seats kept", len(p.ListSeats()))
 	}
 }
@@ -68,10 +94,9 @@ func TestShippedRosterCannotSpendMoreThanItsDailyCapsInOneDay(t *testing.T) {
 	}
 	defer p.Close()
 
-	// Big requests keep the test quick: the ledger applies the same arithmetic
-	// to any size, and fewer, larger requests reach the ceiling sooner.
-	const promptTokens, completionTokens = 100_000, 20_000
-	spent := 0.0
+	const promptTokens, completionTokens = 20_000, 4_000
+	spentOn := map[Tier]float64{}
+	spent, sawSleep := 0.0, false
 	for _, account := range p.ListAccounts() {
 		for tier := range account.Tiers {
 			for requests := 0; ; requests++ {
@@ -84,6 +109,7 @@ func TestShippedRosterCannotSpendMoreThanItsDailyCapsInOneDay(t *testing.T) {
 					if !errors.As(err, &budget) {
 						t.Fatalf("%s/%s: %v, want a budget refusal", account.ID, tier, err)
 					}
+					sawSleep = sawSleep || budget.Scope == "sleep"
 					break
 				}
 				cost, err := r.Settle(Usage{PromptTokens: promptTokens, CompletionTokens: completionTokens})
@@ -91,15 +117,19 @@ func TestShippedRosterCannotSpendMoreThanItsDailyCapsInOneDay(t *testing.T) {
 					t.Fatal(err)
 				}
 				spent += cost
+				spentOn[tier] += cost
 			}
 		}
 	}
 
-	if spent > 28.35+1e-9 {
-		t.Errorf("one day cost $%.4f, the caps allow $28.35", spent)
+	if spent > 60.00+1e-9 {
+		t.Errorf("one day cost $%.4f, the global cap is $60.00", spent)
 	}
-	if spent < 20 {
-		t.Errorf("only $%.2f was spent before refusals: the loop did not really test the ceiling", spent)
+	if spent < 57.00 || !sawSleep {
+		t.Errorf("one day cost $%.2f (sleep seen: %v): the loop should reach the $57.00 sleep line", spent, sawSleep)
+	}
+	if spentOn[TierVolume] > 10.00+1e-9 || spentOn[TierBrain] > 50.00+1e-9 {
+		t.Errorf("by tier: $%.2f on tier1_particle (cap $10), $%.2f on tier2_openai (cap $50)", spentOn[TierVolume], spentOn[TierBrain])
 	}
 	for _, a := range p.ListAccounts() {
 		if a.SpentTodayUSD > a.DailyBudgetUSD+1e-9 {
