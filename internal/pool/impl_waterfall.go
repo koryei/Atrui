@@ -83,6 +83,7 @@ func (r *registry) attachAccounts(file roster, db *sql.DB) error {
 	if err != nil {
 		return err
 	}
+	spending.setSleepFraction(file.GlobalSleepFraction)
 
 	book := &accountBook{
 		now: r.now, db: db, ledger: spending,
@@ -188,6 +189,16 @@ func (b *accountBook) pick(tier Tier, now time.Time, spend map[string]spendSumma
 	return best
 }
 
+// asleep says whether the accounts together have spent enough today to reach
+// the global sleep threshold.
+func (b *accountBook) asleep(spend map[string]spendSummary) bool {
+	var all int64
+	for _, s := range spend {
+		all += s.todayMicro
+	}
+	return b.ledger.asleep(all)
+}
+
 // lease books one slot on the account for the route's ticket.
 func (b *accountBook) lease(s *accountState, route Route, tier Tier, now time.Time) Lease {
 	b.picks++
@@ -220,6 +231,9 @@ func (b *accountBook) acquireLocked(route Route) (Lease, error) {
 	spend, err := b.ledger.spendByAccount()
 	if err != nil {
 		return Lease{}, fmt.Errorf("read spending: %w", err)
+	}
+	if b.asleep(spend) {
+		return Lease{}, ErrNoAccountAvailable // the day's money is nearly gone; everything rests until midnight UTC
 	}
 	chosen := b.pick(tier, now, spend)
 	if chosen == nil {
@@ -317,9 +331,14 @@ func (r *registry) ListAccounts() []Account {
 
 	now := b.now()
 	spend, _ := b.ledger.spendByAccount() // a failed read only blanks the display; Reserve still enforces the ceilings
+	asleep := b.asleep(spend)
 	out := make([]Account, 0, len(b.order))
 	for _, id := range b.order {
-		out = append(out, b.snapshot(b.states[id], now, spend[id]))
+		view := b.snapshot(b.states[id], now, spend[id])
+		if asleep {
+			view.State = StateBudgetPaused // all accounts rest together until the next UTC day
+		}
+		out = append(out, view)
 	}
 	return out
 }
