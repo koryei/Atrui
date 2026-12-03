@@ -108,7 +108,7 @@ func (r *gatewayRun) loop(ctx context.Context) (Result, error) {
 		if err := ctx.Err(); err != nil {
 			return r.interrupted(err)
 		}
-		if err := fitContext(r.msgs, r.toolsTokens, budget); err != nil {
+		if err := checkFits(r.msgs, r.toolsTokens, budget); err != nil {
 			return r.failure(err.Error()), nil
 		}
 
@@ -129,6 +129,7 @@ func (r *gatewayRun) loop(ctx context.Context) (Result, error) {
 
 		reply, err := r.client.complete(ctx, chatRequest{
 			Model: r.req.Model, Messages: r.msgs, Tools: r.specs, ToolChoice: "auto", MaxAnswerTokens: r.limits.MaxCompletionTokens,
+			PromptCacheKey: r.req.CacheKey,
 		})
 		r.requests++
 		if err != nil {
@@ -173,7 +174,8 @@ func (r *gatewayRun) runTools(ctx context.Context, calls []toolCall) {
 			out = toolErrorPrefix + "the output limit for this turn was reached; ask again next turn"
 		default:
 			out = r.tools.call(ctx, call.Function.Name, call.Function.Arguments)
-			out = cutUTF8(out, budget)
+			// Cut once, now: the message is never edited after it is added.
+			out = cutUTF8(out, min(budget, maxToolMessageBytes))
 			budget -= len(out)
 		}
 		fmt.Fprintf(&r.log, "turn %d: %s %s\n", r.requests, call.Function.Name, firstLine(out))

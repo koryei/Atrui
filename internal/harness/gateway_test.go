@@ -318,50 +318,61 @@ func TestGatewayNeverRevealsTheKeyInResults(t *testing.T) {
 	}
 }
 
-func TestGatewayKeepsEveryRequestUnderTheContextLimit(t *testing.T) {
-	// A big file and a big spec: the agent keeps re-reading the file.
+func TestGatewayHistoryIsAppendOnly(t *testing.T) {
+	// The agent keeps re-reading a big file until the conversation is full.
 	var script []scripted
-	for i := 0; i < 8; i++ {
-		script = append(script, toolsAsk([2]string{"read_file", `{"path":"big.txt"}`}, [2]string{"read_file", `{"path":"big.txt","offset":6000}`}))
+	for i := 0; i < 30; i++ {
+		script = append(script, toolsAsk([2]string{"read_file", `{"path":"big.txt"}`}))
 	}
 	script = append(script, answer("done"))
 	api := newFakeAPI(t, script...)
 	req, dir := gatewayRequest(t, api, &fakeMeter{})
 	must(t, os.WriteFile(filepath.Join(dir, "big.txt"), []byte(strings.Repeat("line of text\n", 3000)), 0o644))
-	var spec strings.Builder
-	for i := 0; i < 400; i++ {
-		fmt.Fprintf(&spec, "## Section %d\nThe first line of section %d.\nMore detail that must not be sent %d.\n\n", i, i, i)
-	}
-	must(t, os.WriteFile(filepath.Join(dir, "SPEC.md"), []byte(spec.String()), 0o644))
-	req.Limits = Limits{MaxTurns: 20}
+	req.Limits = Limits{MaxTurns: 40}
+	req.CacheKey = "atrui/p/internal/pool"
 
 	res := runGateway(t, req)
-	if !res.Success {
-		t.Fatalf("result = %+v", res)
+	if res.Success || !strings.Contains(res.Summary, "context limit") {
+		t.Fatalf("a run that outgrew its context should stop with a reason; got %+v", res)
 	}
 
-	for i, r := range api.requests() {
-		if tokens := conversationTokens(r.Messages, estimateTokens(fmt.Sprint(newToolbox(dir, req.FileScope, req.Check).specs()))); tokens > DefaultLimits.MaxContextTokens-DefaultLimits.MaxCompletionTokens {
-			t.Errorf("request %d carried about %d tokens, over the limit", i, tokens)
+	// Every request starts with exactly the messages of the one before it.
+	reqs := api.requests()
+	if len(reqs) < 2 {
+		t.Fatalf("only %d requests", len(reqs))
+	}
+	for i := 1; i < len(reqs); i++ {
+		prev, cur := reqs[i-1].Messages, reqs[i].Messages
+		if len(cur) <= len(prev) {
+			t.Fatalf("request %d did not grow", i)
+		}
+		for j := range prev {
+			a, _ := json.Marshal(prev[j])
+			b, _ := json.Marshal(cur[j])
+			if string(a) != string(b) {
+				t.Fatalf("request %d rewrote message %d", i, j)
+			}
 		}
 	}
-	first := *api.requests()[0].Messages[1].Content
-	if !strings.Contains(first, "## Section 0") || strings.Contains(first, "must not be sent") {
-		t.Errorf("the spec should be summarised by headings and first lines only")
-	}
-	if len(first) > maxSpecBytes+2000 {
-		t.Errorf("the ticket message is %d bytes", len(first))
-	}
-	// Old tool output was replaced by notes once it was no longer needed.
-	lastMsgs := api.requests()[len(api.requests())-1].Messages
-	trimmed := 0
-	for _, m := range lastMsgs {
-		if m.Role == "tool" && *m.Content == removedOutput {
-			trimmed++
+	for _, m := range reqs[len(reqs)-1].Messages {
+		if m.Role == "tool" && len(*m.Content) > maxToolMessageBytes+3 {
+			t.Errorf("a tool answer of %d bytes was added uncut", len(*m.Content))
 		}
 	}
-	if trimmed == 0 {
-		t.Error("no old tool output was trimmed, so the context could not have stayed small")
+	if reqs[0].PromptCacheKey != "atrui/p/internal/pool" {
+		t.Errorf("prompt_cache_key = %q", reqs[0].PromptCacheKey)
+	}
+}
+
+func TestGatewaySystemPrefixReplacesInstructions(t *testing.T) {
+	api := newFakeAPI(t, answer("done"))
+	req, dir := gatewayRequest(t, api, &fakeMeter{})
+	must(t, os.WriteFile(filepath.Join(dir, "SPEC.md"), []byte("# Spec\nline\n"), 0o644))
+	req.SystemPrefix = "FROZEN PREFIX"
+	runGateway(t, req)
+	msgs := api.requests()[0].Messages
+	if *msgs[0].Content != "FROZEN PREFIX" || strings.Contains(*msgs[1].Content, "Project spec") {
+		t.Fatalf("messages = %q / %q", *msgs[0].Content, *msgs[1].Content)
 	}
 }
 

@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -162,38 +163,23 @@ func TestSpecSummaryKeepsHeadingsAndFirstLinesOnly(t *testing.T) {
 	}
 }
 
-func TestFitContextTrimsOldestFirstAndKeepsTheLatestTurn(t *testing.T) {
+func TestCheckFitsNeverRewritesMessages(t *testing.T) {
 	big := strings.Repeat("y", 3000)
 	msgs := []chatMessage{
 		{Role: "system", Content: text("sys")},
 		{Role: "user", Content: text("task")},
 		{Role: "assistant", ToolCalls: []toolCall{{ID: "1"}}},
-		{Role: "tool", ToolCallID: "1", Content: text(big)}, // old
-		{Role: "assistant", ToolCalls: []toolCall{{ID: "2"}}},
-		{Role: "tool", ToolCallID: "2", Content: text(big)}, // latest turn
+		{Role: "tool", ToolCallID: "1", Content: text(big)},
 	}
-	msgs[2].ToolCalls[0].Function.Arguments = `{"content":"` + big + `"}`
-
-	// Old content (about 2,000 tokens) must go, but not the latest turn.
-	budget := conversationTokens(msgs, 0) - 1500
-	if err := fitContext(msgs, 0, budget); err != nil {
-		t.Fatal(err)
+	if err := checkFits(msgs, 0, conversationTokens(msgs, 0)); err != nil {
+		t.Fatalf("a conversation exactly at the limit was refused: %v", err)
 	}
-	if !strings.Contains(msgs[2].ToolCalls[0].Function.Arguments, "omitted") {
-		t.Error("the old, large tool arguments should have been replaced")
+	err := checkFits(msgs, 0, 10)
+	if !errors.Is(err, errContextFull) {
+		t.Fatalf("err = %v, want errContextFull", err)
 	}
-	if *msgs[3].Content != removedOutput {
-		t.Error("the oldest tool output should have been trimmed")
-	}
-	if *msgs[5].Content != big {
-		t.Error("the latest tool output must be kept")
-	}
-	if msgs[0].Content == nil || *msgs[1].Content != "task" {
-		t.Error("instructions and task must never be trimmed")
-	}
-
-	if err := fitContext(msgs, 0, 10); err == nil {
-		t.Error("an impossible budget should be reported, not ignored")
+	if *msgs[3].Content != big {
+		t.Error("checkFits changed a message")
 	}
 }
 
