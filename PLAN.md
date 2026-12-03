@@ -72,7 +72,7 @@ Done: provider type, dollar-based ledger (`ReserveRun` / `SettleUSD`), per-tier 
   The local `acceptance_cmd` stays the real gate.
 - 429 and budget errors return at once (no waiting), so the pool rotates accounts in well under a second.
 
-## Pass 7 - Agent CLI & event bus, silent workers, cache prefix, many projects, TUI (in progress)
+## Pass 7 - Agent CLI & event bus, silent workers, cache prefix, many projects, TUI (done, in PR)
 Branch `feat/pass7-cli-bus-tui`. Built in five slices, each its own run of atomic commits
 (contract, implementation, wiring, tests) with `gofmt`, `go vet` and `CGO_ENABLED=0 go test -race ./...` green after each.
 
@@ -128,6 +128,15 @@ Branch `feat/pass7-cli-bus-tui`. Built in five slices, each its own run of atomi
   bar `:goal`, `:budget`, `:project`). `atrui start --headless` (and any non-terminal run) keeps today's plain output.
 - KPIs computed from the bus event log: cache hit %, $/commit, commits/hour, first-pass merge rate, lines +/-,
   spend per project. Shown in the TUI and on the :3000 dashboard.
+
+### Pass 7 status
+All five slices are built and tested with stand-ins. Differences from the design above:
+- `atrui done` verifies (gofmt, vet, acceptance) and records the commit message; the ff-merge onto `stage`, push and
+  promotion happen when the agent's run ends, through the same gated merge as every other ticket.
+- The KPI maths lives in `internal/kpi`; `web.Status` gained `Projects` and `KPIs`.
+- Not verified live: `gh pr create`, pushing `stage`, the hosted AgentRun reasoning field, the TUI on a real terminal.
+- Groundbox QA routing: `projects.Project.Groundbox` / `pass7.Groundbox` exist, nothing acts on them (T-010).
+- Per-project workers: each project's loop gets `--workers` workers; shared accounts cap real concurrency.
 
 ## Next
 - Run the v1.0 board: `cp .env.example .env`, fill in the keys, `atrui start`.
