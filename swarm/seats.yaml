@@ -5,9 +5,11 @@
 # in a reserve seat so work never stops.
 #
 # This file holds NO credentials. Each seat points at its own private "home"
-# folder, and the login for that seat lives inside that folder. Create it once:
-#   Codex seats:  CODEX_HOME=<home> codex login
-#   Claude seats: CLAUDE_CONFIG_DIR=<home> claude login
+# folder, and the login for that seat lives inside that folder. Log each seat in
+# once; this creates the folder and opens the provider's sign-in:
+#   atrui seats login <seat-id>
+# (by hand that is: Codex seats  CODEX_HOME=<home> codex login
+#                   Claude seats CLAUDE_CONFIG_DIR=<home> claude auth login)
 #
 # Roles:
 #   orchestrator  plans the work and splits it into tickets
