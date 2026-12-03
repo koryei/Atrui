@@ -10,13 +10,13 @@ import (
 func TestStatusCarriesAccountBudgetsAndRouting(t *testing.T) {
 	want := Status{
 		Accounts: []AccountView{{
-			ID: "vibe_1", Tiers: []string{"tier1_volume"}, State: "ready", InFlight: 1, MaxConcurrent: 3,
+			ID: "vibe_1", Tiers: []string{"tier1_particle"}, State: "ready", InFlight: 1, MaxConcurrent: 3,
 			DailyBudgetUSD: 4.8, SpentTodayUSD: 1.5, RemainingTodayUSD: 3.3,
 			TotalBudgetUSD: 144, SpentTotalUSD: 10, RemainingTotalUSD: 134, BurnPerDayUSD: 2, DaysLeftAtBurn: 67,
 		}},
 		Budget:       BudgetView{RemainingTodayUSD: 3.3, RemainingTotalUSD: 134, BurnPerDayUSD: 2},
-		Routing:      []RoutingView{{Tier: "tier1_volume", Rule: "dev", Steps: []RoutingStep{{AccountID: "vibe_1", Model: "m", Priority: 1, State: "ready"}}}},
-		ActiveRoutes: []ActiveRouteView{{TicketID: "T-1", AccountID: "vibe_1", Tier: "tier1_volume", Model: "m", Since: time.Date(2026, 1, 1, 9, 0, 0, 0, time.UTC)}},
+		Routing:      []RoutingView{{Tier: "tier1_particle", Rule: "dev", Steps: []RoutingStep{{AccountID: "vibe_1", Model: "m", Priority: 1, State: "ready"}}}},
+		ActiveRoutes: []ActiveRouteView{{TicketID: "T-1", AccountID: "vibe_1", Tier: "tier1_particle", Model: "m", Since: time.Date(2026, 1, 1, 9, 0, 0, 0, time.UTC)}},
 	}
 	srv := startTestServer(t, fakeProvider{status: want})
 

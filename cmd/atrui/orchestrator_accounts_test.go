@@ -25,7 +25,7 @@ accounts:
     provider_type: openai_compatible
     base_url: https://vibe.example.test/v1
     api_key_env: VIBE_API_KEY
-    tier: tier1_volume
+    tier: tier1_particle
     model: cheap-model
     prices: { input_per_mtok: 1, output_per_mtok: 2 }
     priority: 1
@@ -37,8 +37,8 @@ accounts:
     base_url: https://agentrun.example.test/v1
     api_key_env: AGENTRUN_API_KEY_1
     tiers:
-      tier1_volume: { model: volume-1, prices: { input_per_mtok: 1, output_per_mtok: 2 } }
-      tier2_brain:  { model: brain-1,  prices: { input_per_mtok: 5, output_per_mtok: 10 } }
+      tier1_particle: { model: volume-1, prices: { input_per_mtok: 1, output_per_mtok: 2 } }
+      tier2_openai:  { model: brain-1,  prices: { input_per_mtok: 5, output_per_mtok: 10 } }
     priority: 2
     max_concurrent: 1
     daily_budget_usd: 1
@@ -48,8 +48,8 @@ accounts:
     base_url: https://agentrun.example.test/v1
     api_key_env: AGENTRUN_API_KEY_2
     tiers:
-      tier1_volume: { model: volume-2, prices: { input_per_mtok: 1, output_per_mtok: 2 } }
-      tier2_brain:  { model: brain-2,  prices: { input_per_mtok: 5, output_per_mtok: 10 } }
+      tier1_particle: { model: volume-2, prices: { input_per_mtok: 1, output_per_mtok: 2 } }
+      tier2_openai:  { model: brain-2,  prices: { input_per_mtok: 5, output_per_mtok: 10 } }
     priority: 2
     max_concurrent: 1
     daily_budget_usd: 1

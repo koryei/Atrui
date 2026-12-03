@@ -134,8 +134,8 @@ type Tier string
 // The two tiers. Everyday work uses the volume tier; the brain tier is kept
 // for orchestration and for tickets that already failed once.
 const (
-	TierVolume Tier = "tier1_volume"
-	TierBrain  Tier = "tier2_brain"
+	TierVolume Tier = "tier1_particle"
+	TierBrain  Tier = "tier2_openai"
 )
 
 // ProviderType says how an account is reached.

@@ -38,7 +38,7 @@ func TestDashboardStatusShowsBudgetsRoutingAndActiveRoutes(t *testing.T) {
 	if status.Budget.DailyBudgetUSD != 0.25 || status.Budget.SpentTodayUSD != 0.02 {
 		t.Errorf("budget = %+v", status.Budget)
 	}
-	if len(status.Routing) != 2 || status.Routing[0].Tier != "tier1_volume" || len(status.Routing[0].Steps) != 2 {
+	if len(status.Routing) != 2 || status.Routing[0].Tier != "tier1_particle" || len(status.Routing[0].Steps) != 2 {
 		t.Fatalf("routing = %+v", status.Routing)
 	}
 	// vibe_1 (priority 1) is tried before agentrun_1 (priority 2).
@@ -46,7 +46,7 @@ func TestDashboardStatusShowsBudgetsRoutingAndActiveRoutes(t *testing.T) {
 		t.Errorf("first step = %+v", first)
 	}
 	// Only agentrun_1 serves the brain tier.
-	if brain := status.Routing[1]; brain.Tier != "tier2_brain" || len(brain.Steps) != 1 || brain.Steps[0].AccountID != "agentrun_1" {
+	if brain := status.Routing[1]; brain.Tier != "tier2_openai" || len(brain.Steps) != 1 || brain.Steps[0].AccountID != "agentrun_1" {
 		t.Errorf("brain tier = %+v", brain)
 	}
 	if len(status.ActiveRoutes) != 1 || status.ActiveRoutes[0].TicketID != "T-1" || status.ActiveRoutes[0].AccountID != "vibe_1" {

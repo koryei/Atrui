@@ -19,7 +19,7 @@ accounts:
     provider_type: openai_compatible
     base_url: "${VIBE_BASE_URL}"
     api_key_env: VIBE_API_KEY
-    tier: tier1_volume
+    tier: tier1_particle
     model: "${VIBE_MODEL}"
     prices: { input_per_mtok: 1, output_per_mtok: 2 }
     priority: 1
@@ -31,8 +31,8 @@ accounts:
     base_url: "${AGENTRUN_BASE_URL}"
     api_key_env: AGENTRUN_API_KEY_1
     tiers:
-      tier1_volume: { model: volume-model, prices: { input_per_mtok: 1, output_per_mtok: 2 } }
-      tier2_brain:  { model: brain-model,  prices: { input_per_mtok: 5, output_per_mtok: 10 } }
+      tier1_particle: { model: volume-model, prices: { input_per_mtok: 1, output_per_mtok: 2 } }
+      tier2_openai:  { model: brain-model,  prices: { input_per_mtok: 5, output_per_mtok: 10 } }
     priority: 2
     max_concurrent: 3
     daily_budget_usd: 0.20
