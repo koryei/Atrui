@@ -29,6 +29,7 @@ type fakeAgentRun struct {
 	onCreateAgent func(n int) (status int, body any) // nil: create it
 	onStartRun    func(n int) (status int, body any) // nil: accept the run
 	onReserveFile func(n int) (status int, body any) // nil: reserve the file
+	maxFiles      int                                // when set, GET /capabilities says a run may carry this many files
 	mintAgentIDs  bool                               // answer with an id of the server's own, not the one asked for
 	onPoll        func(n int) map[string]any         // nil: the run is completed
 	outFiles      map[string]string                  // files the run "wrote"
@@ -113,6 +114,8 @@ func (f *fakeAgentRun) serveAPI(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, f.redirectAgent, http.StatusTemporaryRedirect)
 	case r.Method == http.MethodPost && path == "/agents":
 		f.createAgent(w, r)
+	case r.Method == http.MethodGet && path == "/capabilities" && f.maxFiles > 0:
+		writeJSON(w, http.StatusOK, map[string]any{"limits": map[string]any{"max_files_per_run": f.maxFiles}})
 	case r.Method == http.MethodGet && strings.HasPrefix(path, "/agents/") && strings.Count(path, "/") == 2:
 		f.getAgent(w, strings.TrimPrefix(path, "/agents/"))
 	case r.Method == http.MethodPost && path == "/files":

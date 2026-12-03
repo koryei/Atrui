@@ -1,0 +1,175 @@
+package harness
+
+import (
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// Hosted AgentRun first shows a finished run's whole spending cap as "held",
+// then settles to the real charge a little later. These tests check that Atrui
+// books the settled figure and not the hold.
+
+func runWithCost(state string, usd any) map[string]any {
+	run := completedRun(0)
+	run["cost"] = map[string]any{"usd": usd, "basis": "charge", "charge_state": state,
+		"tokens": map[string]any{"input": 1000, "output": 200, "cache_read": 0, "cache_write": 0, "requests": 4}}
+	return run
+}
+
+func TestAgentRunBooksTheSettledChargeNotTheHold(t *testing.T) {
+	f := newFakeAgentRun(t)
+	f.onPoll = func(n int) map[string]any {
+		if n <= 2 {
+			return runWithCost("held", 0.5) // the hold is the whole cap
+		}
+		return runWithCost("settled", 0.107144)
+	}
+	meter := newRunMeter(t, 5)
+
+	res := mustRun(t, quickAdapter(), agentRunRequest(f, meter, ticketFolder(t)))
+
+	if !res.Success {
+		t.Fatalf("not successful: %s", res.Summary)
+	}
+	if !slices.Equal(meter.settled, []float64{0.107144}) || res.CostUSD != 0.107144 {
+		t.Errorf("settled = %v, cost = %v, want the settled 0.107144 and not the 0.5 hold", meter.settled, res.CostUSD)
+	}
+}
+
+func TestAgentRunBooksNothingWhenTheChargeIsReleased(t *testing.T) {
+	f := newFakeAgentRun(t)
+	f.onPoll = func(int) map[string]any { return runWithCost("released", nil) }
+	meter := newRunMeter(t, 5)
+
+	res := mustRun(t, quickAdapter(), agentRunRequest(f, meter, ticketFolder(t)))
+
+	if !slices.Equal(meter.settled, []float64{0}) || res.CostUSD != 0 {
+		t.Errorf("settled = %v, cost = %v, want 0: AgentRun released the hold", meter.settled, res.CostUSD)
+	}
+}
+
+func TestAgentRunBooksTheFullCapWhenTheChargeNeverSettles(t *testing.T) {
+	f := newFakeAgentRun(t)
+	f.onPoll = func(int) map[string]any { return runWithCost("held", 0.5) }
+	meter := newRunMeter(t, 5)
+
+	res := mustRun(t, quickAdapter(), agentRunRequest(f, meter, ticketFolder(t)))
+
+	if !slices.Equal(meter.settled, []float64{0.5}) {
+		t.Errorf("settled = %v, want the full 0.5 cap: the charge never settled", meter.settled)
+	}
+	if !strings.Contains(res.Summary, "full cap was booked") {
+		t.Errorf("summary = %q, want it to say the full cap was booked", res.Summary)
+	}
+}
+
+func TestAgentRunShowsWhatAgentRunSuggestsWhenARunFails(t *testing.T) {
+	f := newFakeAgentRun(t)
+	f.onPoll = func(int) map[string]any {
+		run := workingRun()
+		run["status"] = "failed"
+		run["error"] = map[string]any{
+			"code": "agent_not_runnable", "message": "The agent's install refused this run's request.",
+			"retryable": false, "next_action": map[string]any{"type": "request", "hint": "reduce the number of files"},
+		}
+		run["cost"] = map[string]any{"usd": 0, "basis": "charge", "charge_state": "released"}
+		return run
+	}
+
+	res := mustRun(t, quickAdapter(), agentRunRequest(f, newRunMeter(t, 5), ticketFolder(t)))
+
+	if res.Success || !strings.Contains(res.Summary, "agent_not_runnable") || !strings.Contains(res.Summary, "reduce the number of files") {
+		t.Errorf("summary = %q, want the error code and AgentRun's own advice", res.Summary)
+	}
+}
+
+// ---- the file allowance -------------------------------------------------
+
+func manyFiles(t *testing.T, n int) string {
+	t.Helper()
+	dir := t.TempDir()
+	files := map[string]string{}
+	for i := 1; i <= n; i++ {
+		files[fmt.Sprintf("pkg/file_%02d.go", i)] = fmt.Sprintf("package pkg // %d\n", i)
+	}
+	files["README.md"] = "# project\n"
+	writeTree(t, dir, files)
+	return dir
+}
+
+func TestAgentRunNeverSendsMoreFilesThanTheServiceAllows(t *testing.T) {
+	f := newFakeAgentRun(t)
+	f.maxFiles = 5
+	req := agentRunRequest(f, newRunMeter(t, 5), manyFiles(t, 30))
+	req.FileScope = []string{"pkg/"}
+	req.Prompt = "Change pkg/file_27.go to add a comment."
+
+	res := mustRun(t, quickAdapter(), req)
+
+	if !res.Success {
+		t.Fatalf("not successful: %s", res.Summary)
+	}
+	f.snapshot(func() {
+		if len(f.fileRequests) != 5 {
+			t.Errorf("files sent = %d, want exactly the 5 the service allows (4 of the ticket's plus the context file)", len(f.fileRequests))
+		}
+		if _, sent := f.uploaded["pkg/file_27.go"]; !sent {
+			t.Errorf("the file the ticket names was not sent; sent: %v", keys(f.uploaded))
+		}
+		input, _ := f.runBodies[0]["input"].(map[string]any)
+		content, _ := input["content"].(string)
+		if !strings.Contains(content, "could not be sent") || !strings.Contains(content, "pkg/file_30.go") {
+			t.Errorf("the agent was not told which files were left out:\n%s", content)
+		}
+	})
+}
+
+func TestAgentRunKeepsToTwentyFilesWhenTheServiceCannotBeAsked(t *testing.T) {
+	f := newFakeAgentRun(t) // no /capabilities route: the fake answers 404
+	req := agentRunRequest(f, newRunMeter(t, 5), manyFiles(t, 30))
+	req.FileScope = []string{"pkg/"}
+
+	mustRun(t, quickAdapter(), req)
+
+	f.snapshot(func() {
+		if len(f.fileRequests) != 20 {
+			t.Errorf("files sent = %d, want 20, the hosted service's known allowance", len(f.fileRequests))
+		}
+	})
+}
+
+func TestFilesTheAgentNeverSawAreNotOverwritten(t *testing.T) {
+	f := newFakeAgentRun(t)
+	f.outFiles = map[string]string{"pkg/seen.go": "package pkg // new\n", "pkg/unseen.go": "package pkg // blank\n"}
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{"pkg/seen.go": "package pkg // old\n", "pkg/unseen.go": "package pkg // precious\n"})
+
+	report, err := fetchChangesExcept(t.Context(), fetchClient(t, f), "run_1", dir, []string{"pkg/"}, []string{"pkg/unseen.go"}, 0, 0)
+
+	must(t, err)
+	if got := readFile(t, filepath.Join(dir, "pkg/unseen.go")); got != "package pkg // precious\n" {
+		t.Errorf("a file the agent never saw was overwritten: %q", got)
+	}
+	if !slices.Equal(report.written, []string{"pkg/seen.go"}) || !slices.Equal(report.ignored, []string{"pkg/unseen.go"}) {
+		t.Errorf("written = %v, ignored = %v", report.written, report.ignored)
+	}
+}
+
+func TestFitToKeepsAPlaceForTheContextFile(t *testing.T) {
+	up := uploads{context: []byte("ctx")}
+	for _, n := range []string{"a.go", "b.go", "c.go"} {
+		up.scoped = append(up.scoped, projectFile{rel: n, data: []byte("x")})
+	}
+
+	fitted := up.fitTo(3, "edit c.go")
+
+	if len(fitted.scoped) != 2 || fitted.scoped[0].rel != "c.go" || !slices.Equal(fitted.unsent, []string{"b.go"}) {
+		t.Errorf("scoped = %v, unsent = %v, want c.go (named in the ticket) first, then a.go; b.go left out", fitted.scoped, fitted.unsent)
+	}
+	if len(fitted.context) == 0 {
+		t.Error("the context file was dropped although there was room for it")
+	}
+}
