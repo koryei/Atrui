@@ -57,15 +57,15 @@ func (r *ticketRun) finish() {
 		}
 	}
 	if r.holding {
-		if err := r.o.pool.ReleaseSeat(r.seat.ID); err != nil {
-			r.o.logf("ticket %s: could not release seat %s: %v", r.ticket.ID, r.seat.ID, err)
+		if err := r.releaseHeld(); err != nil {
+			r.o.logf("ticket %s: could not release %s: %v", r.ticket.ID, r.holder(), err)
 		}
 	}
 }
 
 func (r *ticketRun) execute(ctx context.Context) {
 	o, t := r.o, r.ticket
-	o.logf("ticket %s: started on seat %s (%s)", t.ID, r.seat.ID, r.seat.Role)
+	o.logf("ticket %s: started on %s", t.ID, r.holder())
 
 	env, err := o.env.CreateEnv(ctx, sandbox.Spec{TicketID: t.ID, FileScope: t.FileScope})
 	switch {
@@ -92,6 +92,9 @@ func (r *ticketRun) execute(ctx context.Context) {
 // returns true when the agent finished successfully; in every other case the
 // ticket has already been dealt with (requeued, failed or blocked).
 func (r *ticketRun) runAgent(ctx context.Context) bool {
+	if r.lease != nil {
+		return r.runOnAccount(ctx)
+	}
 	o, t := r.o, r.ticket
 
 	for swaps := 0; ; {
