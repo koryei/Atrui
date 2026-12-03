@@ -51,6 +51,14 @@ type Limits struct {
 // Go ticket and still stop a loop that has gone wrong.
 var DefaultLimits = Limits{MaxTurns: 15, MaxCostUSD: 1.00, MaxContextTokens: 8000, MaxCompletionTokens: 1500}
 
+// Gate limits how many test commands run at the same time across the whole
+// program, so that many agents checking their work in parallel cannot use up
+// the machine's memory. Acquire waits for a free place (or for ctx to end) and
+// returns the function that gives the place back.
+type Gate interface {
+	Acquire(ctx context.Context) (release func(), err error)
+}
+
 // Usage is what one request consumed, as reported by the provider.
 type Usage struct {
 	PromptTokens     int
@@ -112,6 +120,9 @@ type Request struct {
 	FileScope []string
 	// Check is the acceptance command the agent may run to test its work.
 	Check string
+	// TestGate, when set, makes the run_check tool wait for a free place
+	// before it starts the acceptance command.
+	TestGate Gate
 	// Meter pays for every request; it is required.
 	Meter Meter
 	// Limits override DefaultLimits (zero fields keep the default).
