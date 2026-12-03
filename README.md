@@ -211,8 +211,10 @@ overshot. Limits, all in `swarm/seats.yaml`:
 | One run (safety breaker) | at most 12 turns and $0.35, then it is stopped and you are alerted |
 
 A day is a UTC day. Each account also takes at most 3 tickets at once (4 x 3 =
-12 slots). The agent is given only the files of its ticket and a short summary
-of `SPEC.md`, kept under 8,000 tokens per request.
+12 slots). The agent starts with the ticket, its file scope and a short summary
+of `SPEC.md`, and can read other project files one piece at a time when it needs
+them. It can only change files inside the ticket's scope, and every request
+stays under 8,000 tokens (older tool output is trimmed to make room).
 
 > **Replace the placeholder prices.** The prices in `swarm/seats.yaml` are
 > deliberately high guesses. Put in your provider's real price list. Atrui
