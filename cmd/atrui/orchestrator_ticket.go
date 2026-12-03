@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/koryei/atrui/internal/blackboard"
+	"github.com/koryei/atrui/internal/bus"
 	"github.com/koryei/atrui/internal/harness"
 	"github.com/koryei/atrui/internal/pool"
 	"github.com/koryei/atrui/internal/sandbox"
@@ -32,6 +33,9 @@ type ticketRun struct {
 	// account it visited, so the safety limits cannot be reset by switching.
 	spent float64
 	turns int
+	// failedCheck is the agent's last unfixed failing check, if any. A merge
+	// is refused while it is set.
+	failedCheck string
 	// holding is true while this run owns the seat or account. After a failed
 	// hot swap the pool has already taken it back, and releasing it a second
 	// time could free it for someone else's job.
@@ -150,6 +154,7 @@ func (r *ticketRun) request() harness.Request {
 		SeatID:   r.seat.ID,
 		SeatHome: r.seat.Home,
 		Timeout:  o.cfg.TicketTimeout,
+		Env:      o.agentEnv(r.ticket),
 	}
 	if req.Agent == harness.AgentCodex {
 		req.Model, req.Reasoning = o.cfg.CodexModel, o.cfg.CodexReasoning
@@ -174,8 +179,8 @@ func (r *ticketRun) merge(ctx context.Context) {
 	o, t := r.o, r.ticket
 
 	merged, err := o.board.CommitAndMerge(ctx, blackboard.MergeRequest{
-		TicketID: t.ID, WorktreePath: r.env.Path, Branch: r.env.Branch, Message: commitMessage(t),
-		TestGate: o.testGate,
+		TicketID: t.ID, WorktreePath: r.env.Path, Branch: r.env.Branch, Message: o.messageFor(t),
+		TestGate: o.testGate, Target: o.cfg.Stage, FailedCheck: r.failedCheck,
 	})
 	if err != nil {
 		if ctx.Err() != nil {
@@ -192,6 +197,8 @@ func (r *ticketRun) merge(ctx context.Context) {
 		return
 	}
 	o.logf("ticket %s: done, merged as %s", t.ID, sha)
+	o.publishMerged(ctx, r, merged.CommitSHA)
+	o.afterStageMerge(r.cleanup)
 	o.checkMilestone()
 }
 
@@ -220,6 +227,7 @@ func (r *ticketRun) fail(reason error) {
 	o, t := r.o, r.ticket
 	attempts := o.attemptsOf(t.ID)
 	text := shorten(reason.Error(), maxNoteLength)
+	o.publish(bus.EventTicketFailed, t.ID, firstLine(text), map[string]any{"attempt": attempts})
 
 	if attempts < blackboard.MaxAttempts {
 		o.logf("ticket %s: attempt %d of %d failed: %s", t.ID, attempts, blackboard.MaxAttempts, firstLine(text))

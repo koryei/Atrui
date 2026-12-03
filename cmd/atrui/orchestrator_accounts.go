@@ -43,7 +43,7 @@ func (o *orchestrator) claimOnAccount() (job, claimResult) {
 
 	for _, ticket := range tickets {
 		// Attempts counts earlier starts, so it is the number of failures so far.
-		route := pool.Route{TicketID: ticket.ID, Role: pool.Role(ticket.Role), Retries: ticket.Attempts}
+		route := o.routeFor(ticket)
 		lease, err := o.pool.AcquireAccount(route)
 		if err != nil {
 			if !errors.Is(err, pool.ErrNoAccountAvailable) {
@@ -54,7 +54,7 @@ func (o *orchestrator) claimOnAccount() (job, claimResult) {
 
 		note := fmt.Sprintf("started on account %s (%s)", lease.Account.ID, lease.Tier)
 		if err := o.board.MarkStatus(ticket.ID, blackboard.StatusInProgress, note); err != nil {
-			o.pool.ReleaseAccount(lease.Account.ID, ticket.ID)
+			o.pool.ReleaseAccount(lease.Account.ID, route.TicketID)
 			o.logf("cannot start ticket %s: %v", ticket.ID, err)
 			return job{}, claimNothing
 		}
@@ -74,7 +74,7 @@ func (r *ticketRun) holder() string {
 // releaseHeld gives back whatever this run took: an account or a seat.
 func (r *ticketRun) releaseHeld() error {
 	if r.lease != nil {
-		return r.o.pool.ReleaseAccount(r.lease.Account.ID, r.ticket.ID)
+		return r.o.pool.ReleaseAccount(r.lease.Account.ID, r.route.TicketID)
 	}
 	return r.o.pool.ReleaseSeat(r.seat.ID)
 }
@@ -115,6 +115,8 @@ func (r *ticketRun) runOnAccount(ctx context.Context) bool {
 			r.fail(fmt.Errorf("the agent could not run: %w", err))
 			return false
 		case res.Success:
+			r.failedCheck = res.FailedCheck
+			r.publishUsage(res)
 			o.logf("ticket %s: agent finished on %s: %d requests, %d tokens in, %d out, $%.4f",
 				t.ID, r.holder(), r.turns, res.Usage.PromptTokens, res.Usage.CompletionTokens, r.spent)
 			return true
@@ -194,11 +196,12 @@ func (r *ticketRun) accountRequest(limits harness.Limits) (harness.Request, erro
 		Limits:    limits,
 		TestGate:  o.testGate,
 	}
+	o.applyPass7(&req, t)
 	accountID := lease.Account.ID
 
 	if lease.Account.ProviderType == pool.ProviderAgentRun {
 		req.Agent = harness.AgentAgentRun
-		req.RunMeter = ledgerRunMeter{ledger: o.pool, accountID: accountID, ticketID: t.ID, tier: lease.Tier}
+		req.RunMeter = ledgerRunMeter{ledger: o.pool, accountID: accountID, ticketID: r.route.TicketID, tier: lease.Tier}
 		// AgentRun is told to stop at this much. The roster may set a smaller
 		// cap for the tier (run_cap_usd) so that several runs share its budget.
 		if runCap := lease.Account.Tiers[lease.Tier].RunCapUSD; runCap > 0 {
@@ -209,7 +212,7 @@ func (r *ticketRun) accountRequest(limits harness.Limits) (harness.Request, erro
 
 	// Every request is paid through the ledger, which is where the daily and
 	// total ceilings are enforced.
-	req.Meter = ledgerMeter{ledger: o.pool, accountID: accountID, ticketID: t.ID, tier: lease.Tier}
+	req.Meter = ledgerMeter{ledger: o.pool, accountID: accountID, ticketID: r.route.TicketID, tier: lease.Tier}
 	return req, nil
 }
 
