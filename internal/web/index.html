@@ -65,6 +65,10 @@
   <div class="chips" id="chips"></div>
   <div id="error" role="status" aria-live="polite"></div>
 
+  <section id="wrapped" hidden>
+    <h2>Wrapped (last 24 hours)</h2><div class="chips" id="kpis"></div>
+    <h2>Projects</h2><div class="card" id="projects"></div>
+  </section>
   <h2>Seats</h2><div class="card" id="seats"></div>
   <section id="api" hidden>
     <h2>Budget</h2><div class="chips" id="budget"></div>
@@ -206,6 +210,32 @@ function budgetBar(used, of) {
   return meter;
 }
 
+// The Wrapped scorecard and the project list. Figures with no data say so
+// instead of showing a misleading zero.
+function showWrapped(s) {
+  const k = s.kpis, pct = v => v.toFixed(1) + "%";
+  document.getElementById("wrapped").hidden = !k && !(s.projects || []).length;
+  if (k) {
+    figures("kpis", [
+      ["merged", String(k.commits)],
+      ["commits / hour", k.commits_per_hour.toFixed(2)],
+      ["first-pass merges", k.commits ? pct(k.first_pass_pct) : "-"],
+      ["cache hit", k.has_cache_data ? pct(k.cache_hit_pct) : "no data yet"],
+      ["per commit", k.commits ? money(k.cost_per_commit_usd) : "-"],
+      ["lines", "+" + k.lines_added + " / -" + k.lines_removed],
+    ]);
+  }
+  render("projects", [
+    { title: "Project", cell: r => td(r.name) },
+    { title: "Mode", cell: r => td(r.mode) },
+    { title: "Todo", cell: r => td(r.todo, "num") },
+    { title: "Running", cell: r => td(r.in_progress, "num") },
+    { title: "Done", cell: r => td(r.done, "num") },
+    { title: "Blocked", cell: r => td(r.blocked, "num") },
+    { title: "Spent today", cell: r => td(money(r.spent_today_usd) + (r.daily_budget_usd ? " of " + money(r.daily_budget_usd) : ""), "num") },
+  ], s.projects || [], "No projects.");
+}
+
 function showApi(s) {
   const b = s.budget, accounts = s.accounts;
   figures("budget", [
@@ -299,6 +329,7 @@ function show(s) {
 
   chips({ seats, tickets });
   document.getElementById("api").hidden = !(s.accounts || []).length;
+  showWrapped(s);
   if ((s.accounts || []).length) showApi(s);
   render("seats", [
     { title: "Seat", cell: r => td(r.id) },
