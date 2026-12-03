@@ -162,6 +162,10 @@ type Prices struct {
 type TierModel struct {
 	Model  string `json:"model" yaml:"model"`
 	Prices Prices `json:"prices" yaml:"prices"`
+	// DailyBudgetUSD optionally caps what this account may spend on this tier
+	// per day, inside the account's own daily budget. Zero means no separate
+	// cap for the tier.
+	DailyBudgetUSD float64 `json:"daily_budget_usd,omitempty" yaml:"daily_budget_usd"`
 }
 
 // Account is one API-backed account. The first group of fields comes from
@@ -195,8 +199,11 @@ type Account struct {
 	SpentTodayUSD     float64 `json:"spent_today_usd"`
 	SpentTotalUSD     float64 `json:"spent_total_usd"`
 	RemainingTodayUSD float64 `json:"remaining_today_usd"`
-	RemainingTotalUSD float64 `json:"remaining_total_usd"`
-	RequestsToday     int     `json:"requests_today"`
+	// TierRemainingTodayUSD is what the account may still spend today on each
+	// tier that has its own daily cap (never more than RemainingTodayUSD).
+	TierRemainingTodayUSD map[Tier]float64 `json:"tier_remaining_today_usd,omitempty"`
+	RemainingTotalUSD     float64          `json:"remaining_total_usd"`
+	RequestsToday         int              `json:"requests_today"`
 	// BurnPerDayUSD is the average spend per day since the first request, and
 	// DaysLeftAtBurn how many days the remaining total budget lasts at that
 	// pace (zero when nothing has been spent yet).
@@ -302,7 +309,10 @@ type Ledger interface {
 // ErrBudgetExhausted with errors.Is.
 type BudgetError struct {
 	AccountID string
-	// Scope is "daily", "total" or "global".
+	// Scope says which limit was reached: "daily" (the account's day), "tier"
+	// (the account's day on one tier), "total" (the whole credit), "global"
+	// (all accounts together), or "sleep" (all accounts together have reached
+	// the sleep threshold, so everything rests until the next UTC day).
 	Scope string
 }
 
