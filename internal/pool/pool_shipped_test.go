@@ -66,16 +66,24 @@ func TestShippedRosterKeepsTheAgreedAccountsAndCeilings(t *testing.T) {
 		if a.DailyBudgetUSD != 6.00 || a.TotalBudgetUSD != 600.00 || a.APIKeyEnv != fmt.Sprintf("AGENTRUN_KEY_%d", n) {
 			t.Errorf("%s = $%.2f/day, $%.2f total, key %s; want $6/day, $600 total, AGENTRUN_KEY_%d", id, a.DailyBudgetUSD, a.TotalBudgetUSD, a.APIKeyEnv, n)
 		}
+		if a.ProviderType != ProviderAgentRun {
+			t.Errorf("%s provider_type = %q, want %q", id, a.ProviderType, ProviderAgentRun)
+		}
 		cheap, brain := a.Tiers[TierVolume], a.Tiers[TierBrain]
-		if cheap.Model != "particle-1" || cheap.DailyBudgetUSD != 1.00 {
-			t.Errorf("%s tier1_particle = %+v, want particle-1 at $1.00/day", id, cheap)
+		wantCheap := TierModel{Model: "particle/particle-1", DailyBudgetUSD: 1.00, RunCapUSD: 0.10,
+			Prices: Prices{InputPerMTok: 0.25, CachedInputPerMTok: 0.03, OutputPerMTok: 1.00}}
+		if cheap != wantCheap {
+			t.Errorf("%s tier1_particle = %+v, want %+v", id, cheap, wantCheap)
 		}
-		wantModel := "gpt-6.2-sol"
+		// Sol and Astra are the two brain models; Astra is the dearer one.
+		wantBrain := TierModel{Model: "openai/gpt-6.2-sol", DailyBudgetUSD: 5.00, RunCapUSD: 1.00,
+			Prices: Prices{InputPerMTok: 2, CachedInputPerMTok: 0.10, OutputPerMTok: 10}}
 		if n > 5 {
-			wantModel = "gpt-6.2-astra"
+			wantBrain.Model = "openai/gpt-6.2-astra"
+			wantBrain.Prices = Prices{InputPerMTok: 8, CachedInputPerMTok: 0.40, OutputPerMTok: 40}
 		}
-		if brain.Model != wantModel || brain.DailyBudgetUSD != 5.00 {
-			t.Errorf("%s tier2_openai = %+v, want %s at $5.00/day", id, brain, wantModel)
+		if brain != wantBrain {
+			t.Errorf("%s tier2_openai = %+v, want %+v", id, brain, wantBrain)
 		}
 	}
 	if len(p.ListSeats()) != 20 {
