@@ -26,7 +26,7 @@ Branch `feat/pass5-10acct-60day`.
 4. `harness`: `max_completion_tokens` with automatic fallback to `max_tokens`.
 5. `swarm/TASKS.jsonl` is now Atrui's own 15-ticket v1.0 plan; `atrui init` copies `swarm/TASKS.example.jsonl` instead.
 
-## Pass 6 - Native AgentRun Cloud adapter (in progress)
+## Pass 6 - Native AgentRun Cloud adapter (done, merged as PR #3)
 Branch `feat/pass6-agentrun-adapter`.
 
 ### Why
@@ -61,8 +61,7 @@ only a separate, optional feature of the self-hosted server. So accounts need th
 - The exact meaning of `cost.tokens.input` versus `cache_read` for the ledger's token columns.
 
 ### Status
-Done on the branch: provider type, dollar-based ledger (`ReserveRun` / `SettleUSD`), per-tier `run_cap_usd`, the harness contract, REST client, file sync, adapter, dispatcher registration.
-Being finished by a cloud session: `cmd/atrui` wiring, roster and `.env.example` switch (real model ids and prices), the adapter and end-to-end tests, final verification and merge.
+Done: provider type, dollar-based ledger (`ReserveRun` / `SettleUSD`), per-tier `run_cap_usd`, the harness contract, REST client, file sync, adapter, dispatcher registration, `cmd/atrui` wiring, the AgentRun roster and `.env.example`, and tests (fake AgentRun server, 429 failover under one second). Tests, vet, gofmt and the three cross-compiles are clean.
 
 ### Design
 - `provider_type: agentrun` beside `openai_compatible`; `Adapter` named `agentrun` in `internal/harness`.
