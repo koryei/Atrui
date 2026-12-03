@@ -33,6 +33,7 @@ type agentRunAdapter struct {
 	pollMin, pollMax time.Duration // how often to look at a run
 	filesWait        time.Duration // how long to wait for a run's files to be copied
 	cancelWait       time.Duration // how long a cancel may take after a shutdown
+	retry            retryPolicy   // how long a call is repeated when AgentRun is unavailable
 }
 
 func newAgentRunAdapter() *agentRunAdapter {
@@ -43,6 +44,7 @@ func newAgentRunAdapter() *agentRunAdapter {
 		pollMax:    5 * time.Second,
 		filesWait:  time.Minute,
 		cancelWait: 10 * time.Second,
+		retry:      defaultRetry,
 	}
 }
 
@@ -105,6 +107,7 @@ func (a *agentRunAdapter) newJob(req Request) (*agentRunJob, error) {
 	if err != nil {
 		return nil, err
 	}
+	client.retry = a.retry
 	return &agentRunJob{a: a, req: req, client: client, def: definitionFor(req.Model)}, nil
 }
 
