@@ -126,6 +126,18 @@ func (l *ledger) Reserve(accountID, ticketID string, tier Tier, promptTokens, ma
 	return l.reserve(accountID, ticketID, tier, limit, tm, worst)
 }
 
+// ReserveRun implements Ledger.
+func (l *ledger) ReserveRun(accountID, ticketID string, tier Tier, maxCostUSD float64) (Reservation, error) {
+	limit, tm, err := l.lookup(accountID, tier)
+	if err != nil {
+		return nil, err
+	}
+	if !positive(maxCostUSD) {
+		return nil, errors.New("a run needs a spending cap above zero")
+	}
+	return l.reserve(accountID, ticketID, tier, limit, tm, microOf(maxCostUSD))
+}
+
 // lookup finds an account's limits and the model it uses for a tier.
 func (l *ledger) lookup(accountID string, tier Tier) (budgetLimits, TierModel, error) {
 	limit, ok := l.limits[accountID]
@@ -310,6 +322,26 @@ func (r *reservation) Settle(u Usage) (float64, error) {
 		return 0, err
 	}
 	cost := costMicro(r.prices, u)
+	_, err := r.l.db.Exec(`UPDATE ledger SET prompt_tokens = ?, completion_tokens = ?, cached_tokens = ?,
+		cost_micro = ?, settled = 1 WHERE id = ?`, u.PromptTokens, u.CompletionTokens, u.CachedTokens, cost, r.id)
+	if err != nil {
+		return 0, fmt.Errorf("record spending: %w", err)
+	}
+	return usdOf(cost), nil
+}
+
+// SettleUSD implements Reservation.
+func (r *reservation) SettleUSD(costUSD float64, u Usage) (float64, error) {
+	if costUSD < 0 || math.IsNaN(costUSD) || math.IsInf(costUSD, 0) {
+		return 0, fmt.Errorf("impossible cost: %v", costUSD)
+	}
+	if u.PromptTokens < 0 || u.CompletionTokens < 0 || u.CachedTokens < 0 || u.CachedTokens > u.PromptTokens {
+		return 0, fmt.Errorf("impossible token counts: %+v", u)
+	}
+	if err := r.finish(); err != nil {
+		return 0, err
+	}
+	cost := microOf(costUSD)
 	_, err := r.l.db.Exec(`UPDATE ledger SET prompt_tokens = ?, completion_tokens = ?, cached_tokens = ?,
 		cost_micro = ?, settled = 1 WHERE id = ?`, u.PromptTokens, u.CompletionTokens, u.CachedTokens, cost, r.id)
 	if err != nil {

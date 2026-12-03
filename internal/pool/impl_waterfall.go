@@ -408,3 +408,11 @@ func (r *registry) Reserve(accountID, ticketID string, tier Tier, promptTokens, 
 	}
 	return r.book.ledger.Reserve(accountID, ticketID, tier, promptTokens, maxCompletionTokens)
 }
+
+// ReserveRun lets the registry act as the Ledger for whole-run reservations.
+func (r *registry) ReserveRun(accountID, ticketID string, tier Tier, maxCostUSD float64) (Reservation, error) {
+	if r.book == nil {
+		return nil, fmt.Errorf("%w: %q", ErrUnknownAccount, accountID)
+	}
+	return r.book.ledger.ReserveRun(accountID, ticketID, tier, maxCostUSD)
+}

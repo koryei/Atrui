@@ -293,8 +293,14 @@ type Usage struct {
 type Reservation interface {
 	// MaxCostUSD is the worst-case cost that was set aside.
 	MaxCostUSD() float64
-	// Settle replaces the worst case with the real cost and returns it.
+	// Settle replaces the worst case with the real cost and returns it. The
+	// cost is worked out from the token counts and the tier's prices.
 	Settle(u Usage) (costUSD float64, err error)
+	// SettleUSD is Settle for a service that reports the exact cost itself
+	// (AgentRun does). The cost is recorded as given, rounded up to a millionth
+	// of a dollar, even when it is more than was set aside, because the ledger
+	// must show what was really spent. u fills the token columns only.
+	SettleUSD(costUSD float64, u Usage) (float64, error)
 	// Cancel gives the money back, for a request that never produced a result.
 	Cancel()
 }
@@ -308,6 +314,12 @@ type Ledger interface {
 	// daily ceiling. Checking and recording happen in one atomic step, so many
 	// concurrent workers can never overshoot a ceiling together.
 	Reserve(accountID, ticketID string, tier Tier, promptTokens, maxCompletionTokens int) (Reservation, error)
+
+	// ReserveRun sets aside up to maxCostUSD for one whole run on a service
+	// that does the model calls itself, so there are no token counts to price
+	// beforehand. The ceilings and the failure are the same as for Reserve.
+	// Finish it with SettleUSD, or Cancel when the run never started.
+	ReserveRun(accountID, ticketID string, tier Tier, maxCostUSD float64) (Reservation, error)
 }
 
 // BudgetError says which ceiling stopped a request. It matches
