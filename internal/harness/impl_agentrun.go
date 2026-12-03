@@ -147,13 +147,13 @@ func (j *agentRunJob) run(ctx context.Context) (Result, error) {
 		reservation.Cancel()
 		return failure("could not read the worktree: " + err.Error()), nil
 	}
-	fileIDs, err := sendUploads(ctx, j.client, up)
+	fileIDs, inline, err := j.sendFiles(ctx, up)
 	if err != nil {
 		return j.beforeStart(ctx, "send the ticket's files", err)
 	}
 
 	started, err := j.start(ctx, runRequest{
-		Input:      map[string]any{"content": runInput(j.req, up)},
+		Input:      map[string]any{"content": runInput(j.req, up, inline)},
 		FileIDs:    fileIDs,
 		MaxCostUSD: reservation.MaxCostUSD(),
 	})
@@ -184,6 +184,22 @@ func (j *agentRunJob) ensureAgent(ctx context.Context) error {
 		j.agent = id
 	}
 	return err
+}
+
+// sendFiles gets the ticket's files to the run. They are normally uploaded
+// (POST /files). When that service is down even after retries, or this
+// AgentRun does not offer it, the files go inside the run's own text instead
+// (inline = true), so a ticket is not lost to an outage of a side service.
+func (j *agentRunJob) sendFiles(ctx context.Context, up uploads) (ids []string, inline bool, err error) {
+	ids, err = sendUploads(ctx, j.client, up)
+	if err == nil {
+		return ids, false, nil
+	}
+	var api *arError
+	if !errors.As(err, &api) || !(api.transient() || api.Status == http.StatusNotImplemented) || !up.fitsInline() {
+		return nil, false, err
+	}
+	return nil, true, nil
 }
 
 // start starts the run. A network failure is tried once more with the same
@@ -427,22 +443,27 @@ func finalAnswer(run arRun) string {
 
 // runInput is the text the run starts from: the ticket, and a note on where
 // things are in the work folder.
-func runInput(req Request, up uploads) string {
+func runInput(req Request, up uploads, inline bool) string {
 	var b strings.Builder
 	b.WriteString(req.Prompt)
 	b.WriteString("\n\n---\nAbout your work folder:\n")
 	if len(req.FileScope) > 0 {
 		fmt.Fprintf(&b, "- You may change only these files and folders: %s.\n", strings.Join(req.FileScope, ", "))
 	}
-	if len(up.scoped) > 0 {
-		names := make([]string, len(up.scoped))
-		for i, f := range up.scoped {
-			names[i] = f.rel
+	switch {
+	case inline:
+		b.WriteString(inlineFiles(up))
+	case len(up.scoped) > 0 || len(up.context) > 0:
+		if len(up.scoped) > 0 {
+			names := make([]string, len(up.scoped))
+			for i, f := range up.scoped {
+				names[i] = f.rel
+			}
+			fmt.Fprintf(&b, "- These of them already exist and are in your work folder now: %s.\n", strings.Join(names, ", "))
 		}
-		fmt.Fprintf(&b, "- These of them already exist and are in your work folder now: %s.\n", strings.Join(names, ", "))
-	}
-	if len(up.context) > 0 {
-		fmt.Fprintf(&b, "- %s holds the project's other files, for reading only.\n", contextFileName)
+		if len(up.context) > 0 {
+			fmt.Fprintf(&b, "- %s holds the project's other files, for reading only.\n", contextFileName)
+		}
 	}
 	if req.Check != "" {
 		fmt.Fprintf(&b, "- When you finish, this command is run to accept your work (you cannot run it): %s\n", req.Check)
@@ -526,4 +547,37 @@ func (c *agentCache) ensure(key string, create func() (string, error)) (string, 
 	c.known[key] = id
 	c.mu.Unlock()
 	return id, nil
+}
+
+// inlineFiles writes the ticket's existing files into the run's message, for
+// the case where the file upload service could not be used. Each file is
+// fenced with more backticks than any line of it contains, so its own text can
+// never end the fence early.
+func inlineFiles(up uploads) string {
+	var b strings.Builder
+	b.WriteString("- The file upload service was not available, so the project's other files are not in your work folder. ")
+	if len(up.scoped) == 0 {
+		b.WriteString("None of the files you may change exist yet; create them.\n")
+		return b.String()
+	}
+	b.WriteString("These of your files already exist; their current text follows. Write each file you change in full, at the same path in your work folder.\n")
+	for _, f := range up.scoped {
+		fence := fenceFor(string(f.data))
+		fmt.Fprintf(&b, "\nFile %s:\n%s\n%s\n%s\n", f.rel, fence, strings.TrimSuffix(string(f.data), "\n"), fence)
+	}
+	return b.String()
+}
+
+// fenceFor returns a run of backticks longer than any run inside text.
+func fenceFor(text string) string {
+	longest, run := 2, 0
+	for _, r := range text {
+		if r == '`' {
+			run++
+			longest = max(longest, run)
+		} else {
+			run = 0
+		}
+	}
+	return strings.Repeat("`", longest+1)
 }
