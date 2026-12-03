@@ -98,6 +98,7 @@ func alertText(a Alert) string {
 	title := map[AlertKind]string{
 		KindTicketFailed: "A ticket needs your help",
 		KindMilestone:    "Milestone reached",
+		KindRunaway:      "A run was stopped by the safety limit",
 	}[a.Kind]
 	if a.TicketID != "" {
 		title += " (" + a.TicketID + ")"

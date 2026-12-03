@@ -15,13 +15,18 @@ import (
 	"github.com/koryei/atrui/internal/web"
 )
 
+// autoWorkersFlag is the --workers value that means "work it out from the
+// roster". Zero is taken: it means "serve the dashboard only".
+const autoWorkersFlag = -1
+
 // runStart boots every component, serves the dashboard and works through the
 // ticket board until Ctrl-C (or, with --once, until nothing is left to do).
 func runStart(args []string, stdout, stderr io.Writer) error {
 	flags, dir := newFlagSet("start", stderr)
 	addr := flags.String("addr", web.DefaultAddr, "address for the status dashboard")
 	cfg := orchestratorConfig{}
-	flags.IntVar(&cfg.Workers, "workers", 2, "how many tickets to work on at the same time (0 = dashboard only)")
+	flags.IntVar(&cfg.Workers, "workers", autoWorkersFlag,
+		"how many tickets to work on at the same time (default: one per API-account slot, or 2 with seats; 0 = dashboard only)")
 	flags.BoolVar(&cfg.Drain, "once", false, "stop when no ticket is left to run, instead of waiting for new ones")
 	flags.DurationVar(&cfg.TicketTimeout, "ticket-timeout", 0, "longest one agent run may take (default 30m)")
 	flags.StringVar(&cfg.CodexModel, "codex-model", "", "model for Codex seats (default: Codex's own default)")
@@ -30,8 +35,16 @@ func runStart(args []string, stdout, stderr io.Writer) error {
 	if err := parseFlags(flags, args); err != nil {
 		return err
 	}
-	if cfg.Workers < 0 {
+	if cfg.Workers < autoWorkersFlag {
 		return usageError{fmt.Errorf("--workers cannot be negative")}
+	}
+
+	// API keys and addresses may live in a .env file. It is read before
+	// anything else, because the chat alerts are set up from the environment too.
+	if _, warning, err := loadDotEnv(*dir); err != nil {
+		return err
+	} else if warning != "" {
+		fmt.Fprintln(stderr, "warning:", warning)
 	}
 
 	a, err := newApp(*dir, true)
@@ -39,6 +52,19 @@ func runStart(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	defer a.Close()
+
+	accounts := a.pool.ListAccounts()
+	if cfg.Workers == autoWorkersFlag {
+		cfg.Workers = autoWorkers(accounts)
+	}
+	// Check every key and address now, so a typo is one clear message at
+	// startup and not a failed ticket an hour later. Not needed when no ticket
+	// will run.
+	if cfg.Workers > 0 {
+		if err := checkAccountsReady(accounts); err != nil {
+			return err
+		}
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -59,8 +85,8 @@ func serve(ctx context.Context, a *app, addr string, cfg orchestratorConfig, std
 		return err
 	}
 
-	fmt.Fprintf(stdout, "Atrui is running (%d seats, %d tickets, agents: %v, workers: %d)\n",
-		len(a.pool.ListSeats()), len(tickets), a.harness.Agents(), cfg.Workers)
+	fmt.Fprintf(stdout, "Atrui is running (%d seats, %d API accounts, %d tickets, agents: %v, workers: %d)\n",
+		len(a.pool.ListSeats()), len(a.pool.ListAccounts()), len(tickets), a.harness.Agents(), cfg.Workers)
 	fmt.Fprintf(stdout, "Dashboard: %s\n", dashboardURL(srv.Addr()))
 	fmt.Fprintln(stdout, "Press Ctrl-C to stop.")
 

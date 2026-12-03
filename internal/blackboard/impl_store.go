@@ -116,6 +116,17 @@ func (s *store) NextRunnableTicket() (Ticket, error) {
 	return Ticket{}, ErrNoRunnableTicket
 }
 
+func (s *store) RunnableTickets() ([]Ticket, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	tickets, err := readTickets(s.path)
+	if err != nil {
+		return nil, err
+	}
+	return runnable(tickets), nil
+}
+
 func (s *store) MarkStatus(id string, status Status, note string) error {
 	if !validStatus(status) {
 		return fmt.Errorf("%w %q", ErrInvalidStatus, status)

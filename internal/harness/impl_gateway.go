@@ -1,0 +1,242 @@
+package harness
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// gatewayAdapter is the built-in agent for OpenAI-compatible HTTP APIs. It runs
+// a simple loop: ask the model, run the tools it asks for, show it the results,
+// and repeat until it answers without asking for a tool.
+//
+// Two things keep it safe. Every request is paid for through the run's Meter,
+// so the account's spending ceilings apply, and the Limits below act as a
+// circuit breaker: a run that loops, or costs too much, is stopped on the spot
+// instead of being left to burn money.
+type gatewayAdapter struct {
+	client *http.Client
+}
+
+func newGatewayAdapter() gatewayAdapter {
+	return gatewayAdapter{client: &http.Client{Timeout: 3 * time.Minute}}
+}
+
+func (gatewayAdapter) Agent() Agent { return AgentGateway }
+
+// Per-turn caps on tool use, so one answer cannot flood the next request.
+const (
+	maxToolCallsPerTurn = 4
+	maxTurnToolBytes    = 9000
+)
+
+func (g gatewayAdapter) Execute(ctx context.Context, req Request) (Result, error) {
+	started := time.Now()
+	run, err := newGatewayRun(g.client, req)
+	if err != nil {
+		return Result{}, fmt.Errorf("%w: %v", ErrInvalidRequest, err)
+	}
+	res, err := run.loop(ctx)
+	res.Duration = time.Since(started)
+	return res, err
+}
+
+// withDefaults fills in any limit the request left at zero.
+func (l Limits) withDefaults() Limits {
+	d := DefaultLimits
+	if l.MaxTurns > 0 {
+		d.MaxTurns = l.MaxTurns
+	}
+	if l.MaxCostUSD > 0 {
+		d.MaxCostUSD = l.MaxCostUSD
+	}
+	if l.MaxContextTokens > 0 {
+		d.MaxContextTokens = l.MaxContextTokens
+	}
+	if l.MaxCompletionTokens > 0 {
+		d.MaxCompletionTokens = l.MaxCompletionTokens
+	}
+	return d
+}
+
+// gatewayRun is the state of one ticket's run.
+type gatewayRun struct {
+	req    Request
+	client *chatClient
+	limits Limits
+	tools  *toolbox
+	specs  []toolSpec
+	// toolsTokens is what describing the tools costs in every request.
+	toolsTokens int
+	msgs        []chatMessage
+
+	usage     Usage
+	costUSD   float64
+	requests  int // requests sent
+	toolTurns int // requests in which the model asked for tools
+	log       strings.Builder
+}
+
+func newGatewayRun(httpClient *http.Client, req Request) (*gatewayRun, error) {
+	limits := req.Limits.withDefaults()
+	if limits.MaxCompletionTokens >= limits.MaxContextTokens {
+		return nil, errors.New("the completion allowance must be smaller than the context limit")
+	}
+	r := &gatewayRun{
+		req:    req,
+		client: &chatClient{http: httpClient, endpoint: req.Endpoint, key: req.APIKey},
+		limits: limits,
+		tools:  newToolbox(req.WorkDir, req.FileScope, req.Check),
+	}
+	r.specs = r.tools.specs()
+	r.toolsTokens = estimateTokens(fmt.Sprint(r.specs))
+
+	msgs, err := buildGatewayMessages(req, r.toolsTokens, limits)
+	if err != nil {
+		return nil, err
+	}
+	r.msgs = msgs
+	return r, nil
+}
+
+func (r *gatewayRun) loop(ctx context.Context) (Result, error) {
+	budget := r.limits.MaxContextTokens - r.limits.MaxCompletionTokens
+	for {
+		if err := ctx.Err(); err != nil {
+			return r.interrupted(err)
+		}
+		if err := fitContext(r.msgs, r.toolsTokens, budget); err != nil {
+			return r.failure(err.Error()), nil
+		}
+
+		// Ask permission to spend before sending anything.
+		reservation, err := r.req.Meter.Reserve(conversationTokens(r.msgs, r.toolsTokens), r.limits.MaxCompletionTokens)
+		switch {
+		case errors.Is(err, ErrBudgetExhausted):
+			res := r.failure("the account has no budget left for this request")
+			res.BudgetExhausted = true
+			return res, nil
+		case err != nil:
+			return Result{}, fmt.Errorf("reserve budget: %w", err)
+		}
+		if r.costUSD+reservation.MaxCostUSD() > r.limits.MaxCostUSD {
+			reservation.Cancel()
+			return r.tripped("cost", fmt.Sprintf("another request could take this run past its $%.2f limit (spent $%.4f so far)", r.limits.MaxCostUSD, r.costUSD)), nil
+		}
+
+		reply, err := r.client.complete(ctx, chatRequest{
+			Model: r.req.Model, Messages: r.msgs, Tools: r.specs, ToolChoice: "auto", MaxTokens: r.limits.MaxCompletionTokens,
+		})
+		r.requests++
+		if err != nil {
+			reservation.Cancel()
+			return r.requestFailed(ctx, err)
+		}
+
+		cost, err := reservation.Settle(reply.Usage)
+		if err != nil {
+			return Result{}, fmt.Errorf("record spending: %w", err)
+		}
+		r.usage.PromptTokens += reply.Usage.PromptTokens
+		r.usage.CompletionTokens += reply.Usage.CompletionTokens
+		r.usage.CachedTokens += reply.Usage.CachedTokens
+		r.costUSD += cost
+		r.msgs = append(r.msgs, reply.Message)
+
+		if r.costUSD > r.limits.MaxCostUSD {
+			return r.tripped("cost", fmt.Sprintf("this run has spent $%.4f, over its $%.2f limit", r.costUSD, r.limits.MaxCostUSD)), nil
+		}
+		if len(reply.Message.ToolCalls) == 0 {
+			return r.finished(reply.Message), nil
+		}
+		r.toolTurns++
+		if r.toolTurns > r.limits.MaxTurns {
+			return r.tripped("turns", fmt.Sprintf("the agent used %d tool turns without finishing (limit %d)", r.toolTurns, r.limits.MaxTurns)), nil
+		}
+		r.runTools(ctx, reply.Message.ToolCalls)
+	}
+}
+
+// runTools executes the model's tool calls and adds their answers to the
+// conversation. Every call must be answered, or the next request is invalid.
+func (r *gatewayRun) runTools(ctx context.Context, calls []toolCall) {
+	budget := maxTurnToolBytes
+	for i, call := range calls {
+		var out string
+		switch {
+		case i >= maxToolCallsPerTurn:
+			out = fmt.Sprintf("%sat most %d tool calls per turn", toolErrorPrefix, maxToolCallsPerTurn)
+		case budget <= 0:
+			out = toolErrorPrefix + "the output limit for this turn was reached; ask again next turn"
+		default:
+			out = r.tools.call(ctx, call.Function.Name, call.Function.Arguments)
+			out = cutUTF8(out, budget)
+			budget -= len(out)
+		}
+		fmt.Fprintf(&r.log, "turn %d: %s %s\n", r.requests, call.Function.Name, firstLine(out))
+		r.msgs = append(r.msgs, chatMessage{Role: "tool", ToolCallID: call.ID, Content: text(out)})
+	}
+}
+
+func firstLine(s string) string {
+	line, _, _ := strings.Cut(s, "\n")
+	return cutUTF8(line, 100)
+}
+
+// result fills in the totals every outcome reports.
+func (r *gatewayRun) result(summary string) Result {
+	return Result{Summary: summary, Output: r.log.String(), Usage: r.usage, CostUSD: r.costUSD, Turns: r.requests, ExitCode: 0}
+}
+
+func (r *gatewayRun) finished(final chatMessage) Result {
+	summary := "gateway agent finished"
+	if final.Content != nil && strings.TrimSpace(*final.Content) != "" {
+		summary = firstLine(strings.TrimSpace(*final.Content))
+	}
+	res := r.result(summary)
+	res.Success = true
+	return res
+}
+
+func (r *gatewayRun) failure(summary string) Result {
+	res := r.result(summary)
+	res.ExitCode = 1
+	return res
+}
+
+// tripped is the circuit breaker: the run was stopped by a safety limit.
+func (r *gatewayRun) tripped(limit, why string) Result {
+	res := r.failure("stopped by the safety limit: " + why)
+	res.Tripped = limit
+	return res
+}
+
+// requestFailed turns a failed request into the right outcome: a rate limit
+// (move to another account), a timeout, or an ordinary failure.
+func (r *gatewayRun) requestFailed(ctx context.Context, err error) (Result, error) {
+	if ctx.Err() != nil {
+		return r.interrupted(ctx.Err())
+	}
+	var api *apiError
+	if errors.As(err, &api) {
+		res := r.failure(api.Error())
+		if api.RateLimited {
+			res.RateLimited, res.RetryAfter = true, api.RetryAfter
+			res.Summary = "the API rate limit was hit (429)"
+		}
+		return res, nil
+	}
+	return r.failure("could not reach the API: " + err.Error()), nil
+}
+
+// interrupted handles a stopped context: a deadline is a failed run, while a
+// cancellation means the daemon is shutting down and is passed up as an error.
+func (r *gatewayRun) interrupted(err error) (Result, error) {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return r.failure("the run timed out"), nil
+	}
+	return Result{}, err
+}

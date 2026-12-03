@@ -21,7 +21,7 @@ func openWithClock(rosterPath string, opts OpenOptions, now func() time.Time) (*
 	if opts.DBPath == "" {
 		return nil, fmt.Errorf("open seat pool: a database path is required")
 	}
-	roster, err := readRoster(rosterPath)
+	file, err := readRoster(rosterPath)
 	if err != nil {
 		return nil, err
 	}
@@ -30,11 +30,15 @@ func openWithClock(rosterPath string, opts OpenOptions, now func() time.Time) (*
 		return nil, err
 	}
 
-	r := newRegistry(roster, now)
+	r := newRegistry(file.Seats, now)
 	r.store = store
-	if err := restoreFromStore(r, roster, opts.ResetBusy); err != nil {
+	if err := restoreFromStore(r, file.Seats, opts.ResetBusy); err != nil {
 		store.Close()
 		return nil, fmt.Errorf("restore seat state: %w", err)
+	}
+	if err := r.attachAccounts(file, store.db); err != nil {
+		store.Close()
+		return nil, err
 	}
 	return r, nil
 }

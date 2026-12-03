@@ -4,6 +4,12 @@
 // "429 too many requests". When a role runs out of seats, a reserve seat is
 // swapped in automatically.
 //
+// Besides command-line seats, the pool also manages API accounts: paid
+// accounts reached over an OpenAI-compatible HTTP API. Accounts are grouped
+// into tiers, handed out by a waterfall router, and every request they make is
+// recorded in a spending ledger with hard daily and total ceilings, so a bug or
+// a runaway agent can never spend more than the budget allows.
+//
 // This file is the package's whole public surface. Everything else lives in
 // private impl_*.go files. Start with Load.
 package pool
@@ -90,6 +96,11 @@ type Pool interface {
 	// ListSeats returns a snapshot of every seat in roster order.
 	ListSeats() []Seat
 
+	// The pool is also the API-account router and the spending ledger. Both
+	// are empty (no accounts) unless seats.yaml has an accounts: list.
+	Router
+	Ledger
+
 	// Close releases the database behind a persistent pool. It does nothing
 	// for an in-memory pool.
 	Close() error
@@ -111,4 +122,200 @@ var (
 	ErrNoSeatAvailable = errors.New("no seat available")
 	ErrUnknownSeat     = errors.New("unknown seat")
 	ErrInvalidCooldown = errors.New("cooldown must end in the future")
+)
+
+// ---------------------------------------------------------------------------
+// API accounts, the waterfall router and the spending ledger
+// ---------------------------------------------------------------------------
+
+// Tier says how capable (and how expensive) an account's model is.
+type Tier string
+
+// The two tiers. Everyday work uses the volume tier; the brain tier is kept
+// for orchestration and for tickets that already failed once.
+const (
+	TierVolume Tier = "tier1_volume"
+	TierBrain  Tier = "tier2_brain"
+)
+
+// ProviderType says how an account is reached.
+type ProviderType string
+
+// ProviderOpenAICompatible is any service that speaks the OpenAI "chat
+// completions" HTTP protocol.
+const ProviderOpenAICompatible ProviderType = "openai_compatible"
+
+// StateBudgetPaused is the state of an account that has used up its daily or
+// total budget. It comes back by itself at the start of the next day (UTC),
+// unless the total budget is gone.
+const StateBudgetPaused State = "budget_paused"
+
+// Prices are what one million tokens cost, in US dollars. They are what turns
+// token counts into dollars, so they must come from the provider's price list.
+type Prices struct {
+	InputPerMTok       float64 `json:"input_per_mtok" yaml:"input_per_mtok"`
+	CachedInputPerMTok float64 `json:"cached_input_per_mtok" yaml:"cached_input_per_mtok"`
+	OutputPerMTok      float64 `json:"output_per_mtok" yaml:"output_per_mtok"`
+}
+
+// TierModel is the model an account uses for one tier, and what it costs.
+type TierModel struct {
+	Model  string `json:"model" yaml:"model"`
+	Prices Prices `json:"prices" yaml:"prices"`
+}
+
+// Account is one API-backed account. The first group of fields comes from
+// seats.yaml; the second group is live and changes while Atrui runs.
+type Account struct {
+	ID           string       `json:"id"`
+	ProviderType ProviderType `json:"provider_type"`
+	// BaseURL and APIKeyEnv say where to connect. BaseURL may contain ${NAME}
+	// placeholders that are filled from the environment. APIKeyEnv is the NAME
+	// of the environment variable holding the key; the key itself is never
+	// stored in the roster.
+	BaseURL   string `json:"base_url"`
+	APIKeyEnv string `json:"api_key_env"`
+	// Tiers lists the tiers this account can serve, with the model for each.
+	// One account can serve both: its daily and total budget are shared.
+	Tiers map[Tier]TierModel `json:"tiers"`
+	// Priority orders the waterfall: lower numbers are used first. Accounts
+	// with the same priority take turns (round-robin).
+	Priority int `json:"priority"`
+	// MaxConcurrent is how many requests may run on the account at once.
+	MaxConcurrent  int     `json:"max_concurrent"`
+	DailyBudgetUSD float64 `json:"daily_budget_usd"`
+	TotalBudgetUSD float64 `json:"total_budget_usd"`
+
+	State          State     `json:"state"`
+	InFlight       int       `json:"in_flight"`
+	CooldownUntil  time.Time `json:"cooldown_until,omitzero"`
+	CooldownReason string    `json:"cooldown_reason,omitempty"`
+	LastUsedAt     time.Time `json:"last_used_at,omitzero"`
+
+	SpentTodayUSD     float64 `json:"spent_today_usd"`
+	SpentTotalUSD     float64 `json:"spent_total_usd"`
+	RemainingTodayUSD float64 `json:"remaining_today_usd"`
+	RemainingTotalUSD float64 `json:"remaining_total_usd"`
+	RequestsToday     int     `json:"requests_today"`
+	// BurnPerDayUSD is the average spend per day since the first request, and
+	// DaysLeftAtBurn how many days the remaining total budget lasts at that
+	// pace (zero when nothing has been spent yet).
+	BurnPerDayUSD  float64 `json:"burn_per_day_usd"`
+	DaysLeftAtBurn float64 `json:"days_left_at_burn"`
+}
+
+// Route describes the work that needs an account.
+type Route struct {
+	TicketID string
+	Role     Role
+	// Retries is how many times this ticket has already failed.
+	Retries int
+}
+
+// Tier applies the routing rule: orchestrator work, and any ticket that has
+// already failed once, may use the brain tier; everything else uses the cheap
+// volume tier.
+func (r Route) Tier() Tier {
+	if r.Role == RoleOrchestrator || r.Retries >= 1 {
+		return TierBrain
+	}
+	return TierVolume
+}
+
+// Lease is an account handed out for one ticket. Give it back with
+// ReleaseAccount when the run is over.
+type Lease struct {
+	Account  Account
+	Tier     Tier
+	Model    string
+	TicketID string
+}
+
+// ActiveRoute is one ticket currently running on an account.
+type ActiveRoute struct {
+	TicketID  string    `json:"ticket_id"`
+	AccountID string    `json:"account_id"`
+	Tier      Tier      `json:"tier"`
+	Model     string    `json:"model"`
+	Since     time.Time `json:"since"`
+}
+
+// Router hands out API accounts by tier, in waterfall order.
+type Router interface {
+	// ListAccounts returns a live snapshot of every account in roster order.
+	ListAccounts() []Account
+
+	// AcquireAccount picks the healthiest account for the route: the lowest
+	// priority number first, round-robin among equals, skipping accounts that
+	// are cooling down, out of budget or already at MaxConcurrent. It returns
+	// ErrNoAccountAvailable when none qualifies, and never falls back to a
+	// different tier.
+	AcquireAccount(route Route) (Lease, error)
+
+	// ReleaseAccount frees the slot the ticket held. Safe to call twice.
+	ReleaseAccount(accountID, ticketID string) error
+
+	// FailoverAccount moves a ticket off an account that just failed: a
+	// 429 (pass the time the account may be used again) or an exhausted
+	// budget (pass the zero time; the budget pause is worked out by the pool).
+	// In one step it frees the failed account, parks it if until is set, and
+	// returns the next healthy account for the route. If none is left it
+	// returns ErrNoAccountAvailable and the failed account stays parked.
+	FailoverAccount(failedID string, route Route, until time.Time, reason string) (Lease, error)
+
+	// ActiveRoutes lists the tickets currently running on accounts.
+	ActiveRoutes() []ActiveRoute
+}
+
+// Usage is what one request consumed.
+type Usage struct {
+	PromptTokens     int
+	CompletionTokens int
+	// CachedTokens is the part of PromptTokens that was served from the
+	// provider's prompt cache, which is billed at a lower price.
+	CachedTokens int
+}
+
+// Reservation is money set aside before a request is sent. Exactly one of
+// Settle or Cancel should be called.
+type Reservation interface {
+	// MaxCostUSD is the worst-case cost that was set aside.
+	MaxCostUSD() float64
+	// Settle replaces the worst case with the real cost and returns it.
+	Settle(u Usage) (costUSD float64, err error)
+	// Cancel gives the money back, for a request that never produced a result.
+	Cancel()
+}
+
+// Ledger is the spending record, kept in SQLite so it survives restarts.
+type Ledger interface {
+	// Reserve sets aside the worst-case cost of a request with at most
+	// promptTokens in and maxCompletionTokens out, on the account's model for
+	// tier. It fails with ErrBudgetExhausted, without recording anything, when
+	// that would pass the account's daily or total ceiling, or the global
+	// daily ceiling. Checking and recording happen in one atomic step, so many
+	// concurrent workers can never overshoot a ceiling together.
+	Reserve(accountID, ticketID string, tier Tier, promptTokens, maxCompletionTokens int) (Reservation, error)
+}
+
+// BudgetError says which ceiling stopped a request. It matches
+// ErrBudgetExhausted with errors.Is.
+type BudgetError struct {
+	AccountID string
+	// Scope is "daily", "total" or "global".
+	Scope string
+}
+
+func (e *BudgetError) Error() string {
+	return "account " + e.AccountID + " has used up its " + e.Scope + " budget"
+}
+
+// Is makes errors.Is(err, ErrBudgetExhausted) true for a BudgetError.
+func (e *BudgetError) Is(target error) bool { return target == ErrBudgetExhausted }
+
+// Errors returned by the router and the ledger.
+var (
+	ErrNoAccountAvailable = errors.New("no account available")
+	ErrUnknownAccount     = errors.New("unknown account")
+	ErrBudgetExhausted    = errors.New("budget exhausted")
 )

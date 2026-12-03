@@ -45,6 +45,18 @@
   .meter { display: inline-block; width: 72px; height: 6px; margin-right: 8px; vertical-align: middle;
            background: var(--line); border-radius: 3px; overflow: hidden; }
   .meter > i { display: block; height: 100%; background: var(--accent); }
+  .meter.warn > i { background: var(--busy); }
+  .meter.full > i { background: var(--cooldown); }
+
+  .budget_paused { color: var(--cooldown); }
+  .tiers { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; padding: 14px; }
+  .tier h3 { margin: 0 0 2px; font-size: 14px; }
+  .tier p { margin: 0 0 8px; color: var(--muted); font-size: 13px; }
+  .chain { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+  .step { display: inline-flex; gap: 6px; align-items: center; background: var(--bg); border: 1px solid var(--line);
+          border-radius: 8px; padding: 2px 8px; }
+  .step small { color: var(--muted); }
+  .arrow, .or { color: var(--muted); }
 </style>
 </head>
 <body>
@@ -54,6 +66,12 @@
   <div id="error" role="status" aria-live="polite"></div>
 
   <h2>Seats</h2><div class="card" id="seats"></div>
+  <section id="api" hidden>
+    <h2>Budget</h2><div class="chips" id="budget"></div>
+    <h2>API accounts</h2><div class="card" id="accounts"></div>
+    <h2>Tier routing</h2><div class="card" id="routing"></div>
+    <h2>Active routes</h2><div class="card" id="routes"></div>
+  </section>
   <h2>Tickets</h2><div class="card" id="tickets"></div>
   <h2>Active worktrees</h2><div class="card" id="worktrees"></div>
   <h2>Recent commits</h2><div class="card" id="commits"></div>
@@ -159,12 +177,129 @@ function chips(s) {
   }
 }
 
+// Dollars: small amounts keep four decimals so a cheap request is still visible.
+function money(n) { return "$" + (n === 0 ? "0.00" : n < 1 ? n.toFixed(4) : n.toFixed(2)); }
+
+// A row of labelled figures such as "burn per day  $4.10".
+function figures(id, pairs) {
+  const box = document.getElementById(id);
+  box.replaceChildren();
+  for (const [label, value] of pairs) {
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    const b = document.createElement("b");
+    b.textContent = value;
+    chip.append(b, " " + label);
+    box.append(chip);
+  }
+}
+
+// A small bar showing how much of a budget is used.
+function budgetBar(used, of) {
+  const meter = document.createElement("span");
+  meter.className = "meter";
+  const ratio = of > 0 ? Math.min(1, used / of) : 0;
+  if (ratio >= 1) meter.classList.add("full"); else if (ratio >= 0.8) meter.classList.add("warn");
+  const bar = document.createElement("i");
+  bar.style.width = Math.round(100 * ratio) + "%";
+  meter.append(bar);
+  return meter;
+}
+
+function showApi(s) {
+  const b = s.budget, accounts = s.accounts;
+  figures("budget", [
+    ["spent today", money(b.spent_today_usd) + " of " + money(b.daily_budget_usd)],
+    ["left today", money(b.remaining_today_usd)],
+    ["left in total", money(b.remaining_total_usd) + " of " + money(b.total_budget_usd)],
+    ["burn per day", money(b.burn_per_day_usd)],
+    ["days left at this pace", b.days_left_at_burn ? b.days_left_at_burn.toFixed(1) : "-"],
+  ]);
+
+  render("accounts", [
+    { title: "Account", cell: r => td(r.id) },
+    { title: "Tiers", cell: r => td(r.tiers.join(", ")) },
+    { title: "Priority", cell: r => td(r.priority, "num") },
+    { title: "State", cell: r => badge(r.state) },
+    { title: "Running", cell: r => td(r.in_flight + " / " + r.max_concurrent, "num") },
+    { title: "Today", cell: r => {
+        const cell = td("", "num");
+        cell.append(budgetBar(r.spent_today_usd, r.daily_budget_usd),
+          money(r.spent_today_usd) + " of " + money(r.daily_budget_usd) + " (" + money(r.remaining_today_usd) + " left)");
+        return cell;
+      } },
+    { title: "Total left", cell: r => td(money(r.remaining_total_usd) + " of " + money(r.total_budget_usd), "num") },
+    { title: "Burn / day", cell: r => td(money(r.burn_per_day_usd), "num") },
+    { title: "Days left", cell: r => td(r.days_left_at_burn ? r.days_left_at_burn.toFixed(1) : "-", "num") },
+    { title: "Rests for", cell: r => r.state === "cooldown" ? timerCell("left", r.cooldown_until) : td("-") },
+  ], accounts, "No API accounts.");
+
+  showRouting(s.routing || []);
+
+  render("routes", [
+    { title: "Ticket", cell: r => td(r.ticket_id, "mono") },
+    { title: "Tier", cell: r => td(r.tier) },
+    { title: "Account", cell: r => td(r.account_id) },
+    { title: "Model", cell: r => td(r.model, "mono") },
+    { title: "Running for", cell: r => timerCell("age", r.since) },
+  ], s.active_routes || [], "No ticket is running on an API account.");
+}
+
+// Each tier is drawn as its waterfall: accounts with the same priority take
+// turns (joined by "or"); when none of them can take work, the next group does.
+function showRouting(tiers) {
+  const box = document.getElementById("routing");
+  box.replaceChildren();
+  const grid = document.createElement("div");
+  grid.className = "tiers";
+  for (const tier of tiers) {
+    const card = document.createElement("div");
+    card.className = "tier";
+    const title = document.createElement("h3");
+    title.textContent = tier.tier;
+    const rule = document.createElement("p");
+    rule.textContent = tier.rule;
+    const chain = document.createElement("div");
+    chain.className = "chain";
+
+    let lastPriority = null;
+    for (const step of tier.steps) {
+      if (lastPriority !== null) {
+        const sep = document.createElement("span");
+        sep.className = step.priority === lastPriority ? "or" : "arrow";
+        sep.textContent = step.priority === lastPriority ? "or" : "then";
+        chain.append(sep);
+      }
+      lastPriority = step.priority;
+      const item = document.createElement("span");
+      item.className = "step";
+      const name = document.createElement("span");
+      name.textContent = step.account_id;
+      const state = document.createElement("span");
+      state.className = "badge " + step.state;
+      state.textContent = step.state.replace("_", " ");
+      const model = document.createElement("small");
+      model.textContent = step.model + " · " + step.in_flight + " running";
+      item.append(name, state, model);
+      chain.append(item);
+    }
+    card.append(title, rule, chain);
+    grid.append(card);
+  }
+  if (!tiers.length) {
+    grid.textContent = "No routing configured.";
+  }
+  box.append(grid);
+}
+
 function show(s) {
   timers = [];
   const seats = s.seats || [], tickets = s.tickets || [];
   const maxUsage = Math.max(1, ...seats.map(x => x.usage_in_window));
 
   chips({ seats, tickets });
+  document.getElementById("api").hidden = !(s.accounts || []).length;
+  if ((s.accounts || []).length) showApi(s);
   render("seats", [
     { title: "Seat", cell: r => td(r.id) },
     { title: "Role", cell: r => td(r.role) },

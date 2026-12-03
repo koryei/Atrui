@@ -87,7 +87,7 @@ func (n *consoleNotifier) deliverReply(alertID, text string) {
 }
 
 func validateAlert(a Alert) error {
-	if a.Kind != KindTicketFailed && a.Kind != KindMilestone {
+	if a.Kind != KindTicketFailed && a.Kind != KindMilestone && a.Kind != KindRunaway {
 		return fmt.Errorf("unknown kind %q", a.Kind)
 	}
 	if strings.TrimSpace(a.Message) == "" {

@@ -24,9 +24,17 @@ type ticketRun struct {
 	o      *orchestrator
 	ticket blackboard.Ticket
 	seat   pool.Seat
-	// holding is true while this run owns the seat. After a failed hot swap the
-	// pool has already taken the seat back, and releasing it a second time could
-	// free it for someone else's job.
+	// lease and route are set instead of seat when the run uses a paid API
+	// account (see orchestrator_accounts.go).
+	lease *pool.Lease
+	route pool.Route
+	// spent and turns add up the money and requests used by this run on every
+	// account it visited, so the safety limits cannot be reset by switching.
+	spent float64
+	turns int
+	// holding is true while this run owns the seat or account. After a failed
+	// hot swap the pool has already taken it back, and releasing it a second
+	// time could free it for someone else's job.
 	holding bool
 	env     *sandbox.Env
 	cleanup context.Context // not cancelled by shutdown, so cleanup always finishes
@@ -34,7 +42,10 @@ type ticketRun struct {
 
 // runTicket carries one claimed ticket from workspace to merge.
 func (o *orchestrator) runTicket(ctx context.Context, j job) {
-	r := &ticketRun{o: o, ticket: j.ticket, seat: j.seat, holding: true, cleanup: context.WithoutCancel(ctx)}
+	r := &ticketRun{
+		o: o, ticket: j.ticket, seat: j.seat, lease: j.lease, route: j.route,
+		holding: true, cleanup: context.WithoutCancel(ctx),
+	}
 	defer r.finish()
 	r.execute(ctx)
 }
@@ -46,15 +57,15 @@ func (r *ticketRun) finish() {
 		}
 	}
 	if r.holding {
-		if err := r.o.pool.ReleaseSeat(r.seat.ID); err != nil {
-			r.o.logf("ticket %s: could not release seat %s: %v", r.ticket.ID, r.seat.ID, err)
+		if err := r.releaseHeld(); err != nil {
+			r.o.logf("ticket %s: could not release %s: %v", r.ticket.ID, r.holder(), err)
 		}
 	}
 }
 
 func (r *ticketRun) execute(ctx context.Context) {
 	o, t := r.o, r.ticket
-	o.logf("ticket %s: started on seat %s (%s)", t.ID, r.seat.ID, r.seat.Role)
+	o.logf("ticket %s: started on %s", t.ID, r.holder())
 
 	env, err := o.env.CreateEnv(ctx, sandbox.Spec{TicketID: t.ID, FileScope: t.FileScope})
 	switch {
@@ -81,6 +92,9 @@ func (r *ticketRun) execute(ctx context.Context) {
 // returns true when the agent finished successfully; in every other case the
 // ticket has already been dealt with (requeued, failed or blocked).
 func (r *ticketRun) runAgent(ctx context.Context) bool {
+	if r.lease != nil {
+		return r.runOnAccount(ctx)
+	}
 	o, t := r.o, r.ticket
 
 	for swaps := 0; ; {

@@ -15,12 +15,23 @@ Public contract (`interface.go`) and a lightweight stub (`impl_*.go`) for each o
 ## Pass 3 - Production polish (done)
 Strict `.gitignore`, MIT license, README, `atrui seats login`, three-platform cross-compile check, race-detector test run, branch pushed to GitHub.
 
-## Pass 4 - Next
-- Create `main` on GitHub (the repo is empty) and open a PR from `feat/pass1-contracts`.
-- Try it for real: one seat with a real Codex login, then a real Telegram or Discord chat.
-- Confirm the Claude CLI flags and Codex's reasoning config key.
-- Replace the stale starter tickets with real ones; consider a seat-level "cooldown on a missing login" instead of burning ticket attempts.
-- Push the branch (needs a remote) and open a PR.
+## Pass 4 - Waterfall router, budget guard, API adapters (done, in review)
+Branch `feat/pass4-waterfall-budget` (PR into `main`; `main` now exists on GitHub).
+1. `pool`: API accounts (`vibe_1`, `agentrun_1..3`) with tiers (`tier1_volume`, `tier2_brain`), waterfall routing (priority, then round-robin), 429 cooldown and budget pause with failover to the next account of the same tier.
+2. `pool` ledger: exact tokens and micro-dollar cost per request in SQLite; reserve-then-settle so daily, total and global ceilings can never be passed.
+3. `harness`: a dependency-free OpenAI-compatible agent loop (`gateway`) and an OpenCode runner. Safety breaker: 12 turns / $0.35 per run, under 8k context tokens per request.
+4. `notify`: a `runaway_run` alert (informational).
+5. `blackboard`: `RunnableTickets()` so a stalled brain-tier ticket cannot block cheap ones.
+6. `cmd/atrui`: account mode in the work loop, `.env` loading, startup check of keys, `--workers` sized from the roster (12 slots).
+7. `web`: accounts table, money left today, burn rate, tier routing and active routes.
+8. Config: `swarm/seats.yaml` accounts section, `.env.example`.
+
+## Next
+- Confirm the placeholder prices, model ids and total budgets against the providers' real price lists.
+- Try it for real: one API account with a real key, one seat with a real Codex login, then a real Telegram or Discord chat.
+- Confirm the Claude CLI flags, Codex's reasoning config key, and whether providers want `max_tokens` or `max_completion_tokens`.
+- Replace the stale starter tickets in `swarm/TASKS.jsonl` with real ones; consider a seat-level "cooldown on a missing login" instead of burning ticket attempts.
+- Consider a per-ticket (across attempts) spending cap, and showing when a budget-paused account resumes on the dashboard.
 - Later: `boat.dev` VM sandboxes behind the existing `sandbox.Environment` interface.
 
 ## Rules of the road

@@ -12,9 +12,10 @@ copy of your project, checks the result with your test command, and merges only
 the work that passes.
 
 > **Status: v0.1, early.** Everything below is built and covered by automated
-> tests that use stand-in agents and chat servers. It has not yet been run
-> against a live Codex or Claude account, or a live Discord/Telegram chat, so
-> expect rough edges. See [Status and limits](#status-and-limits).
+> tests that use stand-in agents, stand-in AI services and stand-in chat
+> servers. It has not yet been run against a live Codex, Claude or API account,
+> or a live Discord/Telegram chat, so expect rough edges. See
+> [Status and limits](#status-and-limits).
 
 - **Pure Go, one binary.** No CGO, no runtime to install, no database server.
   Builds for Linux, macOS and Windows.
@@ -22,8 +23,13 @@ the work that passes.
   own acceptance command passes.
 - **Asks a human when stuck.** After three failed attempts a ticket is blocked
   and you get a Discord or Telegram message. Reply `retry` to try again.
-- **Live dashboard** on `http://localhost:3000`: seats, cooldown timers,
-  tickets, active worktrees and recent commits.
+- **Two ways to power the agents.** Subscription seats (Codex / Claude logins),
+  or pay-per-use API accounts with hard daily and total spending limits.
+- **Cannot run away with your money.** Every request is paid through a ledger
+  that refuses to pass a daily or total limit, and a single run is stopped after
+  12 turns or $0.35.
+- **Live dashboard** on `http://localhost:3000`: seats, accounts, money left
+  today, cooldown timers, tickets, active worktrees and recent commits.
 
 ## How it works
 
@@ -125,9 +131,13 @@ atrui start
 Open <http://localhost:3000> to watch. Press Ctrl-C to stop: running tickets go
 back on the queue and their worktrees are removed.
 
-Handy options: `--workers 4` (tickets at the same time), `--once` (stop when
-nothing is left to do), `--codex-model`, `--codex-reasoning`, `--claude-model`.
+Handy options: `--workers 4` (tickets at the same time; by default one per
+API-account slot, or 2 with seats), `--once` (stop when nothing is left to do),
+`--codex-model`, `--codex-reasoning`, `--claude-model`.
 `atrui seats` lists every seat and its state; `atrui status` prints a summary.
+
+Using paid API accounts instead of seats? Skip step 2 and read
+[API accounts and budgets](#api-accounts-and-budgets).
 
 ## seats.yaml
 
@@ -153,6 +163,66 @@ seats:
 
 The roster file holds **no credentials**. Logins live in each seat's `home`
 folder, outside your project.
+
+## API accounts and budgets
+
+Besides seats, Atrui can run tickets on **pay-per-use API accounts** that speak
+the common "OpenAI-compatible" chat format. The shipped `swarm/seats.yaml` lists
+four: `vibe_1` (cheap, 30-day credit) and `agentrun_1` to `agentrun_3` (90-day
+credit). **When an `accounts:` section is present, every ticket runs through the
+accounts and the seats are not used.** Delete the section to use seats only.
+
+**Set it up**
+
+```bash
+cp .env.example .env && chmod 600 .env   # then fill in your addresses, keys and model names
+atrui start                                # reads .env by itself
+```
+
+`.env` is ignored by git and is the only place keys live. `atrui start` checks
+every address, key and model name first and lists everything that is missing.
+
+**Which account gets a ticket**
+
+| Ticket                                      | Tier           | Order of accounts                                   |
+| ------------------------------------------- | -------------- | --------------------------------------------------- |
+| Routine `dev`, `design` and `qa` tickets    | `tier1_volume` | `vibe_1` first, then `agentrun_1..3` taking turns   |
+| `orchestrator` tickets, and any ticket that already failed once | `tier2_brain`  | `agentrun_1..3` only (the stronger model) |
+
+This spends the shorter 30-day credit first and saves the 90-day credit. A
+ticket that needs the stronger tier never drops to the cheap one; if those
+accounts are all busy or resting it waits, and cheaper tickets behind it carry
+on.
+
+**What happens when an account stops.** On a rate limit (HTTP 429) or when its
+daily budget is reached, the account is parked (resting, or paused until the
+next day, UTC) and the same ticket carries on with the next healthy account of
+the same tier within about a second.
+
+**Spending limits.** Before each request Atrui sets aside its worst-case cost
+and refuses the request if that would pass a limit, so a limit can never be
+overshot. Limits, all in `swarm/seats.yaml`:
+
+| Limit                    | Shipped value                                       |
+| ------------------------ | --------------------------------------------------- |
+| `vibe_1` per day         | $4.80 (total $144 over 30 days)                     |
+| each `agentrun_*` per day | $7.85 (total $706.50 over 90 days)                  |
+| All accounts per day     | $28.35 (`global_daily_budget_usd`)                  |
+| One run (safety breaker) | at most 12 turns and $0.35, then it is stopped and you are alerted |
+
+A day is a UTC day. Each account also takes at most 3 tickets at once (4 x 3 =
+12 slots). The agent starts with the ticket, its file scope and a short summary
+of `SPEC.md`, and can read other project files one piece at a time when it needs
+them. It can only change files inside the ticket's scope, and every request
+stays under 8,000 tokens (older tool output is trimmed to make room).
+
+> **Replace the placeholder prices.** The prices in `swarm/seats.yaml` are
+> deliberately high guesses. Put in your provider's real price list. Atrui
+> only knows what you tell it, and the limits are enforced on those prices.
+
+The dashboard shows each account's money left today, its average spend per day,
+how many days the total budget lasts at that pace, and which tier each running
+ticket is using.
 
 ## Tickets
 
@@ -206,9 +276,9 @@ go vet ./... && gofmt -l .      # should print nothing
 
 | Package              | Job                                                              |
 | -------------------- | ---------------------------------------------------------------- |
-| `internal/pool`      | Seat registry in SQLite, 5-hour usage window, cooldowns, hot-swap |
+| `internal/pool`      | Seats and API accounts in SQLite, waterfall routing, spend ledger and limits |
 | `internal/sandbox`   | One git worktree per ticket, file-scope locks                     |
-| `internal/harness`   | Runs Codex and Claude headless, detects rate limits               |
+| `internal/harness`   | Runs Codex, Claude, OpenCode or an API account; detects rate limits and enforces run limits |
 | `internal/blackboard`| Ticket queue, acceptance gate, fast-forward merge, revert         |
 | `internal/notify`    | Discord and Telegram alerts with two-way replies                  |
 | `internal/web`       | The read-only dashboard                                           |
@@ -229,8 +299,18 @@ talking to each other only through their `interface.go`.
 
 ## Status and limits
 
-- Not yet exercised against live Codex/Claude accounts or live chat services.
-  The Claude flags and the Codex reasoning setting still need confirming.
+- Not yet exercised against live Codex/Claude accounts, live API accounts or
+  live chat services. The Claude flags and the Codex reasoning setting still
+  need confirming. The API client sends `max_tokens`; a provider that wants
+  `max_completion_tokens` instead will need a small change.
+- Prices, model names and total budgets in `swarm/seats.yaml` are placeholders
+  or derived from the daily caps. Check them against your provider before a
+  long run.
+- A run stopped by the safety breaker counts as a failed attempt, so its retry
+  moves to the stronger (more expensive) tier. The 12-turn and $0.35 limits are
+  per attempt, shared across account switches, not per ticket across attempts.
+- The OpenCode runner has not been run against a real OpenCode install and does
+  not keep separate logins per seat.
 - A seat without a login folder fails tickets like any other error; run
   `atrui seats login <id>` first.
 - While running, `swarm/TASKS.jsonl` is updated in place, so git shows it as

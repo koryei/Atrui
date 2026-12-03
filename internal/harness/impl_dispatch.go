@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -14,10 +15,11 @@ type dispatcher struct {
 	adapters map[Agent]Adapter
 }
 
-// New returns a Harness with the built-in Codex and Claude adapters. It runs
-// the `codex` and `claude` programs found on PATH.
+// New returns a Harness with every built-in adapter: Codex, Claude and
+// OpenCode, which run the `codex`, `claude` and `opencode` programs found on
+// PATH, and the gateway, which talks to OpenAI-compatible HTTP APIs.
 func New() Harness {
-	return NewWith(codexAdapter{bin: "codex"}, claudeAdapter{bin: "claude"})
+	return NewWith(codexAdapter{bin: "codex"}, claudeAdapter{bin: "claude"}, opencodeAdapter{bin: "opencode"}, newGatewayAdapter())
 }
 
 // NewWith returns a Harness that only knows the given adapters. It is how
@@ -50,15 +52,27 @@ func (d *dispatcher) Agents() []Agent {
 	return slices.Sorted(maps.Keys(d.adapters))
 }
 
-// validateRequest checks the fields every adapter relies on. SeatHome is
-// required because running without it would fall back to whatever login the
-// machine happens to have, defeating seat isolation.
+// validateRequest checks the fields each kind of agent relies on. Command-line
+// agents need a seat home, because running without it would fall back to
+// whatever login the machine happens to have, defeating seat isolation (OpenCode
+// is the exception: it always uses the machine's own setup). The
+// gateway has no seat; it needs an address, a key, a model and a meter instead.
 func validateRequest(req Request) error {
 	required := map[string]string{
 		"ticket id": req.TicketID,
 		"prompt":    req.Prompt,
 		"work dir":  req.WorkDir,
-		"seat home": req.SeatHome,
+	}
+	if req.Agent == AgentGateway {
+		required["api endpoint"], required["api key"], required["model"] = req.Endpoint, req.APIKey, req.Model
+		if req.Meter == nil {
+			return errors.New("a meter is required, so that spending is always counted")
+		}
+		if err := checkEndpoint(req.Endpoint); err != nil {
+			return err
+		}
+	} else if req.Agent != AgentOpenCode {
+		required["seat home"] = req.SeatHome
 	}
 	for _, name := range slices.Sorted(maps.Keys(required)) {
 		if strings.TrimSpace(required[name]) == "" {
