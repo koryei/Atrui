@@ -109,9 +109,16 @@ func TestStartupCheckListsEveryMissingSetting(t *testing.T) {
 	}
 }
 
-func TestAutoWorkersIsOnePerRequestSlot(t *testing.T) {
+func TestAutoWorkersIsOnePerRequestSlotUpToTwentyFour(t *testing.T) {
 	if got := autoWorkers(loadTestAccounts(t).ListAccounts()); got != 5 {
 		t.Errorf("workers = %d, want 2 + 3 slots", got)
+	}
+	// The shipped roster has 30 slots (10 accounts x 3): the burst is capped at 24.
+	shipped, err := pool.Load("../../swarm/seats.yaml")
+	must(t, err)
+	defer shipped.Close()
+	if got := autoWorkers(shipped.ListAccounts()); got != 24 {
+		t.Errorf("workers with the shipped roster = %d, want 24", got)
 	}
 	if got := autoWorkers(nil); got != 2 {
 		t.Errorf("without accounts, workers = %d, want 2", got)
