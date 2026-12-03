@@ -1,0 +1,483 @@
+package harness
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+)
+
+// agentRunAdapter runs a ticket on AgentRun Cloud. Unlike the gateway, which
+// is Atrui's own loop talking to a chat server, here AgentRun runs the whole
+// agent: Atrui creates an agent there, starts a run with a spending cap, waits
+// for it, and brings the finished files back.
+//
+// Money is handled in three steps, so a ceiling can never be passed:
+//
+//  1. before anything is sent, the run's spending cap is set aside from the
+//     account's budget (RunMeter.ReserveRun), and that amount is the cap given
+//     to AgentRun;
+//  2. AgentRun stops the run at the cap by itself;
+//  3. when the run ends, the real cost AgentRun reports replaces the reserved
+//     amount. A cost AgentRun does not report is booked at the full cap.
+type agentRunAdapter struct {
+	client *http.Client
+	agents *agentCache
+
+	// Timings. They are fields so that tests can make them tiny.
+	pollMin, pollMax time.Duration // how often to look at a run
+	filesWait        time.Duration // how long to wait for a run's files to be copied
+	cancelWait       time.Duration // how long a cancel may take after a shutdown
+}
+
+func newAgentRunAdapter() *agentRunAdapter {
+	return &agentRunAdapter{
+		client:     &http.Client{Timeout: 2 * time.Minute},
+		agents:     newAgentCache(),
+		pollMin:    500 * time.Millisecond,
+		pollMax:    5 * time.Second,
+		filesWait:  time.Minute,
+		cancelWait: 10 * time.Second,
+	}
+}
+
+func (*agentRunAdapter) Agent() Agent { return AgentAgentRun }
+
+const (
+	// minRunCapUSD is the least a run is worth starting with. A run that can
+	// only be given less than this would stop before doing anything useful.
+	minRunCapUSD = 0.02
+	// maxPollFailures is how many reads of a run may fail one after another
+	// before Atrui gives up on it and cancels it.
+	maxPollFailures = 5
+	// maxOutput keeps the agent's final answer to a readable length.
+	maxOutput = 4000
+)
+
+// agentTools are the tools an AgentRun agent is given. They are the ones that
+// need nothing set up on AgentRun's side. The shell tool is left out on
+// purpose: it needs a sandbox, and the ticket's acceptance command is run
+// here, on the real worktree, anyway.
+var agentTools = []string{"read", "write", "edit"}
+
+// agentInstructions are the agent's standing orders. Each ticket's own text
+// comes with the run. If this text changes, the agent's id changes too (it is
+// derived from the whole definition), so a new version is created instead of
+// quietly editing an old one.
+const agentInstructions = `You are a careful software engineer working on one ticket for Atrui, a tool that runs coding agents.
+
+Your task is the ticket text you are given. The files you may change are named in it as its file scope, and they are in your work folder. A file called ATRUI_CONTEXT.md lists other files of the project for reading only: never edit it. Change only files inside the file scope; anything else you write is thrown away.
+
+Write complete, working files. Keep the code clear and simple. You cannot run the project's tests; they are run for you afterwards, and your work is accepted only if they pass, so read the existing code and tests carefully first.
+
+Do not ask questions. If something is unclear, choose the simplest reasonable reading and say so. When you are done, reply with a short plain summary of what you changed.`
+
+// Execute implements Adapter.
+func (a *agentRunAdapter) Execute(ctx context.Context, req Request) (Result, error) {
+	started := time.Now()
+	j, err := a.newJob(req)
+	if err != nil {
+		return Result{}, fmt.Errorf("%w: %v", ErrInvalidRequest, err)
+	}
+	res, err := j.run(ctx)
+	res.Duration = time.Since(started)
+	return res, err
+}
+
+// agentRunJob is the state of one ticket's run.
+type agentRunJob struct {
+	a      *agentRunAdapter
+	req    Request
+	client *arClient
+	def    agentDefinition
+	cap    RunReservation // set once money is reserved
+	last   arRun          // the run as last read; empty until it starts
+}
+
+func (a *agentRunAdapter) newJob(req Request) (*agentRunJob, error) {
+	client, err := newARClient(a.client, req.Endpoint, req.APIKey)
+	if err != nil {
+		return nil, err
+	}
+	return &agentRunJob{a: a, req: req, client: client, def: definitionFor(req.Model)}, nil
+}
+
+// definitionFor builds the agent for a model. Its id is a short fingerprint of
+// everything in it, so the same definition always has the same id.
+func definitionFor(model string) agentDefinition {
+	fingerprint := sha256.Sum256([]byte(strings.Join([]string{model, agentInstructions, strings.Join(agentTools, ",")}, "\x00")))
+	return agentDefinition{
+		ID:           "atrui-coder-" + hex.EncodeToString(fingerprint[:6]),
+		Version:      1,
+		Name:         "Atrui coder",
+		Description:  "Edits the files of one ticket. Created and used by Atrui.",
+		Instructions: agentInstructions,
+		Skills:       []string{},
+		Tools:        agentTools,
+		Model:        model,
+	}
+}
+
+// run is the whole life of one ticket's run.
+func (j *agentRunJob) run(ctx context.Context) (Result, error) {
+	limits := j.req.Limits.withDefaults()
+	want := limits.MaxCostUSD
+	reservation, err := j.req.RunMeter.ReserveRun(want, min(want, minRunCapUSD))
+	switch {
+	case errors.Is(err, ErrBudgetExhausted):
+		res := failure("the account has no budget left for a run")
+		res.BudgetExhausted = true
+		return res, nil
+	case err != nil:
+		return Result{}, fmt.Errorf("reserve budget: %w", err)
+	}
+	j.cap = reservation
+
+	if err := j.a.agents.ensure(j.cacheKey(), func() error { return j.client.createAgent(ctx, j.def) }); err != nil {
+		return j.beforeStart(ctx, "create the agent", err)
+	}
+	up, err := gatherUploads(j.req.WorkDir, j.req.FileScope)
+	if err != nil {
+		reservation.Cancel()
+		return failure("could not read the worktree: " + err.Error()), nil
+	}
+	fileIDs, err := sendUploads(ctx, j.client, up)
+	if err != nil {
+		return j.beforeStart(ctx, "send the ticket's files", err)
+	}
+
+	started, err := j.start(ctx, runRequest{
+		Input:      map[string]any{"content": runInput(j.req, up)},
+		FileIDs:    fileIDs,
+		MaxCostUSD: reservation.MaxCostUSD(),
+	})
+	if err != nil {
+		return j.beforeStart(ctx, "start the run", err)
+	}
+	j.last = started
+
+	// From here on a run exists and may be costing money, so every way out
+	// goes through finish, which books what it cost.
+	final, waitErr := j.wait(ctx)
+	return j.finish(ctx, final, waitErr, up)
+}
+
+// cacheKey identifies one agent on one account. It is a fingerprint, so the
+// key itself is never kept as text.
+func (j *agentRunJob) cacheKey() string {
+	sum := sha256.Sum256([]byte(strings.Join([]string{j.client.base, j.client.key, j.def.ID}, "\x00")))
+	return hex.EncodeToString(sum[:])
+}
+
+// start starts the run. A network failure is tried once more with the same
+// idempotency key: if the first try did reach AgentRun, the second answers
+// with that same run instead of starting another.
+func (j *agentRunJob) start(ctx context.Context, body runRequest) (arRun, error) {
+	key := idempotencyKey()
+	run, err := j.client.createRun(ctx, j.def.ID, body, key)
+	var api *arError
+	if err != nil && !errors.As(err, &api) && ctx.Err() == nil {
+		run, err = j.client.createRun(ctx, j.def.ID, body, key)
+	}
+	return run, err
+}
+
+// beforeStart ends a ticket that failed before any run existed. Nothing was
+// spent, so the reserved money goes back.
+func (j *agentRunJob) beforeStart(ctx context.Context, doing string, err error) (Result, error) {
+	j.cap.Cancel()
+	if ctx.Err() != nil {
+		return interruptedRun(ctx.Err())
+	}
+	return j.apiFailure(doing, err), nil
+}
+
+// apiFailure turns an error from AgentRun into the outcome the caller needs:
+// a rate limit (move to another account), an empty wallet (park this account),
+// or an ordinary failure with a message that says what to check.
+func (j *agentRunJob) apiFailure(doing string, err error) Result {
+	var api *arError
+	if !errors.As(err, &api) {
+		return failure(fmt.Sprintf("could not %s: %v", doing, err))
+	}
+	res := failure(fmt.Sprintf("could not %s: %v", doing, api))
+	switch {
+	case api.rateLimited():
+		res.RateLimited, res.RetryAfter = true, api.RetryAfter
+		res.Summary = "the AgentRun rate limit was hit (429)"
+	case api.outOfMoney():
+		res.BudgetExhausted = true
+		res.Summary = "AgentRun says the account is out of credit or at a spending cap: " + api.Message
+	case api.Status == http.StatusUnauthorized || api.Status == http.StatusForbidden:
+		res.Summary += " (check the account's key)"
+	case j.def.Model != "" && (api.Status == http.StatusBadRequest || api.Status == http.StatusUnprocessableEntity || api.Code == "agent_not_runnable"):
+		res.Summary += fmt.Sprintf(" (the agent asks for the model %q; if the answer names the model, this AgentRun server may not accept a model on an agent)", j.def.Model)
+	}
+	return res
+}
+
+// wait follows the run until it ends or waits for a person. Reads that fail
+// are tried again a few times, because the run itself carries on regardless.
+func (j *agentRunJob) wait(ctx context.Context) (arRun, error) {
+	run, failures := j.last, 0
+	for !run.ended() && !run.waitingForPerson() {
+		pause := clamp(time.Duration(run.PollAfterMS)*time.Millisecond, j.a.pollMin, j.a.pollMax)
+		select {
+		case <-ctx.Done():
+			return run, ctx.Err()
+		case <-time.After(pause):
+		}
+
+		next, err := j.client.getRun(ctx, run.RunID)
+		if err != nil {
+			if ctx.Err() != nil {
+				return run, ctx.Err()
+			}
+			if failures++; failures >= maxPollFailures {
+				return run, fmt.Errorf("lost contact with AgentRun: %w", err)
+			}
+			var api *arError
+			if errors.As(err, &api) && api.rateLimited() {
+				run.PollAfterMS = int(clamp(api.RetryAfter, j.a.pollMin, 10*time.Second) / time.Millisecond)
+			}
+			continue
+		}
+		failures, run, j.last = 0, next, next
+	}
+	return run, nil
+}
+
+// finish ends the ticket: it deals with how the run ended, books the cost and
+// brings back the files.
+func (j *agentRunJob) finish(ctx context.Context, run arRun, waitErr error, up uploads) (Result, error) {
+	var res Result
+	switch {
+	case waitErr != nil && ctx.Err() != nil:
+		j.stopRemote(run)
+		summary := "the run was interrupted by a shutdown"
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			summary = "the run timed out"
+		}
+		return j.settleAnd(failure(summary), interruptedErr(ctx.Err()))
+	case waitErr != nil:
+		j.stopRemote(run)
+		res = failure(waitErr.Error())
+	case run.waitingForPerson():
+		res = j.stoppedForPerson(run)
+		j.stopRemote(run)
+	case run.Status == runCompleted:
+		res = j.bringBack(ctx, run, up)
+	case run.Status == runFailed:
+		res = j.failedRun(run)
+	default:
+		res = failure("the run was cancelled on AgentRun")
+	}
+	return j.settleAnd(res, nil)
+}
+
+// bringBack copies the finished files into the worktree.
+func (j *agentRunJob) bringBack(ctx context.Context, run arRun, up uploads) Result {
+	report, err := fetchChanges(ctx, j.client, run.RunID, j.req.WorkDir, j.req.FileScope, j.a.filesWait, j.a.pollMin)
+	if err != nil {
+		return failure("the run finished but its files could not be brought back: " + err.Error())
+	}
+	res := Result{Success: true, Summary: "AgentRun finished the ticket: " + report.String()}
+	res.Output = shorten(finalAnswer(run), maxOutput)
+	if len(up.skipped) > 0 {
+		res.Output += "\n(not sent, because they looked like they held a secret: " + strings.Join(up.skipped, ", ") + ")"
+	}
+	return res
+}
+
+// failedRun explains a run that AgentRun ended as failed.
+func (j *agentRunJob) failedRun(run arRun) Result {
+	e := run.Error
+	if e == nil {
+		return failure("the run failed on AgentRun, which gave no reason")
+	}
+	res := failure(fmt.Sprintf("the run failed on AgentRun (%s): %s", e.Code, e.Message))
+	switch {
+	case e.Code == "insufficient_credits":
+		res.BudgetExhausted = true
+	case e.Code == "spend_cap_reached" && e.Limit == "requests":
+		res.Tripped = "turns"
+	case e.Code == "spend_cap_reached":
+		res.Tripped = "cost"
+	}
+	return res
+}
+
+// stoppedForPerson handles a run that stopped to ask someone something. Nobody
+// is there to answer, so the run is cancelled. Reaching the spending cap is
+// the one expected case, and is reported as the safety limit it is.
+func (j *agentRunJob) stoppedForPerson(run arRun) Result {
+	p := run.Pending
+	if p == nil {
+		return failure("the run stopped to wait for a person, and no one is there to answer")
+	}
+	switch p.Kind {
+	case "budget":
+		res := failure(fmt.Sprintf("the run reached its spending cap of $%.2f and was stopped", j.cap.MaxCostUSD()))
+		res.Tripped = "cost"
+		return res
+	case "question":
+		return failure("the agent stopped to ask a question, and no one is there to answer: " + shorten(p.Question, 300))
+	case "approval":
+		return failure(fmt.Sprintf("the agent asked permission to use the tool %q, and no one is there to answer", p.Tool))
+	}
+	return failure(fmt.Sprintf("the run stopped to wait for a person (%s), and no one is there to answer", p.Kind))
+}
+
+// stopRemote asks AgentRun to stop a run that Atrui is giving up on, and reads
+// it once more so the final cost is known. It uses a fresh time limit, because
+// the run's own may be what ran out.
+func (j *agentRunJob) stopRemote(run arRun) {
+	if run.RunID == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), j.a.cancelWait)
+	defer cancel()
+	if err := j.client.cancelRun(ctx, run.RunID); err != nil {
+		return
+	}
+	if latest, err := j.client.getRun(ctx, run.RunID); err == nil {
+		j.last = latest
+	}
+}
+
+// settleAnd books the run's cost and completes the result with the figures. It
+// reads them from the run as last seen (j.last). err is passed through, so a
+// shutdown can still be reported after the money was booked.
+func (j *agentRunJob) settleAnd(res Result, err error) (Result, error) {
+	run := j.last
+	usage := usageOf(run.Cost.Tokens)
+	// A cost AgentRun does not report is never taken to be zero: the whole cap
+	// is booked instead, which can only over-count.
+	cost := j.cap.MaxCostUSD()
+	if run.Cost.USD != nil {
+		cost = *run.Cost.USD
+	}
+	booked, settleErr := j.cap.SettleRun(cost, usage)
+	if settleErr != nil {
+		res.Summary += " (the ledger could not record the cost: " + settleErr.Error() + ")"
+		booked = cost
+	}
+	res.CostUSD, res.Usage, res.RemoteRunID = booked, usage, run.RunID
+	if run.Cost.Tokens != nil && run.Cost.Tokens.Requests > 0 {
+		res.Turns = run.Cost.Tokens.Requests
+	} else {
+		res.Turns = 1
+	}
+	return res, err
+}
+
+// usageOf reads AgentRun's token counts. Its "input" is taken as the fresh part
+// of the prompt, and cached tokens are added to get the whole prompt. This is
+// for the record only; the dollar cost AgentRun reports is what is booked.
+func usageOf(t *arTokens) Usage {
+	if t == nil {
+		return Usage{}
+	}
+	return Usage{PromptTokens: t.Input + t.CacheRead + t.CacheWrite, CompletionTokens: t.Output, CachedTokens: t.CacheRead}
+}
+
+func finalAnswer(run arRun) string {
+	if run.Result != nil && run.Result.FinalAnswer != nil {
+		return *run.Result.FinalAnswer
+	}
+	return ""
+}
+
+// runInput is the text the run starts from: the ticket, and a note on where
+// things are in the work folder.
+func runInput(req Request, up uploads) string {
+	var b strings.Builder
+	b.WriteString(req.Prompt)
+	b.WriteString("\n\n---\nAbout your work folder:\n")
+	if len(req.FileScope) > 0 {
+		fmt.Fprintf(&b, "- You may change only these files and folders: %s.\n", strings.Join(req.FileScope, ", "))
+	}
+	if len(up.scoped) > 0 {
+		names := make([]string, len(up.scoped))
+		for i, f := range up.scoped {
+			names[i] = f.rel
+		}
+		fmt.Fprintf(&b, "- These of them already exist and are in your work folder now: %s.\n", strings.Join(names, ", "))
+	}
+	if len(up.context) > 0 {
+		fmt.Fprintf(&b, "- %s holds the project's other files, for reading only.\n", contextFileName)
+	}
+	if req.Check != "" {
+		fmt.Fprintf(&b, "- When you finish, this command is run to accept your work (you cannot run it): %s\n", req.Check)
+	}
+	return b.String()
+}
+
+// failure is a finished-but-unsuccessful result.
+func failure(summary string) Result { return Result{Summary: summary, ExitCode: 1} }
+
+// interruptedRun and interruptedErr follow the gateway's convention: a time
+// limit is an ordinary failure; a shutdown is passed up as an error.
+func interruptedRun(err error) (Result, error) {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return failure("the run timed out"), nil
+	}
+	return Result{}, err
+}
+
+func interruptedErr(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return nil
+	}
+	return err
+}
+
+func clamp(d, low, high time.Duration) time.Duration {
+	return min(max(d, low), high)
+}
+
+// agentCache remembers which agents are known to exist, so each is created
+// once however many tickets start at the same moment.
+type agentCache struct {
+	mu    sync.Mutex
+	known map[string]bool
+	locks map[string]*sync.Mutex
+}
+
+func newAgentCache() *agentCache {
+	return &agentCache{known: map[string]bool{}, locks: map[string]*sync.Mutex{}}
+}
+
+// ensure runs create unless this agent is already known. Callers asking for
+// the same agent at the same time wait for one creation; a failed creation is
+// not remembered, so the next ticket tries again.
+func (c *agentCache) ensure(key string, create func() error) error {
+	c.mu.Lock()
+	lock := c.locks[key]
+	if lock == nil {
+		lock = &sync.Mutex{}
+		c.locks[key] = lock
+	}
+	c.mu.Unlock()
+
+	lock.Lock()
+	defer lock.Unlock()
+	c.mu.Lock()
+	done := c.known[key]
+	c.mu.Unlock()
+	if done {
+		return nil
+	}
+	if err := create(); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	c.known[key] = true
+	c.mu.Unlock()
+	return nil
+}
