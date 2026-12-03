@@ -117,6 +117,10 @@ type orchestrator struct {
 	// stage counts green merges onto the stage branch since the last
 	// promotion, and keeps stage pushes one at a time.
 	stage stageState
+
+	// target is a daily spending target set while running (see setDailyTarget).
+	targetMu sync.Mutex
+	target   *float64
 }
 
 func newOrchestrator(a *app, cfg orchestratorConfig) *orchestrator {

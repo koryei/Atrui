@@ -136,7 +136,7 @@ func (o *orchestrator) escalate(t blackboard.Ticket) bool {
 // behindPace compares today's spending with the share of DailyTargetUSD that
 // the part of the UTC day already gone would suggest.
 func (o *orchestrator) behindPace(now time.Time) bool {
-	if o.cfg.DailyTargetUSD <= 0 {
+	if o.dailyTarget() <= 0 {
 		return false
 	}
 	var spent float64
@@ -146,7 +146,7 @@ func (o *orchestrator) behindPace(now time.Time) bool {
 	now = now.UTC()
 	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 	share := now.Sub(midnight).Hours() / 24
-	return spent < o.cfg.DailyTargetUSD*share
+	return spent < o.dailyTarget()*share
 }
 
 // reasoningFor picks how hard a worker thinks: high for complex tickets and
@@ -230,4 +230,22 @@ func (o *orchestrator) messageFor(t blackboard.Ticket) string {
 		return msg
 	}
 	return commitMessage(t)
+}
+
+// setDailyTarget changes the project's daily spending target while running
+// (the ":budget" command). The work loop reads it on every routing decision.
+func (o *orchestrator) setDailyTarget(usd float64) {
+	o.targetMu.Lock()
+	defer o.targetMu.Unlock()
+	o.target = &usd
+}
+
+// dailyTarget is the target in force: the one set at run time, else the config's.
+func (o *orchestrator) dailyTarget() float64 {
+	o.targetMu.Lock()
+	defer o.targetMu.Unlock()
+	if o.target != nil {
+		return *o.target
+	}
+	return o.cfg.DailyTargetUSD
 }
