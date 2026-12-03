@@ -113,13 +113,9 @@ func newLedger(db *sql.DB, now func() time.Time, accounts []Account, globalDaily
 
 // Reserve implements Ledger.
 func (l *ledger) Reserve(accountID, ticketID string, tier Tier, promptTokens, maxCompletionTokens int) (Reservation, error) {
-	limit, ok := l.limits[accountID]
-	if !ok {
-		return nil, fmt.Errorf("%w: %q", ErrUnknownAccount, accountID)
-	}
-	tm, ok := limit.tiers[tier]
-	if !ok {
-		return nil, fmt.Errorf("account %s does not serve %s", accountID, tier)
+	limit, tm, err := l.lookup(accountID, tier)
+	if err != nil {
+		return nil, err
 	}
 	if promptTokens < 0 || maxCompletionTokens < 0 {
 		return nil, errors.New("token counts cannot be negative")
@@ -127,6 +123,26 @@ func (l *ledger) Reserve(accountID, ticketID string, tier Tier, promptTokens, ma
 	// Worst case: the whole prompt at the full input price (no cache discount)
 	// and a completely used output allowance.
 	worst := costMicro(tm.Prices, Usage{PromptTokens: promptTokens, CompletionTokens: maxCompletionTokens})
+	return l.reserve(accountID, ticketID, tier, limit, tm, worst)
+}
+
+// lookup finds an account's limits and the model it uses for a tier.
+func (l *ledger) lookup(accountID string, tier Tier) (budgetLimits, TierModel, error) {
+	limit, ok := l.limits[accountID]
+	if !ok {
+		return budgetLimits{}, TierModel{}, fmt.Errorf("%w: %q", ErrUnknownAccount, accountID)
+	}
+	tm, ok := limit.tiers[tier]
+	if !ok {
+		return budgetLimits{}, TierModel{}, fmt.Errorf("account %s does not serve %s", accountID, tier)
+	}
+	return limit, tm, nil
+}
+
+// reserve is the step every kind of reservation shares: check the ceilings and
+// record the worst-case amount in one atomic step, so many concurrent workers
+// can never overshoot a ceiling together.
+func (l *ledger) reserve(accountID, ticketID string, tier Tier, limit budgetLimits, tm TierModel, worst int64) (Reservation, error) {
 	if worst < 1 {
 		worst = 1
 	}
