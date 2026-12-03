@@ -60,6 +60,10 @@ only a separate, optional feature of the self-hosted server. So accounts need th
 - Whether the hosted sandbox can run `go test` (so the `bash` tool is left off; the local acceptance gate decides).
 - The exact meaning of `cost.tokens.input` versus `cache_read` for the ledger's token columns.
 
+### Status
+Done on the branch: provider type, dollar-based ledger (`ReserveRun` / `SettleUSD`), per-tier `run_cap_usd`, the harness contract, REST client, file sync, adapter, dispatcher registration.
+Being finished by a cloud session: `cmd/atrui` wiring, roster and `.env.example` switch (real model ids and prices), the adapter and end-to-end tests, final verification and merge.
+
 ### Design
 - `provider_type: agentrun` beside `openai_compatible`; `Adapter` named `agentrun` in `internal/harness`.
 - Agent per account and model, created once (id derived from a hash of its definition, so a restart reuses it).
@@ -71,7 +75,8 @@ only a separate, optional feature of the self-hosted server. So accounts need th
 
 ## Next
 - Run the v1.0 board: `cp .env.example .env`, fill in the keys, `atrui start`.
-- Confirm the placeholder prices and model ids against the provider's price list before the first long run.
+- Confirm the prices and model ids in `swarm/seats.yaml` against your own AgentRun price list before the first long run (they are AgentRun's list as read on 2026-12-02).
+- First live AgentRun run: one small ticket on one account, to settle whether the hosted API accepts a model on an agent and how it counts cached tokens.
 - Try it for real: one API account with a real key, one seat with a real Codex login, then a real Telegram or Discord chat.
 - Confirm the Claude CLI flags and Codex's reasoning config key.
 - Consider `max_concurrent_tests` as a `seats.yaml` setting, and gating the Codex/Claude seat runs too.
