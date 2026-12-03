@@ -319,6 +319,29 @@ type arCost struct {
 	Tokens      *arTokens `json:"tokens"`
 }
 
+// final says whether the cost can be booked as it stands. On the hosted
+// service a run that has just ended shows its whole spending cap as "held";
+// the real charge appears a short while later as "settled", or "released"
+// when nothing is charged. Booking the held figure would count the full cap
+// for every run. A service that sends no charge state (a local server) has
+// a final figure as soon as it is not null.
+func (c arCost) final() bool {
+	if c.ChargeState != nil {
+		switch *c.ChargeState {
+		case "settled", "released":
+			return true
+		case "held":
+			return false
+		}
+	}
+	return c.USD != nil
+}
+
+// released is true when AgentRun says the run is not charged at all.
+func (c arCost) released() bool {
+	return c.ChargeState != nil && *c.ChargeState == "released"
+}
+
 type arRunError struct {
 	Code      string         `json:"code"`
 	Message   string         `json:"message"`
