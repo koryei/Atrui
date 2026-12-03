@@ -1,0 +1,136 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/koryei/atrui/internal/blackboard"
+	"github.com/koryei/atrui/internal/notify"
+)
+
+// replyTracker remembers which alert belongs to which blocked ticket, so a
+// human's answer can be applied to the right one. It lives in memory only: after
+// a restart, a blocked ticket stays blocked until someone edits TASKS.jsonl.
+type replyTracker struct {
+	mu              sync.Mutex
+	pending         map[string]string // alert ID -> ticket ID
+	milestoneAtDone int               // how many done tickets the last milestone alert covered
+}
+
+func (t *replyTracker) add(alertID, ticketID string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.pending == nil {
+		t.pending = map[string]string{}
+	}
+	t.pending[alertID] = ticketID
+}
+
+func (t *replyTracker) snapshot() map[string]string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	out := make(map[string]string, len(t.pending))
+	for k, v := range t.pending {
+		out[k] = v
+	}
+	return out
+}
+
+func (t *replyTracker) remove(alertID string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	delete(t.pending, alertID)
+}
+
+// alertTimeout bounds how long sending one alert may take.
+const alertTimeout = 30 * time.Second
+
+// askHumanAboutFailure tells a person that a ticket failed too often. Failing to
+// send the alert is logged, never fatal: the ticket stays blocked on the board.
+func (o *orchestrator) askHumanAboutFailure(t blackboard.Ticket, attempts int, lastError string) {
+	ctx, cancel := context.WithTimeout(context.Background(), alertTimeout)
+	defer cancel()
+
+	alertID, err := o.notifier.AlertHuman(ctx, notify.Alert{
+		Kind:     notify.KindTicketFailed,
+		TicketID: t.ID,
+		Message:  fmt.Sprintf("%q failed %d times in a row and is now blocked.\n\nLast error:\n%s", t.Title, attempts, shorten(lastError, 1200)),
+	})
+	if err != nil {
+		o.logf("ticket %s: could not alert a human: %v", t.ID, err)
+		return
+	}
+	o.replies.add(alertID, t.ID)
+}
+
+// checkMilestone alerts once when every ticket on the board is done.
+func (o *orchestrator) checkMilestone() {
+	tickets, err := o.board.ListTickets()
+	if err != nil || len(tickets) == 0 {
+		return
+	}
+	for _, t := range tickets {
+		if t.Status != blackboard.StatusDone {
+			return
+		}
+	}
+
+	o.replies.mu.Lock()
+	already := o.replies.milestoneAtDone >= len(tickets)
+	o.replies.milestoneAtDone = len(tickets)
+	o.replies.mu.Unlock()
+	if already {
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), alertTimeout)
+	defer cancel()
+	_, err = o.notifier.AlertHuman(ctx, notify.Alert{
+		Kind:    notify.KindMilestone,
+		Message: fmt.Sprintf("All %d tickets are done and merged into main.", len(tickets)),
+	})
+	if err != nil {
+		o.logf("could not send the milestone alert: %v", err)
+	}
+}
+
+// watchReplies checks for human answers until ctx ends. A reply containing the
+// word "retry" puts the blocked ticket back on the queue with a fresh set of
+// attempts; any other reply leaves it blocked.
+func (o *orchestrator) watchReplies(ctx context.Context) {
+	for {
+		sleep(ctx, o.cfg.ReplyPollInterval)
+		if ctx.Err() != nil {
+			return
+		}
+		for alertID, ticketID := range o.replies.snapshot() {
+			reply, err := o.notifier.PollReply(ctx, alertID)
+			if err != nil {
+				if ctx.Err() == nil {
+					o.logf("could not check for a reply to %s: %v", alertID, err)
+				}
+				continue
+			}
+			if reply != nil {
+				o.applyReply(ticketID, *reply)
+				o.replies.remove(alertID)
+			}
+		}
+	}
+}
+
+func (o *orchestrator) applyReply(ticketID string, reply notify.Reply) {
+	if !strings.Contains(strings.ToLower(reply.Text), "retry") {
+		o.logf("ticket %s: a human replied %q; leaving it blocked", ticketID, shorten(reply.Text, 80))
+		return
+	}
+	note := "unblocked by a human: " + shorten(reply.Text, 200)
+	if err := o.board.Requeue(ticketID, note, true); err != nil {
+		o.logf("ticket %s: could not unblock it: %v", ticketID, err)
+		return
+	}
+	o.logf("ticket %s: a human asked for a retry; back on the queue", ticketID)
+}

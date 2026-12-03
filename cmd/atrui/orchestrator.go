@@ -1,0 +1,245 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"sync"
+	"time"
+
+	"github.com/koryei/atrui/internal/blackboard"
+	"github.com/koryei/atrui/internal/harness"
+	"github.com/koryei/atrui/internal/notify"
+	"github.com/koryei/atrui/internal/pool"
+	"github.com/koryei/atrui/internal/sandbox"
+)
+
+// orchestratorConfig holds the knobs of the work loop. Zero values are replaced
+// by sensible defaults (see withDefaults), except Workers: 0 means "run no
+// tickets", which is how `atrui start --workers 0` serves only the dashboard.
+type orchestratorConfig struct {
+	// Workers is how many tickets may run at the same time.
+	Workers int
+	// PollInterval is how long an idle worker waits before looking again.
+	PollInterval time.Duration
+	// TicketTimeout stops one agent run that takes too long.
+	TicketTimeout time.Duration
+	// DefaultCooldown rests a rate-limited seat when the provider did not say
+	// for how long; MaxCooldown caps what the provider asks for.
+	DefaultCooldown time.Duration
+	MaxCooldown     time.Duration
+	// MaxFailovers is how many times one ticket run may switch to another seat.
+	MaxFailovers int
+	// ReplyPollInterval is how often the chat is checked for human answers.
+	ReplyPollInterval time.Duration
+	// Drain makes Run return once nothing more can be started, instead of
+	// waiting for new tickets forever.
+	Drain bool
+
+	// Model settings per agent. Empty means the CLI's own default.
+	CodexModel, CodexReasoning string
+	ClaudeModel                string
+
+	// Logf receives progress messages. Defaults to standard error.
+	Logf func(format string, args ...any)
+}
+
+func (c orchestratorConfig) withDefaults() orchestratorConfig {
+	if c.PollInterval <= 0 {
+		c.PollInterval = 2 * time.Second
+	}
+	if c.TicketTimeout <= 0 {
+		c.TicketTimeout = 30 * time.Minute
+	}
+	if c.DefaultCooldown <= 0 {
+		c.DefaultCooldown = 15 * time.Minute
+	}
+	if c.MaxCooldown <= 0 {
+		c.MaxCooldown = 6 * time.Hour
+	}
+	if c.MaxFailovers <= 0 {
+		c.MaxFailovers = 5
+	}
+	if c.ReplyPollInterval <= 0 {
+		c.ReplyPollInterval = 15 * time.Second
+	}
+	if c.Logf == nil {
+		c.Logf = log.New(os.Stderr, "atrui: ", log.LstdFlags).Printf
+	}
+	return c
+}
+
+// orchestrator is the work loop. It is the only code that knows how the six
+// packages fit together at run time; each of them only sees its own contract.
+//
+//	blackboard -> pool -> sandbox -> harness -> blackboard   (a ticket's life)
+//	harness -> pool -> notify                                (rate limits, humans)
+type orchestrator struct {
+	pool     pool.Pool
+	board    blackboard.Board
+	env      sandbox.Environment
+	agents   harness.Harness
+	notifier notify.Notifier
+	cfg      orchestratorConfig
+
+	// claimMu makes "pick a ticket, take a seat, mark it started" one step, so
+	// two workers can never claim the same ticket or the same seat.
+	claimMu sync.Mutex
+
+	replies replyTracker
+}
+
+func newOrchestrator(a *app, cfg orchestratorConfig) *orchestrator {
+	return &orchestrator{
+		pool: a.pool, board: a.board, env: a.env, agents: a.harness, notifier: a.notifier,
+		cfg: cfg.withDefaults(),
+	}
+}
+
+func (o *orchestrator) logf(format string, args ...any) { o.cfg.Logf(format, args...) }
+
+// Run works through the ticket board until ctx ends (or, with Drain, until
+// nothing more can be started). On the way out it removes every worktree it
+// created, so no folders or branches are left behind.
+func (o *orchestrator) Run(ctx context.Context) error {
+	if err := o.recoverInterrupted(); err != nil {
+		return err
+	}
+
+	var workers sync.WaitGroup
+	for i := 0; i < o.cfg.Workers; i++ {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			o.worker(ctx)
+		}()
+	}
+
+	replyCtx, stopReplies := context.WithCancel(ctx)
+	watcherDone := make(chan struct{})
+	go func() {
+		defer close(watcherDone)
+		o.watchReplies(replyCtx)
+	}()
+
+	if o.cfg.Workers == 0 {
+		<-ctx.Done()
+	}
+	workers.Wait()
+	stopReplies()
+	<-watcherDone
+
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	if err := o.env.DestroyAll(cleanup); err != nil {
+		return fmt.Errorf("clean up worktrees: %w", err)
+	}
+	return nil
+}
+
+// recoverInterrupted handles tickets still marked in_progress when we start:
+// the previous run must have died, so nobody is working on them. They go back
+// on the queue without costing an attempt.
+func (o *orchestrator) recoverInterrupted() error {
+	tickets, err := o.board.ListTickets()
+	if err != nil {
+		return fmt.Errorf("read the ticket board: %w", err)
+	}
+	for _, t := range tickets {
+		if t.Status != blackboard.StatusInProgress {
+			continue
+		}
+		if err := o.board.Requeue(t.ID, "recovered after the previous run stopped", false); err != nil {
+			return err
+		}
+		o.logf("ticket %s was left in progress by a previous run; put back on the queue", t.ID)
+	}
+	return nil
+}
+
+type claimResult int
+
+const (
+	claimed      claimResult = iota // a ticket and a seat were taken
+	claimNothing                    // nothing to do right now
+	claimDrained                    // nothing to do, and nothing in flight that could create work
+)
+
+type job struct {
+	ticket blackboard.Ticket
+	seat   pool.Seat
+}
+
+func (o *orchestrator) worker(ctx context.Context) {
+	for ctx.Err() == nil {
+		j, result := o.claim()
+		switch result {
+		case claimed:
+			o.runTicket(ctx, j)
+			continue
+		case claimDrained:
+			if o.cfg.Drain {
+				return
+			}
+		}
+		sleep(ctx, o.cfg.PollInterval)
+	}
+}
+
+// claim takes the next runnable ticket together with a seat of the right role,
+// and marks the ticket started. If no seat is free the ticket is left alone.
+func (o *orchestrator) claim() (job, claimResult) {
+	o.claimMu.Lock()
+	defer o.claimMu.Unlock()
+
+	ticket, err := o.board.NextRunnableTicket()
+	switch {
+	case errors.Is(err, blackboard.ErrNoRunnableTicket):
+		if o.anyInProgress() {
+			return job{}, claimNothing
+		}
+		return job{}, claimDrained
+	case err != nil:
+		o.logf("cannot read the ticket board: %v", err)
+		return job{}, claimNothing
+	}
+
+	seat, err := o.pool.AcquireSeat(pool.Role(ticket.Role))
+	if err != nil {
+		if !errors.Is(err, pool.ErrNoSeatAvailable) {
+			o.logf("cannot take a seat for ticket %s: %v", ticket.ID, err)
+		}
+		return job{}, claimNothing // every suitable seat is busy or resting; try again later
+	}
+	if err := o.board.MarkStatus(ticket.ID, blackboard.StatusInProgress, "started on seat "+seat.ID); err != nil {
+		o.pool.ReleaseSeat(seat.ID)
+		o.logf("cannot start ticket %s: %v", ticket.ID, err)
+		return job{}, claimNothing
+	}
+	return job{ticket: ticket, seat: seat}, claimed
+}
+
+func (o *orchestrator) anyInProgress() bool {
+	tickets, err := o.board.ListTickets()
+	if err != nil {
+		return true // cannot tell, so assume work is still in flight
+	}
+	for _, t := range tickets {
+		if t.Status == blackboard.StatusInProgress {
+			return true
+		}
+	}
+	return false
+}
+
+// sleep waits for d, or less if ctx ends first.
+func sleep(ctx context.Context, d time.Duration) {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+	case <-timer.C:
+	}
+}

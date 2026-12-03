@@ -1,0 +1,272 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/koryei/atrui/internal/blackboard"
+	"github.com/koryei/atrui/internal/harness"
+	"github.com/koryei/atrui/internal/pool"
+	"github.com/koryei/atrui/internal/sandbox"
+)
+
+// maxNoteLength keeps ticket notes short enough to read in TASKS.jsonl.
+const maxNoteLength = 1500
+
+// ticketRun is one attempt at one ticket. It remembers what it is holding (a
+// seat, a worktree) so that finish can always give both back, however the
+// attempt ends.
+type ticketRun struct {
+	o      *orchestrator
+	ticket blackboard.Ticket
+	seat   pool.Seat
+	// holding is true while this run owns the seat. After a failed hot swap the
+	// pool has already taken the seat back, and releasing it a second time could
+	// free it for someone else's job.
+	holding bool
+	env     *sandbox.Env
+	cleanup context.Context // not cancelled by shutdown, so cleanup always finishes
+}
+
+// runTicket carries one claimed ticket from workspace to merge.
+func (o *orchestrator) runTicket(ctx context.Context, j job) {
+	r := &ticketRun{o: o, ticket: j.ticket, seat: j.seat, holding: true, cleanup: context.WithoutCancel(ctx)}
+	defer r.finish()
+	r.execute(ctx)
+}
+
+func (r *ticketRun) finish() {
+	if r.env != nil {
+		if err := r.o.env.DestroyEnv(r.cleanup, r.env.ID); err != nil {
+			r.o.logf("ticket %s: could not remove its worktree: %v", r.ticket.ID, err)
+		}
+	}
+	if r.holding {
+		if err := r.o.pool.ReleaseSeat(r.seat.ID); err != nil {
+			r.o.logf("ticket %s: could not release seat %s: %v", r.ticket.ID, r.seat.ID, err)
+		}
+	}
+}
+
+func (r *ticketRun) execute(ctx context.Context) {
+	o, t := r.o, r.ticket
+	o.logf("ticket %s: started on seat %s (%s)", t.ID, r.seat.ID, r.seat.Role)
+
+	env, err := o.env.CreateEnv(ctx, sandbox.Spec{TicketID: t.ID, FileScope: t.FileScope})
+	switch {
+	case err == nil:
+		r.env = &env
+	case ctx.Err() != nil:
+		r.requeue("interrupted by shutdown")
+		return
+	case errors.Is(err, sandbox.ErrScopeConflict):
+		r.requeue("its files are in use by another ticket; will retry")
+		return
+	default:
+		r.fail(fmt.Errorf("could not prepare a workspace: %w", err))
+		return
+	}
+
+	if !r.runAgent(ctx) {
+		return
+	}
+	r.merge(ctx)
+}
+
+// runAgent runs the agent and handles a rate limit by switching seats. It
+// returns true when the agent finished successfully; in every other case the
+// ticket has already been dealt with (requeued, failed or blocked).
+func (r *ticketRun) runAgent(ctx context.Context) bool {
+	o, t := r.o, r.ticket
+
+	for swaps := 0; ; {
+		res, err := o.agents.ExecuteTicket(ctx, r.request())
+		switch {
+		case ctx.Err() != nil:
+			r.requeue("interrupted by shutdown")
+			return false
+		case err != nil:
+			r.fail(fmt.Errorf("the agent could not run: %w", err))
+			return false
+		case res.Success:
+			return true
+		case !res.RateLimited:
+			r.fail(errors.New(res.Summary + tailOf(res.Output, 800)))
+			return false
+		}
+
+		// The seat hit its rate limit: rest it, and carry on with another.
+		until := time.Now().Add(o.cooldownFor(res.RetryAfter))
+		if swaps >= o.cfg.MaxFailovers {
+			o.pool.MarkCooldown(r.seat.ID, until, "429 rate limit")
+			r.requeue("rate limited again and again; waiting for seats to recover")
+			return false
+		}
+		next, err := o.pool.HotSwap(r.seat.ID, pool.Role(t.Role), until, "429 rate limit")
+		switch {
+		case err == nil:
+			o.logf("ticket %s: seat %s is rate limited until %s; continuing on seat %s",
+				t.ID, r.seat.ID, until.Format("15:04:05"), next.ID)
+			r.seat = next
+			swaps++
+		case errors.Is(err, pool.ErrNoSeatAvailable):
+			r.holding = false // HotSwap already freed the resting seat
+			r.requeue("rate limited and no other seat is free; waiting for one")
+			return false
+		default:
+			r.fail(fmt.Errorf("could not switch seats: %w", err))
+			return false
+		}
+	}
+}
+
+// request builds what the harness needs for one run on the current seat.
+func (r *ticketRun) request() harness.Request {
+	o := r.o
+	req := harness.Request{
+		TicketID: r.ticket.ID,
+		Title:    r.ticket.Title,
+		Prompt:   buildPrompt(r.ticket),
+		Agent:    harness.Agent(r.seat.Provider),
+		WorkDir:  r.env.Path,
+		SeatID:   r.seat.ID,
+		SeatHome: r.seat.Home,
+		Timeout:  o.cfg.TicketTimeout,
+	}
+	if req.Agent == harness.AgentCodex {
+		req.Model, req.Reasoning = o.cfg.CodexModel, o.cfg.CodexReasoning
+	} else {
+		req.Model = o.cfg.ClaudeModel
+	}
+	return req
+}
+
+// cooldownFor decides how long to rest a rate-limited seat: what the provider
+// asked for, or a default, never more than the configured maximum.
+func (o *orchestrator) cooldownFor(retryAfter time.Duration) time.Duration {
+	d := retryAfter
+	if d <= 0 {
+		d = o.cfg.DefaultCooldown
+	}
+	return min(d, o.cfg.MaxCooldown)
+}
+
+// merge commits the agent's work, checks it, and lands it on main.
+func (r *ticketRun) merge(ctx context.Context) {
+	o, t := r.o, r.ticket
+
+	merged, err := o.board.CommitAndMerge(ctx, blackboard.MergeRequest{
+		TicketID: t.ID, WorktreePath: r.env.Path, Branch: r.env.Branch, Message: commitMessage(t),
+	})
+	if err != nil {
+		if ctx.Err() != nil {
+			r.requeue("interrupted by shutdown")
+			return
+		}
+		r.fail(describeMergeError(err))
+		return
+	}
+
+	sha := merged.CommitSHA[:min(7, len(merged.CommitSHA))]
+	if err := o.board.MarkStatus(t.ID, blackboard.StatusDone, "merged as "+sha); err != nil {
+		o.logf("ticket %s: merged as %s but could not be marked done: %v", t.ID, sha, err)
+		return
+	}
+	o.logf("ticket %s: done, merged as %s", t.ID, sha)
+	o.checkMilestone()
+}
+
+// describeMergeError turns a merge failure into something an agent (on the next
+// attempt) and a human can act on.
+func describeMergeError(err error) error {
+	var acceptance *blackboard.AcceptanceError
+	if errors.As(err, &acceptance) {
+		return fmt.Errorf("%v. Its output ended with:\n%s", acceptance, tailOf(acceptance.Output, 1000))
+	}
+	return err
+}
+
+// requeue puts the ticket back without counting the attempt against it.
+func (r *ticketRun) requeue(note string) {
+	r.o.logf("ticket %s: back on the queue (%s)", r.ticket.ID, note)
+	if err := r.o.board.Requeue(r.ticket.ID, note, false); err != nil {
+		r.o.logf("ticket %s: could not requeue: %v", r.ticket.ID, err)
+	}
+}
+
+// fail records a failed attempt. The ticket goes back on the queue until it has
+// failed blackboard.MaxAttempts times in a row; then it is blocked and a human
+// is asked for help.
+func (r *ticketRun) fail(reason error) {
+	o, t := r.o, r.ticket
+	attempts := o.attemptsOf(t.ID)
+	text := shorten(reason.Error(), maxNoteLength)
+
+	if attempts < blackboard.MaxAttempts {
+		o.logf("ticket %s: attempt %d of %d failed: %s", t.ID, attempts, blackboard.MaxAttempts, firstLine(text))
+		if err := o.board.MarkStatus(t.ID, blackboard.StatusTodo, fmt.Sprintf("attempt %d failed: %s", attempts, text)); err != nil {
+			o.logf("ticket %s: could not record the failure: %v", t.ID, err)
+		}
+		return
+	}
+
+	o.logf("ticket %s: failed %d times; blocking it and asking a human", t.ID, attempts)
+	note := fmt.Sprintf("blocked after %d failed attempts. Last error: %s", attempts, text)
+	if err := o.board.MarkStatus(t.ID, blackboard.StatusBlocked, note); err != nil {
+		o.logf("ticket %s: could not block it: %v", t.ID, err)
+	}
+	o.askHumanAboutFailure(t, attempts, text)
+}
+
+// attemptsOf reads how many times a ticket has been started, fresh from the
+// board. A claim has already counted the current attempt.
+func (o *orchestrator) attemptsOf(id string) int {
+	tickets, err := o.board.ListTickets()
+	if err != nil {
+		return 1
+	}
+	for _, t := range tickets {
+		if t.ID == id {
+			return t.Attempts
+		}
+	}
+	return 1
+}
+
+// tailOf returns the last max bytes of text, cut on a character boundary and
+// prefixed with a newline so it can be appended to a sentence.
+func tailOf(text string, max int) string {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return ""
+	}
+	if len(text) > max {
+		text = text[len(text)-max:]
+		for !utf8.ValidString(text) && len(text) > 0 {
+			text = text[1:]
+		}
+		text = "..." + text
+	}
+	return "\n" + text
+}
+
+// shorten cuts text to at most max bytes, on a character boundary.
+func shorten(text string, max int) string {
+	if len(text) <= max {
+		return text
+	}
+	text = text[:max]
+	for !utf8.ValidString(text) && len(text) > 0 {
+		text = text[:len(text)-1]
+	}
+	return text + "..."
+}
+
+func firstLine(text string) string {
+	line, _, _ := strings.Cut(text, "\n")
+	return line
+}
