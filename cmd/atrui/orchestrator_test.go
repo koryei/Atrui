@@ -35,6 +35,10 @@ func (f *fakeAgent) Agents() []harness.Agent {
 	return []harness.Agent{harness.AgentCodex, harness.AgentClaude}
 }
 
+func (f *fakeAgent) Ask(context.Context, harness.Question) (harness.Answer, error) {
+	return harness.Answer{}, harness.ErrCannotAsk
+}
+
 func (f *fakeAgent) ExecuteTicket(_ context.Context, req harness.Request) (harness.Result, error) {
 	f.mu.Lock()
 	f.calls = append(f.calls, req)

@@ -46,7 +46,9 @@ type Limits struct {
 	// MaxCostUSD is the most one run may spend.
 	MaxCostUSD float64
 	// MaxContextTokens caps what is sent in a single request: the prompt plus
-	// the room kept for the answer. Older tool output is trimmed to fit.
+	// the room kept for the answer. The conversation is only ever appended to
+	// (so the provider's prompt cache keeps working); a run that outgrows this
+	// limit stops with a clear reason instead of rewriting earlier messages.
 	MaxContextTokens int
 	// MaxCompletionTokens caps the length of each answer.
 	MaxCompletionTokens int
@@ -160,6 +162,19 @@ type Request struct {
 	RunMeter RunMeter
 	// Limits override DefaultLimits (zero fields keep the default).
 	Limits Limits
+
+	// Env lists extra KEY=VALUE settings for the agent's environment, for
+	// example ATRUI_TICKET, so the agent's own "atrui" commands know who is
+	// calling. Every agent also gets CI=1 and GIT_TERMINAL_PROMPT=0, so that
+	// no tool ever stops to wait for a person to type something.
+	Env []string
+	// SystemPrefix, when set, replaces the gateway's standard instructions. It
+	// should be byte-for-byte the same for every run of a package, so the
+	// provider can serve it from its prompt cache.
+	SystemPrefix string
+	// CacheKey is sent as the gateway's prompt_cache_key, so that runs sharing
+	// a prefix are sent to the same cache. Empty means none is sent.
+	CacheKey string
 }
 
 // Result is the outcome of one run.
@@ -197,6 +212,51 @@ type Result struct {
 	// RemoteRunID is the run's id on the service that ran it (AgentRun), for
 	// finding it in that service's own console. Empty for local agents.
 	RemoteRunID string
+	// CheckExits lists the exit code of every check the agent ran, in order
+	// (-1 when one could not finish). Go records these; the model cannot.
+	CheckExits []int
+	// FailedCheck describes the agent's last check when it failed and no
+	// later check passed. Empty when every failure was fixed, or when no
+	// check ran. The work loop refuses to merge such work.
+	FailedCheck string
+}
+
+// Question is one direct question to a model, outside any ticket. It is how
+// a worker's "atrui ping --ask" reaches the orchestrator.
+type Question struct {
+	// Agent picks the adapter; only AgentGateway and AgentAgentRun can answer.
+	Agent Agent
+	// Text is the question; Context is optional background, such as the
+	// asking ticket's title.
+	Text    string
+	Context string
+	// Endpoint, APIKey and Model say where to ask, as for a Request.
+	Endpoint string
+	APIKey   string
+	Model    string
+	// Meter (gateway) or RunMeter (AgentRun) pays for the answer.
+	Meter    Meter
+	RunMeter RunMeter
+	// MaxAnswerTokens caps the answer (default 600). MaxCostUSD caps an
+	// AgentRun answer (default $0.10).
+	MaxAnswerTokens int
+	MaxCostUSD      float64
+}
+
+// Answer is the reply to a Question.
+type Answer struct {
+	Text    string
+	Usage   Usage
+	CostUSD float64
+	// RateLimited and BudgetExhausted say why no answer came, so the caller
+	// can try another account.
+	RateLimited     bool
+	BudgetExhausted bool
+}
+
+// Asker is implemented by adapters that can answer a single Question.
+type Asker interface {
+	Ask(ctx context.Context, q Question) (Answer, error)
 }
 
 // Adapter runs one kind of agent CLI.
@@ -214,6 +274,10 @@ type Harness interface {
 
 	// Agents lists the agents this harness can run, sorted by name.
 	Agents() []Agent
+
+	// Ask puts one question to a model and waits for the answer. It returns
+	// ErrCannotAsk for an agent that cannot answer questions this way.
+	Ask(ctx context.Context, q Question) (Answer, error)
 }
 
 // Errors returned by a Harness. Test for them with errors.Is.
@@ -222,4 +286,6 @@ var (
 	ErrInvalidRequest = errors.New("invalid request")
 	// ErrBudgetExhausted is what a Meter returns when the budget is used up.
 	ErrBudgetExhausted = errors.New("budget exhausted")
+	// ErrCannotAsk means the chosen agent cannot answer a single question.
+	ErrCannotAsk = errors.New("this agent cannot answer questions")
 )
