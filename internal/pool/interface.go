@@ -96,6 +96,11 @@ type Pool interface {
 	// ListSeats returns a snapshot of every seat in roster order.
 	ListSeats() []Seat
 
+	// The pool is also the API-account router and the spending ledger. Both
+	// are empty (no accounts) unless seats.yaml has an accounts: list.
+	Router
+	Ledger
+
 	// Close releases the database behind a persistent pool. It does nothing
 	// for an in-memory pool.
 	Close() error

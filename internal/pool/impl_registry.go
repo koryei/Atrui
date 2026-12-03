@@ -1,6 +1,8 @@
 package pool
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -53,6 +55,12 @@ type registry struct {
 	order []string // seat IDs in roster order
 	seats map[string]*seatState
 	store *sqliteStore // nil for a purely in-memory pool
+
+	// book is the API-account router and ledger; nil when seats.yaml lists no
+	// accounts. ownedDB is the in-memory ledger database of a pool that has no
+	// database file, closed together with the registry.
+	book    *accountBook
+	ownedDB *sql.DB
 }
 
 func newRegistry(roster []Seat, now func() time.Time) *registry {
@@ -175,8 +183,12 @@ func (r *registry) snapshot(s *seatState, now time.Time) Seat {
 func (r *registry) Close() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.store == nil {
-		return nil
+	var err error
+	if r.ownedDB != nil {
+		err = r.ownedDB.Close()
 	}
-	return r.store.Close()
+	if r.store != nil {
+		err = errors.Join(err, r.store.Close())
+	}
+	return err
 }

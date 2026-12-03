@@ -46,7 +46,12 @@ func Load(path string) (Pool, error) {
 	if err != nil {
 		return nil, err
 	}
-	return newRegistry(file.Seats, time.Now), nil
+	r := newRegistry(file.Seats, time.Now)
+	// Without a database file, the spending ledger lives in memory.
+	if err := r.attachAccounts(file, nil); err != nil {
+		return nil, err
+	}
+	return r, nil
 }
 
 // readRoster loads and validates the roster file.

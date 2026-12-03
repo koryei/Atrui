@@ -36,6 +36,10 @@ func openWithClock(rosterPath string, opts OpenOptions, now func() time.Time) (*
 		store.Close()
 		return nil, fmt.Errorf("restore seat state: %w", err)
 	}
+	if err := r.attachAccounts(file, store.db); err != nil {
+		store.Close()
+		return nil, err
+	}
 	return r, nil
 }
 
