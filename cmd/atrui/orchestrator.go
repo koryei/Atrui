@@ -47,6 +47,10 @@ type orchestratorConfig struct {
 
 	// Logf receives progress messages. Defaults to standard error.
 	Logf func(format string, args ...any)
+
+	// Pass 7 settings (see orchestrator_pass7.go). Each one is off when left
+	// at its zero value, so the earlier behaviour stays the default.
+	pass7
 }
 
 func (c orchestratorConfig) withDefaults() orchestratorConfig {
@@ -104,6 +108,15 @@ type orchestrator struct {
 	claimMu sync.Mutex
 
 	replies replyTracker
+
+	// repo is the project's main checkout, for the git and gh commands that
+	// move the stage branch.
+	repo string
+	// finished holds the commit messages agents gave with "atrui done".
+	finished doneMessages
+	// stage counts green merges onto the stage branch since the last
+	// promotion, and keeps stage pushes one at a time.
+	stage stageState
 }
 
 func newOrchestrator(a *app, cfg orchestratorConfig) *orchestrator {
@@ -114,6 +127,7 @@ func newOrchestrator(a *app, cfg orchestratorConfig) *orchestrator {
 		cfg:         cfg,
 		testGate:    gate,
 		accountMode: len(a.pool.ListAccounts()) > 0,
+		repo:        a.dir,
 	}
 }
 
@@ -124,6 +138,9 @@ func (o *orchestrator) logf(format string, args ...any) { o.cfg.Logf(format, arg
 // created, so no folders or branches are left behind.
 func (o *orchestrator) Run(ctx context.Context) error {
 	if err := o.recoverInterrupted(); err != nil {
+		return err
+	}
+	if err := o.prepareStage(ctx); err != nil {
 		return err
 	}
 
