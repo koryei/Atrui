@@ -37,9 +37,10 @@ type accountState struct {
 	inFlight       int
 	cooldownUntil  time.Time
 	cooldownReason string
-	// pausedUntil is set when a request was refused for budget reasons, so the
-	// account is skipped until the budget day rolls over.
-	pausedUntil time.Time
+	// pausedUntil is set per tier when a request on that tier was refused for
+	// budget reasons, so the account is skipped for that tier until the budget
+	// day rolls over. The other tier may still have money.
+	pausedUntil map[Tier]time.Time
 	lastUsed    time.Time
 	lastPick    uint64 // order in which accounts were picked; the smallest goes next
 }
@@ -89,7 +90,7 @@ func (r *registry) attachAccounts(file roster, db *sql.DB) error {
 	}
 	for _, a := range file.Accounts {
 		book.order = append(book.order, a.ID)
-		book.states[a.ID] = &accountState{account: a}
+		book.states[a.ID] = &accountState{account: a, pausedUntil: map[Tier]time.Time{}}
 	}
 	if err := book.restoreCooldowns(); err != nil {
 		return err
@@ -120,9 +121,37 @@ func (b *accountBook) restoreCooldowns() error {
 	return errors.Join(rows.Err(), rows.Close())
 }
 
-// healthy says whether an account may take a new request right now.
-func (s *accountState) healthy(now time.Time, spend spendSummary) bool {
-	return s.state(now, spend) == StateReady
+// healthy says whether an account may take a new request on a tier right now.
+func (s *accountState) healthy(tier Tier, now time.Time, spend spendSummary) bool {
+	return s.state(now, spend) == StateReady && s.tierOpen(tier, now, spend)
+}
+
+// tierRemaining is how much the account may still spend today on a tier: the
+// tier's own daily cap if it has one, and never more than what is left of the
+// account's daily budget.
+func (s *accountState) tierRemaining(tier Tier, spend spendSummary) int64 {
+	left := microOf(s.account.DailyBudgetUSD) - spend.todayMicro
+	if cap := s.account.Tiers[tier].DailyBudgetUSD; cap > 0 {
+		left = min(left, microOf(cap)-spend.tierToday[tier])
+	}
+	return max(0, left)
+}
+
+// tierOpen says whether the tier has money left and has not been paused by a
+// budget refusal today.
+func (s *accountState) tierOpen(tier Tier, now time.Time, spend spendSummary) bool {
+	return !now.Before(s.pausedUntil[tier]) && s.tierRemaining(tier, spend) >= minUsefulMicro
+}
+
+// allTiersPaused is true when a budget refusal has parked every tier the
+// account serves.
+func (s *accountState) allTiersPaused(now time.Time) bool {
+	for tier := range s.account.Tiers {
+		if !now.Before(s.pausedUntil[tier]) {
+			return false
+		}
+	}
+	return len(s.account.Tiers) > 0
 }
 
 // state works out what an account is doing. A spent budget wins over a rest
@@ -132,7 +161,7 @@ func (s *accountState) state(now time.Time, spend spendSummary) State {
 	outToday := microOf(a.DailyBudgetUSD)-spend.todayMicro < minUsefulMicro
 	outTotal := microOf(a.TotalBudgetUSD)-spend.totalMicro < minUsefulMicro
 	switch {
-	case outToday || outTotal || now.Before(s.pausedUntil):
+	case outToday || outTotal || s.allTiersPaused(now):
 		return StateBudgetPaused
 	case now.Before(s.cooldownUntil):
 		return StateCooldown
@@ -148,7 +177,7 @@ func (b *accountBook) pick(tier Tier, now time.Time, spend map[string]spendSumma
 	var best *accountState
 	for _, id := range b.order {
 		s := b.states[id]
-		if _, serves := s.account.Tiers[tier]; !serves || !s.healthy(now, spend[id]) {
+		if _, serves := s.account.Tiers[tier]; !serves || !s.healthy(tier, now, spend[id]) {
 			continue
 		}
 		if best == nil || s.account.Priority < best.account.Priority ||
@@ -241,7 +270,7 @@ func (r *registry) FailoverAccount(failedID string, route Route, until time.Time
 	// Park the failed account first. A 429 rests it until `until`; a budget
 	// refusal pauses it until the budget day rolls over.
 	if until.IsZero() {
-		failed.pausedUntil = nextDay(now)
+		failed.pausedUntil[route.Tier()] = nextDay(now)
 	} else if err := b.saveCooldown(failed, until, reason); err != nil {
 		return Lease{}, err
 	}
@@ -311,6 +340,14 @@ func (b *accountBook) snapshot(s *accountState, now time.Time, spend spendSummar
 	view.RemainingTodayUSD = usdOf(max(0, microOf(view.DailyBudgetUSD)-spend.todayMicro))
 	view.RemainingTotalUSD = usdOf(max(0, microOf(view.TotalBudgetUSD)-spend.totalMicro))
 	view.RequestsToday = spend.requestsToday
+	for tier, tm := range s.account.Tiers {
+		if tm.DailyBudgetUSD > 0 {
+			if view.TierRemainingTodayUSD == nil {
+				view.TierRemainingTodayUSD = map[Tier]float64{}
+			}
+			view.TierRemainingTodayUSD[tier] = usdOf(s.tierRemaining(tier, spend))
+		}
+	}
 	if days := daysSince(spend.firstDay, now); days > 0 {
 		view.BurnPerDayUSD = view.SpentTotalUSD / days
 		if view.BurnPerDayUSD > 0 {
