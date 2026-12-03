@@ -10,8 +10,10 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -61,6 +63,25 @@ type toolbox struct {
 	check string   // the acceptance command, may be empty
 	// gate, when set, limits how many checks run at once (see Gate).
 	gate Gate
+
+	// exits records the exit code of every check, in order, so Go (not the
+	// model's own account) decides whether the work ended on a failure.
+	exitsMu sync.Mutex
+	exits   []int
+}
+
+// recordExit adds one check's exit code (-1: it could not finish).
+func (t *toolbox) recordExit(code int) {
+	t.exitsMu.Lock()
+	defer t.exitsMu.Unlock()
+	t.exits = append(t.exits, code)
+}
+
+// checkExits returns a copy of the recorded exit codes.
+func (t *toolbox) checkExits() []int {
+	t.exitsMu.Lock()
+	defer t.exitsMu.Unlock()
+	return slices.Clone(t.exits)
 }
 
 func newToolbox(workDir string, scope []string, check string) *toolbox {
@@ -323,10 +344,13 @@ func (t *toolbox) runCheck(ctx context.Context) (string, error) {
 	var exitErr *exec.ExitError
 	switch {
 	case err == nil:
+		t.recordExit(0)
 		return "check passed (exit 0)\n" + tail, nil
 	case errors.As(err, &exitErr):
+		t.recordExit(exitErr.ExitCode())
 		return fmt.Sprintf("check FAILED (exit %d)\n%s", exitErr.ExitCode(), tail), nil
 	default:
+		t.recordExit(-1)
 		return "", fmt.Errorf("could not run the check: %w", err)
 	}
 }

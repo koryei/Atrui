@@ -186,9 +186,27 @@ func firstLine(s string) string {
 	return cutUTF8(line, 100)
 }
 
-// result fills in the totals every outcome reports.
+// result fills in the totals every outcome reports, including the exit code
+// of every check the agent ran (recorded by the toolbox, not by the model).
 func (r *gatewayRun) result(summary string) Result {
-	return Result{Summary: summary, Output: r.log.String(), Usage: r.usage, CostUSD: r.costUSD, Turns: r.requests, ExitCode: 0}
+	exits := r.tools.checkExits()
+	return Result{
+		Summary: summary, Output: r.log.String(), Usage: r.usage, CostUSD: r.costUSD, Turns: r.requests, ExitCode: 0,
+		CheckExits: exits, FailedCheck: unresolvedCheck(exits),
+	}
+}
+
+// unresolvedCheck describes the last check when it failed and no later check
+// passed; otherwise it returns "".
+func unresolvedCheck(exits []int) string {
+	if len(exits) == 0 || exits[len(exits)-1] == 0 {
+		return ""
+	}
+	last := exits[len(exits)-1]
+	if last < 0 {
+		return "the agent's last check could not finish"
+	}
+	return fmt.Sprintf("the agent's last check exited with code %d", last)
 }
 
 func (r *gatewayRun) finished(final chatMessage) Result {
