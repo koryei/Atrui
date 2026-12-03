@@ -1,9 +1,14 @@
-// Package harness runs one ticket through a headless AI coding agent: the
-// Codex CLI or the Claude CLI. Each CLI sits behind an Adapter, so adding a
-// third agent later means writing one more adapter and nothing else.
+// Package harness runs one ticket through an AI coding agent. There are two
+// kinds: headless command-line agents (Codex, Claude, OpenCode) that run as
+// separate programs, and the gateway, a small built-in agent that talks to any
+// OpenAI-compatible HTTP API and edits files through a handful of safe tools.
+// Each kind sits behind an Adapter, so adding another agent later means writing
+// one more adapter and nothing else.
 //
-// Every run is handed the private login folder of the seat it uses, so seats
-// never share credentials.
+// Command-line agents are handed the private login folder of the seat they
+// use, so seats never share credentials. Gateway runs are handed an address, a
+// key and a Meter, and every request they send is paid for through the Meter,
+// which is how spending ceilings and the runaway-loop breaker are enforced.
 //
 // This file is the package's whole public surface. Start with New.
 package harness
@@ -19,9 +24,60 @@ type Agent string
 
 // The supported agents.
 const (
-	AgentCodex  Agent = "codex"
-	AgentClaude Agent = "claude"
+	AgentCodex    Agent = "codex"
+	AgentClaude   Agent = "claude"
+	AgentOpenCode Agent = "opencode"
+	// AgentGateway is the built-in agent for OpenAI-compatible HTTP APIs.
+	AgentGateway Agent = "gateway"
 )
+
+// Limits are the safety limits of one gateway run. A run that passes any of
+// them is stopped at once (the "runaway loop circuit breaker").
+type Limits struct {
+	// MaxTurns is how many requests the agent may send. Each request that asks
+	// for tools is one turn.
+	MaxTurns int
+	// MaxCostUSD is the most one run may spend.
+	MaxCostUSD float64
+	// MaxContextTokens caps what is sent in a single request: the prompt plus
+	// the room kept for the answer. Older tool output is trimmed to fit.
+	MaxContextTokens int
+	// MaxCompletionTokens caps the length of each answer.
+	MaxCompletionTokens int
+}
+
+// DefaultLimits are used when a request sets none: at most 12 turns, $0.35 and
+// 8,000 tokens of context per request.
+var DefaultLimits = Limits{MaxTurns: 12, MaxCostUSD: 0.35, MaxContextTokens: 8000, MaxCompletionTokens: 1500}
+
+// Usage is what one request consumed, as reported by the provider.
+type Usage struct {
+	PromptTokens     int
+	CompletionTokens int
+	// CachedTokens is the part of PromptTokens served from the provider's
+	// prompt cache, which costs less.
+	CachedTokens int
+}
+
+// Meter pays for gateway requests. The caller connects it to its spending
+// ledger; the harness only asks permission and reports usage.
+type Meter interface {
+	// Reserve sets money aside for one request of at most promptTokens in and
+	// maxCompletionTokens out. It returns ErrBudgetExhausted when the account
+	// has no budget left for it.
+	Reserve(promptTokens, maxCompletionTokens int) (Reservation, error)
+}
+
+// Reservation is money set aside for one request. Call exactly one of Settle
+// or Cancel.
+type Reservation interface {
+	// MaxCostUSD is the worst case that was set aside.
+	MaxCostUSD() float64
+	// Settle records the real usage and returns what the request cost.
+	Settle(u Usage) (costUSD float64, err error)
+	// Cancel gives the money back for a request that produced nothing.
+	Cancel()
+}
 
 // Request is everything needed to run one ticket.
 type Request struct {
@@ -43,6 +99,22 @@ type Request struct {
 	// default". Reasoning is an effort level such as "low", "medium" or "high".
 	Model     string
 	Reasoning string
+
+	// The fields below are for gateway runs only.
+
+	// Endpoint is the API's base address, for example "https://host/v1".
+	Endpoint string
+	// APIKey is the secret key. It is sent as a bearer token and never logged
+	// or included in a Result.
+	APIKey string
+	// FileScope lists the files and folders the agent may change.
+	FileScope []string
+	// Check is the acceptance command the agent may run to test its work.
+	Check string
+	// Meter pays for every request; it is required.
+	Meter Meter
+	// Limits override DefaultLimits (zero fields keep the default).
+	Limits Limits
 }
 
 // Result is the outcome of one run.
@@ -63,6 +135,20 @@ type Result struct {
 	Summary  string
 	Output   string
 	Duration time.Duration
+
+	// The fields below are filled in by gateway runs.
+
+	// Usage is the total tokens used and CostUSD the total money spent.
+	Usage   Usage
+	CostUSD float64
+	// Turns is how many requests the run sent.
+	Turns int
+	// BudgetExhausted is true when the run stopped because the account has no
+	// budget left. The caller should move the ticket to another account.
+	BudgetExhausted bool
+	// Tripped names the safety limit that stopped the run ("turns" or
+	// "cost"), or is empty. The caller should alert a human.
+	Tripped string
 }
 
 // Adapter runs one kind of agent CLI.
@@ -86,4 +172,6 @@ type Harness interface {
 var (
 	ErrUnknownAgent   = errors.New("unknown agent")
 	ErrInvalidRequest = errors.New("invalid request")
+	// ErrBudgetExhausted is what a Meter returns when the budget is used up.
+	ErrBudgetExhausted = errors.New("budget exhausted")
 )
