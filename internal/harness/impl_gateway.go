@@ -89,7 +89,7 @@ func newGatewayRun(httpClient *http.Client, req Request) (*gatewayRun, error) {
 		req:    req,
 		client: &chatClient{http: httpClient, endpoint: req.Endpoint, key: req.APIKey},
 		limits: limits,
-		tools:  newToolbox(req.WorkDir, req.FileScope, req.Check),
+		tools:  newToolbox(req.WorkDir, req.FileScope, req.Check).withGate(req.TestGate),
 	}
 	r.specs = r.tools.specs()
 	r.toolsTokens = estimateTokens(fmt.Sprint(r.specs))
