@@ -24,9 +24,17 @@ type ticketRun struct {
 	o      *orchestrator
 	ticket blackboard.Ticket
 	seat   pool.Seat
-	// holding is true while this run owns the seat. After a failed hot swap the
-	// pool has already taken the seat back, and releasing it a second time could
-	// free it for someone else's job.
+	// lease and route are set instead of seat when the run uses a paid API
+	// account (see orchestrator_accounts.go).
+	lease *pool.Lease
+	route pool.Route
+	// spent and turns add up the money and requests used by this run on every
+	// account it visited, so the safety limits cannot be reset by switching.
+	spent float64
+	turns int
+	// holding is true while this run owns the seat or account. After a failed
+	// hot swap the pool has already taken it back, and releasing it a second
+	// time could free it for someone else's job.
 	holding bool
 	env     *sandbox.Env
 	cleanup context.Context // not cancelled by shutdown, so cleanup always finishes
@@ -34,7 +42,10 @@ type ticketRun struct {
 
 // runTicket carries one claimed ticket from workspace to merge.
 func (o *orchestrator) runTicket(ctx context.Context, j job) {
-	r := &ticketRun{o: o, ticket: j.ticket, seat: j.seat, holding: true, cleanup: context.WithoutCancel(ctx)}
+	r := &ticketRun{
+		o: o, ticket: j.ticket, seat: j.seat, lease: j.lease, route: j.route,
+		holding: true, cleanup: context.WithoutCancel(ctx),
+	}
 	defer r.finish()
 	r.execute(ctx)
 }
