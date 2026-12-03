@@ -1,0 +1,310 @@
+package harness
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// An AgentRun run does its work on AgentRun's own machine, not in the ticket's
+// git worktree. So the worktree has to be sent up before the run and the
+// result brought back after it:
+//
+//	up:   the files the ticket may change, as they are now (so the agent can
+//	      edit them), plus one read-only file, ATRUI_CONTEXT.md, that holds the
+//	      rest of the project's small text files for reference.
+//	down: only the files inside the ticket's file scope. Anything else the
+//	      agent wrote is ignored, so a run can never touch files its ticket was
+//	      not given.
+//
+// The ticket's own acceptance command still runs locally afterwards. It, not
+// the agent, decides whether the work is accepted.
+
+const (
+	// contextFileName is the read-only bundle sent with every run.
+	contextFileName = "ATRUI_CONTEXT.md"
+
+	maxScopeFiles     = 40        // files the ticket may change that are sent up
+	maxScopeFileBytes = 256 << 10 // the biggest one of them
+	maxScopeTotal     = 2 << 20   // all of them together
+	maxContextFile    = 48 << 10  // the biggest file put in the context bundle
+	maxContextTotal   = 192 << 10 // the whole bundle
+	maxFetchFiles     = 60        // files brought back
+	maxFetchBytes     = 1 << 20   // the biggest one of them
+)
+
+// skippedDirs are folders that are never sent: build output, other people's
+// code, and Atrui's own working folders.
+var skippedDirs = map[string]bool{
+	"node_modules": true, "vendor": true, "worktrees": true,
+	"bin": true, "dist": true, "build": true, "profiles": true,
+}
+
+// secretName matches file names that usually hold secrets.
+var secretName = regexp.MustCompile(`(?i)(\.pem|\.key|\.p12|\.pfx|\.db|\.sqlite|\.db-wal|\.db-shm)$|^id_(rsa|dsa|ecdsa|ed25519)`)
+
+// secretText matches text that looks like a key or a token. A file that
+// contains one is never sent, because it would leave the machine.
+var secretText = regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----|\bar_live_[A-Za-z0-9]{12,}|\bsk-[A-Za-z0-9_-]{20,}|\bAKIA[0-9A-Z]{16}\b|\bgh[pousr]_[A-Za-z0-9]{30,}|\bxox[abprs]-[A-Za-z0-9-]{10,}`)
+
+// projectFile is one file read from the worktree.
+type projectFile struct {
+	rel  string // slash-separated, relative to the worktree
+	data []byte
+}
+
+// uploads is what is sent with a run.
+type uploads struct {
+	scoped  []projectFile // files the ticket may change
+	context []byte        // the content of ATRUI_CONTEXT.md; empty when nothing qualified
+	skipped []string      // files left out because they looked like they held a secret
+}
+
+// gatherUploads reads the files to send. It never fails because of one odd
+// file; such a file is left out.
+func gatherUploads(root string, scope []string) (uploads, error) {
+	var up uploads
+	files, err := candidateFiles(root)
+	if err != nil {
+		return up, err
+	}
+	toolbox := newToolbox(root, scope, "")
+
+	var others []projectFile
+	scopedBytes := 0
+	for _, rel := range files {
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil || !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+			continue // unreadable or not text
+		}
+		if secretText.Match(data) {
+			up.skipped = append(up.skipped, rel)
+			continue
+		}
+		if toolbox.inScope(rel) {
+			if len(data) <= maxScopeFileBytes && len(up.scoped) < maxScopeFiles && scopedBytes+len(data) <= maxScopeTotal {
+				up.scoped = append(up.scoped, projectFile{rel, data})
+				scopedBytes += len(data)
+			}
+			continue
+		}
+		if len(data) <= maxContextFile {
+			others = append(others, projectFile{rel, data})
+		}
+	}
+	up.context = contextBundle(others)
+	return up, nil
+}
+
+// candidateFiles lists the project's regular files in a steady order, leaving
+// out hidden files, symbolic links, build folders and file names that usually
+// hold secrets.
+func candidateFiles(root string) ([]string, error) {
+	var out []string
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil // a folder we cannot read is simply skipped
+		}
+		name := d.Name()
+		if p != root && (strings.HasPrefix(name, ".") || (d.IsDir() && skippedDirs[name])) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() || !d.Type().IsRegular() || secretName.MatchString(name) {
+			return nil
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return nil
+		}
+		out = append(out, filepath.ToSlash(rel))
+		return nil
+	})
+	return out, err
+}
+
+// contextBundle writes the reference file. The project's top-level files come
+// first (go.mod, README and the like), then the files named interface.go,
+// which describe how each package is meant to be used, then the rest.
+func contextBundle(files []projectFile) []byte {
+	if len(files) == 0 {
+		return nil
+	}
+	rank := func(rel string) int {
+		switch {
+		case !strings.Contains(rel, "/"):
+			return 0
+		case path.Base(rel) == "interface.go":
+			return 1
+		}
+		return 2
+	}
+	sort.SliceStable(files, func(i, j int) bool { return rank(files[i].rel) < rank(files[j].rel) })
+
+	var b bytes.Buffer
+	b.WriteString("# Project files, for reading only\n\n" +
+		"This file lists other files of the project so that you can see how the code fits together.\n" +
+		"Do not edit it and do not copy it. Change only the files your task allows.\n")
+	used := b.Len()
+	for _, f := range files {
+		entry := fmt.Sprintf("\n===== %s =====\n%s\n", f.rel, strings.TrimRight(string(f.data), "\n"))
+		if used+len(entry) > maxContextTotal {
+			continue // a smaller file later on may still fit
+		}
+		b.WriteString(entry)
+		used += len(entry)
+	}
+	return b.Bytes()
+}
+
+// sendUploads sends every file and returns their ids, in the order sent.
+func sendUploads(ctx context.Context, c *arClient, up uploads) ([]string, error) {
+	all := append([]projectFile(nil), up.scoped...)
+	if len(up.context) > 0 {
+		all = append(all, projectFile{contextFileName, up.context})
+	}
+	ids := make([]string, 0, len(all))
+	for _, f := range all {
+		sum := sha256.Sum256(f.data)
+		id, err := c.uploadFile(ctx, f.rel, f.data, hex.EncodeToString(sum[:]))
+		if err != nil {
+			return nil, fmt.Errorf("send %s: %w", f.rel, err)
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
+// syncReport says what bringing a run's files back did.
+type syncReport struct {
+	written   []string // files created or changed in the worktree
+	unchanged int      // files the run wrote that were already identical
+	ignored   []string // files outside the file scope, left alone
+}
+
+func (r syncReport) String() string {
+	parts := []string{fmt.Sprintf("%d file(s) written", len(r.written))}
+	if len(r.written) > 0 {
+		parts[0] += " (" + strings.Join(r.written, ", ") + ")"
+	}
+	if r.unchanged > 0 {
+		parts = append(parts, fmt.Sprintf("%d unchanged", r.unchanged))
+	}
+	if len(r.ignored) > 0 {
+		parts = append(parts, fmt.Sprintf("%d outside the file scope ignored (%s)", len(r.ignored), strings.Join(r.ignored, ", ")))
+	}
+	return strings.Join(parts, "; ")
+}
+
+// fetchChanges brings back the files a finished run wrote. AgentRun lists a
+// run's files only after it has finished copying them, so the list is asked
+// for again until it says it is complete or wait has passed.
+func fetchChanges(ctx context.Context, c *arClient, runID, root string, scope []string, wait, every time.Duration) (syncReport, error) {
+	var report syncReport
+	list, err := listWhenComplete(ctx, c, runID, wait, every)
+	if err != nil {
+		return report, err
+	}
+
+	toolbox := newToolbox(root, scope, "")
+	for _, f := range list.Files {
+		rel := path.Clean(f.Path)
+		switch {
+		case rel == contextFileName || hidden(rel):
+			continue
+		case !toolbox.inScope(rel):
+			report.ignored = append(report.ignored, rel)
+			continue
+		case len(report.written)+report.unchanged >= maxFetchFiles:
+			return report, fmt.Errorf("the run wrote more than %d files inside its scope; none were accepted", maxFetchFiles)
+		}
+		changed, err := fetchOne(ctx, c, runID, toolbox, rel)
+		if err != nil {
+			return report, err
+		}
+		if changed {
+			report.written = append(report.written, rel)
+		} else {
+			report.unchanged++
+		}
+	}
+	sort.Strings(report.written)
+	sort.Strings(report.ignored)
+	return report, nil
+}
+
+// hidden is true for a path with a segment that starts with a dot.
+func hidden(rel string) bool {
+	for _, part := range strings.Split(rel, "/") {
+		if strings.HasPrefix(part, ".") {
+			return true
+		}
+	}
+	return false
+}
+
+func listWhenComplete(ctx context.Context, c *arClient, runID string, wait, every time.Duration) (runFiles, error) {
+	deadline := time.Now().Add(wait)
+	for {
+		list, err := c.listRunFiles(ctx, runID)
+		if err != nil {
+			return list, fmt.Errorf("list the run's files: %w", err)
+		}
+		if list.Complete {
+			if list.Truncated {
+				return list, errors.New("AgentRun cut the run's file list short, so the result cannot be trusted")
+			}
+			return list, nil
+		}
+		if time.Now().After(deadline) {
+			return list, errors.New("AgentRun had not finished copying the run's files in time")
+		}
+		select {
+		case <-ctx.Done():
+			return list, ctx.Err()
+		case <-time.After(every):
+		}
+	}
+}
+
+// fetchOne downloads one in-scope file and writes it into the worktree with
+// the same safety checks a tool call from the gateway agent gets: a path that
+// leaves the worktree, hides in a link, or is off limits is refused. It
+// reports whether the file's content changed.
+func fetchOne(ctx context.Context, c *arClient, runID string, toolbox *toolbox, rel string) (bool, error) {
+	abs, clean, err := toolbox.resolve(rel)
+	if err != nil {
+		return false, fmt.Errorf("refusing %s: %w", rel, err)
+	}
+	data, err := c.readRunFile(ctx, runID, rel, maxFetchBytes)
+	if err != nil {
+		return false, fmt.Errorf("fetch %s: %w", rel, err)
+	}
+	if existing, err := os.ReadFile(abs); err == nil && bytes.Equal(existing, data) {
+		return false, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+		return false, fmt.Errorf("create the folder for %s: %w", clean, err)
+	}
+	if err := toolbox.insideRoot(abs); err != nil { // the new folder could itself be a link
+		return false, fmt.Errorf("refusing %s: %w", clean, err)
+	}
+	if err := os.WriteFile(abs, data, 0o644); err != nil {
+		return false, fmt.Errorf("write %s: %w", clean, err)
+	}
+	return true, nil
+}
