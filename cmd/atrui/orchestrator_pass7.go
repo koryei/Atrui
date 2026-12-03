@@ -54,6 +54,12 @@ type pass7 struct {
 	// WorkerCompletionTokens caps each answer of a worker (2048 in Pass 7).
 	WorkerCompletionTokens int
 
+	// Groundbox is the hook for sending QA tickets to Groundbox sandboxes.
+	// Groundbox (ticket T-010) is not built, so this is read but not acted
+	// on: QA tickets run like any other ticket. When it exists, routeFor is
+	// where QA tickets get their own destination.
+	Groundbox bool
+
 	// SystemPrefix is the frozen prompt prefix for gateway runs (see
 	// prefix.go). Empty: the gateway's own short instructions.
 	SystemPrefix string
@@ -112,7 +118,7 @@ func (o *orchestrator) ledgerTicket(id string) string {
 // to the worker model and complex work may be escalated; the orchestrator's
 // own work keeps the pool's rule.
 func (o *orchestrator) routeFor(t blackboard.Ticket) pool.Route {
-	r := pool.Route{TicketID: t.ID, Role: pool.Role(t.Role), Retries: t.Attempts}
+	r := pool.Route{TicketID: o.ledgerTicket(t.ID), Role: pool.Role(t.Role), Retries: t.Attempts}
 	if o.cfg.WorkerTier == "" || r.Role == pool.RoleOrchestrator {
 		return r
 	}

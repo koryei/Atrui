@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/koryei/atrui/internal/blackboard"
+	"github.com/koryei/atrui/internal/bus"
 	"github.com/koryei/atrui/internal/notify"
 )
 
@@ -85,6 +86,8 @@ func (o *orchestrator) checkMilestone() {
 	if already {
 		return
 	}
+
+	o.publish(bus.EventMilestoneShipped, "", fmt.Sprintf("all %d tickets are done", len(tickets)), nil)
 
 	ctx, cancel := context.WithTimeout(context.Background(), alertTimeout)
 	defer cancel()

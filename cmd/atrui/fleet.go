@@ -95,7 +95,7 @@ func absSame(a, b string) bool {
 // projectSettings turns a registered project into the work loop's Pass 7
 // settings. Worker routing only applies when API accounts exist.
 func projectSettings(p projects.Project, a *app, cache contract.Cache, accounts, stage bool) pass7 {
-	s := pass7{Project: p.Name, Moonshot: p.Mode == projects.ModeMoonshot, DailyTargetUSD: p.DailyBudgetUSD}
+	s := pass7{Groundbox: p.Groundbox, Project: p.Name, Moonshot: p.Mode == projects.ModeMoonshot, DailyTargetUSD: p.DailyBudgetUSD}
 	if stage {
 		s.Stage, s.PromoteEvery, s.PromoteMode = stageBranch, promoteEvery, p.Promote
 		if _, err := execRunner(context.Background(), p.Path, "git", "remote", "get-url", "origin"); err == nil {
@@ -127,6 +127,8 @@ func (sw *fleet) run(ctx context.Context, sock string) error {
 	d.register(srv)
 	go srv.Serve(ctx)
 	defer srv.Close()
+
+	go sw.writePortfoliosOnMilestone(ctx)
 
 	var wg sync.WaitGroup
 	errs := make(chan error, len(sw.runs))
