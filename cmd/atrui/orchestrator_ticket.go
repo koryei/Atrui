@@ -175,6 +175,7 @@ func (r *ticketRun) merge(ctx context.Context) {
 
 	merged, err := o.board.CommitAndMerge(ctx, blackboard.MergeRequest{
 		TicketID: t.ID, WorktreePath: r.env.Path, Branch: r.env.Branch, Message: commitMessage(t),
+		TestGate: o.testGate,
 	})
 	if err != nil {
 		if ctx.Err() != nil {
