@@ -38,7 +38,7 @@ func buildCodexInvocation(bin string, req Request) invocation {
 	return invocation{
 		Name: bin,
 		Args: args,
-		Env:  []string{"CODEX_HOME=" + req.SeatHome},
+		Env:  agentEnv(req, "CODEX_HOME="+req.SeatHome),
 		Dir:  req.WorkDir,
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 )
@@ -32,6 +33,18 @@ type processResult struct {
 	TimedOut bool
 }
 
+// nonInteractiveEnv is given to every agent program. CI=1 tells most tools
+// that nobody is at the keyboard, and GIT_TERMINAL_PROMPT=0 makes git fail at
+// once instead of asking for a password. A worker must never sit waiting for
+// a person to type.
+var nonInteractiveEnv = []string{"CI=1", "GIT_TERMINAL_PROMPT=0"}
+
+// agentEnv combines the request's extra settings with the adapter's own. The
+// adapter's come last, so a request can never replace a seat's login folder.
+func agentEnv(req Request, own ...string) []string {
+	return append(slices.Clone(req.Env), own...)
+}
+
 // ErrCLINotFound means the agent program is not installed (or not on PATH).
 var ErrCLINotFound = errors.New("agent CLI not found")
 
@@ -48,7 +61,9 @@ func runProcess(ctx context.Context, inv invocation) (processResult, error) {
 	stdout, stderr := &tailBuffer{max: maxCapturedOutput}, &tailBuffer{max: maxCapturedOutput}
 	cmd := exec.CommandContext(ctx, path, inv.Args...)
 	cmd.Dir = inv.Dir
-	cmd.Env = append(os.Environ(), inv.Env...) // later entries win, so seat settings override ours
+	// Later entries win: the non-interactive settings override the machine's,
+	// and the invocation's (ticket and seat) settings override both.
+	cmd.Env = append(append(os.Environ(), nonInteractiveEnv...), inv.Env...)
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	// Stdin stays empty on purpose: a headless run must never wait for typing.
 	cmd.WaitDelay = 3 * time.Second // do not hang on grandchildren that keep the pipes open
