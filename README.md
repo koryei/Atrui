@@ -27,7 +27,7 @@ the work that passes.
   or pay-per-use API accounts with hard daily and total spending limits.
 - **Cannot run away with your money.** Every request is paid through a ledger
   that refuses to pass a daily or total limit, and a single run is stopped after
-  12 turns or $0.35.
+  15 turns or $1.00.
 - **Live dashboard** on `http://localhost:3000`: seats, accounts, money left
   today, cooldown timers, tickets, active worktrees and recent commits.
 
@@ -107,9 +107,10 @@ cd Atrui && CGO_ENABLED=0 go build -o bin/atrui ./cmd/atrui
 atrui init
 ```
 
-Creates `swarm/seats.yaml` (your seats), `swarm/TASKS.jsonl` (your tickets) and
-adds `.atrui/` to `.gitignore`. Edit both files for your own project; the
-tickets that come with `init` are only examples.
+Creates `swarm/seats.yaml` (a template listing 20 seats **and** 10 API
+accounts: keep the half you use and delete the other), `swarm/TASKS.jsonl` (three
+example tickets) and adds `.atrui/` to `.gitignore`. Edit both files for your own
+project; the example tickets are only examples.
 
 **2. Sign each seat in, once**
 
@@ -132,8 +133,9 @@ Open <http://localhost:3000> to watch. Press Ctrl-C to stop: running tickets go
 back on the queue and their worktrees are removed.
 
 Handy options: `--workers 4` (tickets at the same time; by default one per
-API-account slot, or 2 with seats), `--once` (stop when nothing is left to do),
-`--codex-model`, `--codex-reasoning`, `--claude-model`.
+API-account slot up to 24, or 2 with seats), `--max-concurrent-tests 4` (how
+many `go test`-style commands may run together), `--once` (stop when nothing is
+left to do), `--codex-model`, `--codex-reasoning`, `--claude-model`.
 `atrui seats` lists every seat and its state; `atrui status` prints a summary.
 
 Using paid API accounts instead of seats? Skip step 2 and read
@@ -168,53 +170,70 @@ folder, outside your project.
 
 Besides seats, Atrui can run tickets on **pay-per-use API accounts** that speak
 the common "OpenAI-compatible" chat format. The shipped `swarm/seats.yaml` lists
-four: `vibe_1` (cheap, 30-day credit) and `agentrun_1` to `agentrun_3` (90-day
-credit). **When an `accounts:` section is present, every ticket runs through the
-accounts and the seats are not used.** Delete the section to use seats only.
+ten: `agentrun_1` to `agentrun_10`, sharing one address and one 90-day grant.
+**When an `accounts:` section is present, every ticket runs through the accounts
+and the seats are not used.** Delete the section to use seats only.
 
 **Set it up**
 
 ```bash
-cp .env.example .env && chmod 600 .env   # then fill in your addresses, keys and model names
+cp .env.example .env && chmod 600 .env   # then fill in the address and the ten keys
 atrui start                                # reads .env by itself
 ```
 
 `.env` is ignored by git and is the only place keys live. `atrui start` checks
-every address, key and model name first and lists everything that is missing.
+every address and key first and lists everything that is missing.
 
 **Which account gets a ticket**
 
-| Ticket                                      | Tier           | Order of accounts                                   |
-| ------------------------------------------- | -------------- | --------------------------------------------------- |
-| Routine `dev`, `design` and `qa` tickets    | `tier1_volume` | `vibe_1` first, then `agentrun_1..3` taking turns   |
-| `orchestrator` tickets, and any ticket that already failed once | `tier2_brain`  | `agentrun_1..3` only (the stronger model) |
+| Ticket                                      | Tier             | Model                                       |
+| ------------------------------------------- | ---------------- | ------------------------------------------- |
+| Routine `dev`, `design` and `qa` tickets    | `tier1_particle` | `particle-1` (cheap), the ten accounts take turns |
+| `orchestrator` tickets, and any ticket that already failed once | `tier2_openai` | `gpt-6.2-sol` (accounts 1-5) or `gpt-6.2-astra` (accounts 6-10) |
 
-This spends the shorter 30-day credit first and saves the 90-day credit. A
-ticket that needs the stronger tier never drops to the cheap one; if those
+A ticket that needs the stronger tier never drops to the cheap one; if those
 accounts are all busy or resting it waits, and cheaper tickets behind it carry
 on.
 
 **What happens when an account stops.** On a rate limit (HTTP 429) or when its
-daily budget is reached, the account is parked (resting, or paused until the
-next day, UTC) and the same ticket carries on with the next healthy account of
-the same tier within about a second.
+daily budget for that tier is reached, the account is parked (resting, or paused
+until the next day, UTC) and the same ticket carries on with the next healthy
+account of the same tier within about a second.
 
 **Spending limits.** Before each request Atrui sets aside its worst-case cost
 and refuses the request if that would pass a limit, so a limit can never be
 overshot. Limits, all in `swarm/seats.yaml`:
 
-| Limit                    | Shipped value                                       |
-| ------------------------ | --------------------------------------------------- |
-| `vibe_1` per day         | $4.80 (total $144 over 30 days)                     |
-| each `agentrun_*` per day | $7.85 (total $706.50 over 90 days)                  |
-| All accounts per day     | $28.35 (`global_daily_budget_usd`)                  |
-| One run (safety breaker) | at most 12 turns and $0.35, then it is stopped and you are alerted |
+| Limit                          | Shipped value                                                   |
+| ------------------------------ | --------------------------------------------------------------- |
+| Each account, `tier1_particle` | $1.00 a day (ten accounts: $10 a day)                           |
+| Each account, `tier2_openai`   | $5.00 a day (ten accounts: $50 a day)                           |
+| Each account, all tiers        | $6.00 a day, $600 in all                                        |
+| All accounts together          | **$60.00 a day** (`global_daily_budget_usd`), $6,000 in all     |
+| Sleep line                     | at 95% of the day ($57.00) every account sleeps until midnight UTC |
+| One run (safety breaker)       | at most 15 turns and $1.00, then it is stopped and you are alerted |
 
-A day is a UTC day. Each account also takes at most 3 tickets at once (4 x 3 =
-12 slots). The agent starts with the ticket, its file scope and a short summary
-of `SPEC.md`, and can read other project files one piece at a time when it needs
+A day is a UTC day. The sleep line is checked before every request, so after
+$57.00 nothing new starts until midnight, and even requests already in flight
+cannot take the day past $60.00. (60 x 90 days is $5,400, so the daily caps
+leave about $600 of the $6,000 grant unspent; raise the caps if you want all of
+it.)
+
+**Workers and tests.** Each account takes at most 3 tickets at once (10 x 3 = 30
+slots). Atrui starts up to **24 workers**, a burst across the ten accounts.
+Running `go test -race` many times at once can use all of a machine's memory, so
+test commands (the agent's own checks and the merge gate) wait in a queue of
+**4 at a time** (`--max-concurrent-tests`). Workers spend most of their time
+waiting for the AI service, so 24 workers with 4 test places is comfortable on a
+16 GB machine. Agents run through Codex or Claude seats run their own tests and
+are not covered by this limit.
+
+The agent starts with the ticket, its file scope and a short summary of
+`SPEC.md`, and can read other project files one piece at a time when it needs
 them. It can only change files inside the ticket's scope, and every request
-stays under 8,000 tokens (older tool output is trimmed to make room).
+stays under 8,000 tokens (older tool output is trimmed to make room). The length
+of each answer is sent as `max_completion_tokens`; a server that only knows
+`max_tokens` is detected on the first request and handled automatically.
 
 > **Replace the placeholder prices.** The prices in `swarm/seats.yaml` are
 > deliberately high guesses. Put in your provider's real price list. Atrui
@@ -284,6 +303,11 @@ go vet ./... && gofmt -l .      # should print nothing
 | `internal/web`       | The read-only dashboard                                           |
 | `cmd/atrui`          | The command line and the loop that connects everything            |
 
+The tickets in this repository's own `swarm/TASKS.jsonl` are Atrui's v1.0 plan
+(`init` does not copy them; it copies `swarm/TASKS.example.jsonl`). To let Atrui
+work through its own list, clone the repository, copy `.env.example` to `.env`
+and run `atrui start`.
+
 Contributions are welcome: keep each change small, commit with
 [Conventional Commits](https://www.conventionalcommits.org/), and keep packages
 talking to each other only through their `interface.go`.
@@ -301,13 +325,11 @@ talking to each other only through their `interface.go`.
 
 - Not yet exercised against live Codex/Claude accounts, live API accounts or
   live chat services. The Claude flags and the Codex reasoning setting still
-  need confirming. The API client sends `max_tokens`; a provider that wants
-  `max_completion_tokens` instead will need a small change.
-- Prices, model names and total budgets in `swarm/seats.yaml` are placeholders
-  or derived from the daily caps. Check them against your provider before a
-  long run.
+  need confirming.
+- Prices and model names in `swarm/seats.yaml` are placeholders. Check them
+  against your provider before a long run.
 - A run stopped by the safety breaker counts as a failed attempt, so its retry
-  moves to the stronger (more expensive) tier. The 12-turn and $0.35 limits are
+  moves to the stronger (more expensive) tier. The 15-turn and $1.00 limits are
   per attempt, shared across account switches, not per ticket across attempts.
 - The OpenCode runner has not been run against a real OpenCode install and does
   not keep separate logins per seat.
