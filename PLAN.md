@@ -155,6 +155,14 @@ The first real run (one account, real key) showed two problems in the hosted API
 - **Attempts:** an outage that outlasts the repeats is `Result.Unavailable`. The orchestrator hands the ticket to the next account, or puts it back on the queue with the attempt returned, and rests the account 30 s, doubling per outage in a row, up to 10 min (`cmd/atrui/outage.go`). The pool needed no change: `FailoverAccount` already takes a rest time.
 - Data: `swarm/TASKS.jsonl` in git already has every ticket `todo`; `blocked` only exists in the working copy of the machine that ran the test (the file is rewritten while running).
 
+### Pass 8, second round (branch `fix/stage-base-files-limit-settlement`)
+Findings from the second live run (1 account, real key; AgentRun's billing page showed $0.31 really spent against about $7 Atrui had booked):
+- **Stale `stage`:** see CLAUDE.md. Fixed in `orchestrator_stage.go` / `orchestrator_ticket.go`; a test reproduces the exact failure message.
+- **Held versus settled charge:** `awaitSettled` in `impl_agentrun.go` (2 min, every 2 s). Costs about 40 s of waiting per ticket; booking asynchronously is a later improvement.
+- **File allowance:** `GET /capabilities` limits (`max_files_per_run`); `uploads.fitTo` ranks files, `fetchChangesExcept` protects unsent files.
+- **Still unconfirmed live:** that the file limit explains `agent_not_runnable` on folder-scoped tickets; whether the hosted API settles within 2 minutes every time.
+- **Ideas not built:** stop retrying a failure AgentRun marks `retryable: false`; settle charges in the background; a `atrui doctor` preflight (key, limits, stage state); a ledger repair command (the VM's `.atrui/pool.db` now over-counts spend).
+
 ## Rules of the road
 - Pure Go, `CGO_ENABLED=0`; must cross-compile to linux/amd64, darwin/arm64, windows/amd64.
 - Atomic commits in the order: contract, implementation, wiring, tests (see CLAUDE.md).
