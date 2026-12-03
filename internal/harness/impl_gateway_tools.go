@@ -1,0 +1,315 @@
+package harness
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"time"
+)
+
+// The toolbox is everything the gateway agent can DO to the project. An HTTP
+// model cannot touch files by itself, so we give it four small tools. They are
+// deliberately narrow:
+//
+//   - it can only look at and write files inside its own worktree;
+//   - it can only WRITE inside the ticket's file scope;
+//   - it can only run one command: the ticket's acceptance check.
+//
+// Every tool answers with plain text. A failure is returned as text too (never
+// as a Go error) so the model can read it and correct itself.
+
+const (
+	maxReadBytes    = 6000   // what one read_file call returns (about 2,000 tokens)
+	maxWriteBytes   = 60_000 // the biggest content one write_file call accepts
+	maxListEntries  = 80
+	maxCheckOutput  = 2500
+	checkTimeout    = 2 * time.Minute
+	toolErrorPrefix = "error: "
+)
+
+// toolSpec is how a tool is described to the model.
+type toolSpec struct {
+	Type     string `json:"type"`
+	Function struct {
+		Name        string         `json:"name"`
+		Description string         `json:"description"`
+		Parameters  map[string]any `json:"parameters"`
+	} `json:"function"`
+}
+
+func newToolSpec(name, description string, properties map[string]any, required ...string) toolSpec {
+	var spec toolSpec
+	spec.Type = "function"
+	spec.Function.Name = name
+	spec.Function.Description = description
+	spec.Function.Parameters = map[string]any{"type": "object", "properties": properties, "required": required}
+	return spec
+}
+
+// toolbox is the set of tools for one run.
+type toolbox struct {
+	root  string   // the worktree
+	scope []string // where writing is allowed
+	check string   // the acceptance command, may be empty
+}
+
+func newToolbox(workDir string, scope []string, check string) *toolbox {
+	return &toolbox{root: workDir, scope: scope, check: check}
+}
+
+func (t *toolbox) specs() []toolSpec {
+	str := func(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
+	specs := []toolSpec{
+		newToolSpec("list_files", "List the files and folders in a folder of the project.",
+			map[string]any{"path": str("Folder, relative to the project root. Default: the root.")}),
+		newToolSpec("read_file", "Read a text file. Long files are cut; use offset to read further.",
+			map[string]any{
+				"path":   str("File, relative to the project root."),
+				"offset": map[string]any{"type": "integer", "description": "Byte to start reading from. Default 0."},
+			}, "path"),
+		newToolSpec("write_file", "Create or replace a file, or add to the end of it. Only allowed inside: "+strings.Join(t.scope, ", ")+". Send long files in several calls with append=true.",
+			map[string]any{
+				"path":    str("File, relative to the project root."),
+				"content": str("The text to write."),
+				"append":  map[string]any{"type": "boolean", "description": "Add to the end of the file instead of replacing it."},
+			}, "path", "content"),
+	}
+	if t.check != "" {
+		specs = append(specs, newToolSpec("run_check", "Run the acceptance command that decides whether your work is accepted, and see its result.", map[string]any{}))
+	}
+	return specs
+}
+
+// call runs one tool and returns its answer as text.
+func (t *toolbox) call(ctx context.Context, name, arguments string) string {
+	var args struct {
+		Path    string `json:"path"`
+		Content string `json:"content"`
+		Offset  int    `json:"offset"`
+		Append  bool   `json:"append"`
+	}
+	if strings.TrimSpace(arguments) != "" {
+		if err := json.Unmarshal([]byte(arguments), &args); err != nil {
+			return toolErrorPrefix + "the arguments were not valid JSON: " + err.Error()
+		}
+	}
+
+	var (
+		out string
+		err error
+	)
+	switch name {
+	case "list_files":
+		out, err = t.listFiles(args.Path)
+	case "read_file":
+		out, err = t.readFile(args.Path, args.Offset)
+	case "write_file":
+		out, err = t.writeFile(args.Path, args.Content, args.Append)
+	case "run_check":
+		out, err = t.runCheck(ctx)
+	default:
+		err = fmt.Errorf("there is no tool called %q", name)
+	}
+	if err != nil {
+		return toolErrorPrefix + err.Error()
+	}
+	return out
+}
+
+// resolve turns a path given by the model into a safe path inside the
+// worktree. It rejects absolute paths, "..", the .git folder and secret files,
+// and follows symbolic links to make sure none of them leads outside.
+func (t *toolbox) resolve(p string) (abs, rel string, err error) {
+	if strings.ContainsRune(p, 0) {
+		return "", "", errors.New("the path is not valid")
+	}
+	p = strings.ReplaceAll(p, "\\", "/")
+	if path.IsAbs(p) || filepath.IsAbs(p) {
+		return "", "", errors.New("use a path relative to the project root, not an absolute one")
+	}
+	rel = path.Clean(p)
+	if rel == ".." || strings.HasPrefix(rel, "../") {
+		return "", "", errors.New("the path leaves the project")
+	}
+	for _, part := range strings.Split(rel, "/") {
+		if part == ".git" || strings.HasPrefix(part, ".env") {
+			return "", "", fmt.Errorf("%q is off limits", part)
+		}
+	}
+
+	abs = filepath.Join(t.root, filepath.FromSlash(rel))
+	if err := t.insideRoot(abs); err != nil {
+		return "", "", err
+	}
+	return abs, rel, nil
+}
+
+// insideRoot checks, after resolving symbolic links, that p is still within
+// the worktree. For a file that does not exist yet, its nearest existing
+// parent folder is checked instead.
+func (t *toolbox) insideRoot(p string) error {
+	root, err := filepath.EvalSymlinks(t.root)
+	if err != nil {
+		return fmt.Errorf("the project folder is not readable: %w", err)
+	}
+	probe := p
+	for {
+		real, err := filepath.EvalSymlinks(probe)
+		if err == nil {
+			if real != root && !strings.HasPrefix(real, root+string(filepath.Separator)) {
+				return errors.New("the path leads outside the project")
+			}
+			return nil
+		}
+		parent := filepath.Dir(probe)
+		if parent == probe {
+			return errors.New("the path is not valid")
+		}
+		probe = parent
+	}
+}
+
+// inScope reports whether rel (slash form, already cleaned) is a file the
+// ticket may change.
+func (t *toolbox) inScope(rel string) bool {
+	for _, s := range t.scope {
+		s = path.Clean(strings.ReplaceAll(s, "\\", "/"))
+		if s == "." || s == rel || strings.HasPrefix(rel, s+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func (t *toolbox) listFiles(p string) (string, error) {
+	if strings.TrimSpace(p) == "" {
+		p = "."
+	}
+	abs, _, err := t.resolve(p)
+	if err != nil {
+		return "", err
+	}
+	entries, err := os.ReadDir(abs)
+	if err != nil {
+		return "", fmt.Errorf("cannot list %s: %w", p, err)
+	}
+	var names []string
+	for _, e := range entries {
+		if e.Name() == ".git" || strings.HasPrefix(e.Name(), ".env") {
+			continue
+		}
+		name := e.Name()
+		if e.IsDir() {
+			name += "/"
+		}
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	if len(names) == 0 {
+		return "(empty)", nil
+	}
+	if len(names) > maxListEntries {
+		extra := len(names) - maxListEntries
+		names = append(names[:maxListEntries], fmt.Sprintf("... and %d more", extra))
+	}
+	return strings.Join(names, "\n"), nil
+}
+
+func (t *toolbox) readFile(p string, offset int) (string, error) {
+	abs, _, err := t.resolve(p)
+	if err != nil {
+		return "", err
+	}
+	data, err := os.ReadFile(abs)
+	if err != nil {
+		return "", fmt.Errorf("cannot read %s: %w", p, err)
+	}
+	if offset < 0 || offset > len(data) {
+		return "", fmt.Errorf("offset %d is outside the file (%d bytes)", offset, len(data))
+	}
+	chunk := data[offset:]
+	if len(chunk) > maxReadBytes {
+		next := offset + maxReadBytes
+		return string(chunk[:maxReadBytes]) + fmt.Sprintf("\n[cut: file has %d bytes; call again with offset=%d for more]", len(data), next), nil
+	}
+	return string(chunk), nil
+}
+
+func (t *toolbox) writeFile(p, content string, appendTo bool) (string, error) {
+	abs, rel, err := t.resolve(p)
+	if err != nil {
+		return "", err
+	}
+	if !t.inScope(rel) {
+		return "", fmt.Errorf("%s is outside the files you may change (%s)", rel, strings.Join(t.scope, ", "))
+	}
+	if len(content) > maxWriteBytes {
+		return "", fmt.Errorf("content is %d bytes; send at most %d per call and use append=true for the rest", len(content), maxWriteBytes)
+	}
+	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+		return "", fmt.Errorf("cannot create the folder: %w", err)
+	}
+	if err := t.insideRoot(abs); err != nil { // the new folder could itself be a link
+		return "", err
+	}
+
+	flags := os.O_WRONLY | os.O_CREATE | os.O_TRUNC
+	if appendTo {
+		flags = os.O_WRONLY | os.O_CREATE | os.O_APPEND
+	}
+	file, err := os.OpenFile(abs, flags, 0o644)
+	if err != nil {
+		return "", fmt.Errorf("cannot write %s: %w", rel, err)
+	}
+	if _, err := file.WriteString(content); err != nil {
+		file.Close()
+		return "", fmt.Errorf("cannot write %s: %w", rel, err)
+	}
+	if err := file.Close(); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("wrote %d bytes to %s", len(content), rel), nil
+}
+
+// runCheck runs the acceptance command and reports how it went. Pure Go only:
+// CGO is switched off, as in the real acceptance gate.
+func (t *toolbox) runCheck(ctx context.Context) (string, error) {
+	if t.check == "" {
+		return "", errors.New("no check command is configured for this ticket")
+	}
+	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
+	defer cancel()
+
+	var cmd *exec.Cmd
+	if runtime.GOOS == "windows" {
+		cmd = exec.CommandContext(ctx, "cmd", "/C", t.check)
+	} else {
+		cmd = exec.CommandContext(ctx, "sh", "-c", t.check)
+	}
+	cmd.Dir = t.root
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+	cmd.WaitDelay = 3 * time.Second
+	output, err := cmd.CombinedOutput()
+
+	tail := string(output)
+	if len(tail) > maxCheckOutput {
+		tail = "..." + tail[len(tail)-maxCheckOutput:]
+	}
+	var exitErr *exec.ExitError
+	switch {
+	case err == nil:
+		return "check passed (exit 0)\n" + tail, nil
+	case errors.As(err, &exitErr):
+		return fmt.Sprintf("check FAILED (exit %d)\n%s", exitErr.ExitCode(), tail), nil
+	default:
+		return "", fmt.Errorf("could not run the check: %w", err)
+	}
+}
