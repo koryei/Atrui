@@ -1,7 +1,7 @@
 # Atrui plan
 
 ## Pass 1 - Contracts & wiring (done)
-Public contract (`interface.go`) and a lightweight stub (`impl_*.go`) for each of the six packages, the `atrui` CLI (`init`, `start`, `status`, `seats`), the example 20-seat roster in `swarm/seats.yaml` and five starter tickets in `swarm/TASKS.jsonl`.
+Public contract (`interface.go`) and a lightweight stub (`impl_*.go`) for each of the six packages, the `atrui` CLI (`init`, `start`, `status`, `seats`), the example 20-seat roster in `swarm/seats.yaml` and example tickets.
 
 ## Pass 2 - Make it real (done)
 1. `pool`: SQLite persistence of seat states, the 5-hour usage window and cooldowns; hot-swap failover.
@@ -15,24 +15,25 @@ Public contract (`interface.go`) and a lightweight stub (`impl_*.go`) for each o
 ## Pass 3 - Production polish (done)
 Strict `.gitignore`, MIT license, README, `atrui seats login`, three-platform cross-compile check, race-detector test run, branch pushed to GitHub.
 
-## Pass 4 - Waterfall router, budget guard, API adapters (done, in review)
-Branch `feat/pass4-waterfall-budget` (PR into `main`; `main` now exists on GitHub).
-1. `pool`: API accounts (`vibe_1`, `agentrun_1..3`) with tiers (`tier1_volume`, `tier2_brain`), waterfall routing (priority, then round-robin), 429 cooldown and budget pause with failover to the next account of the same tier.
-2. `pool` ledger: exact tokens and micro-dollar cost per request in SQLite; reserve-then-settle so daily, total and global ceilings can never be passed.
-3. `harness`: a dependency-free OpenAI-compatible agent loop (`gateway`) and an OpenCode runner. Safety breaker: 12 turns / $0.35 per run, under 8k context tokens per request.
-4. `notify`: a `runaway_run` alert (informational).
-5. `blackboard`: `RunnableTickets()` so a stalled brain-tier ticket cannot block cheap ones.
-6. `cmd/atrui`: account mode in the work loop, `.env` loading, startup check of keys, `--workers` sized from the roster (12 slots).
-7. `web`: accounts table, money left today, burn rate, tier routing and active routes.
-8. Config: `swarm/seats.yaml` accounts section, `.env.example`.
+## Pass 4 - Waterfall router, budget guard, API adapters (done, merged as PR #1)
+API accounts with tiered waterfall routing and failover, an exact spending ledger with daily, total and global ceilings, a dependency-free OpenAI-compatible agent loop plus an OpenCode runner, a `runaway_run` alert, `blackboard.RunnableTickets()`, account mode in the work loop, `.env` loading, and the dashboard's accounts view.
+
+## Pass 5 - 10 accounts, $60/day, burst workers (done, in review)
+Branch `feat/pass5-10acct-60day`.
+1. Roster: `vibe_1` removed; `agentrun_1..10` with `tier1_particle` $1/day and `tier2_openai` $5/day per account, $60/day global, sleep at 95% ($57) until midnight UTC.
+2. `pool`: per-tier daily caps, tier-aware pausing, global sleep line.
+3. 24 workers by default, 4 parallel test runs (`testGate`, `--max-concurrent-tests`), breaker 15 turns / $1.00.
+4. `harness`: `max_completion_tokens` with automatic fallback to `max_tokens`.
+5. `swarm/TASKS.jsonl` is now Atrui's own 15-ticket v1.0 plan; `atrui init` copies `swarm/TASKS.example.jsonl` instead.
 
 ## Next
-- Confirm the placeholder prices, model ids and total budgets against the providers' real price lists.
+- Run the v1.0 board: `cp .env.example .env`, fill in the keys, `atrui start`.
+- Confirm the placeholder prices and model ids against the provider's price list before the first long run.
 - Try it for real: one API account with a real key, one seat with a real Codex login, then a real Telegram or Discord chat.
-- Confirm the Claude CLI flags, Codex's reasoning config key, and whether providers want `max_tokens` or `max_completion_tokens`.
-- Replace the stale starter tickets in `swarm/TASKS.jsonl` with real ones; consider a seat-level "cooldown on a missing login" instead of burning ticket attempts.
-- Consider a per-ticket (across attempts) spending cap, and showing when a budget-paused account resumes on the dashboard.
-- Later: `boat.dev` VM sandboxes behind the existing `sandbox.Environment` interface.
+- Confirm the Claude CLI flags and Codex's reasoning config key.
+- Consider `max_concurrent_tests` as a `seats.yaml` setting, and gating the Codex/Claude seat runs too.
+- Consider a seat-level "cooldown on a missing login" instead of burning ticket attempts.
+- Later: `boat.dev` VM sandboxes (tickets T-009 to T-012 start this).
 
 ## Rules of the road
 - Pure Go, `CGO_ENABLED=0`; must cross-compile to linux/amd64, darwin/arm64, windows/amd64.
