@@ -46,8 +46,8 @@ func validateAccount(e accountEntry) (Account, error) {
 	switch {
 	case id == "":
 		return Account{}, errors.New("missing id")
-	case e.ProviderType != ProviderOpenAICompatible:
-		return Account{}, fmt.Errorf("%q has unknown provider_type %q (use %q)", id, e.ProviderType, ProviderOpenAICompatible)
+	case e.ProviderType != ProviderOpenAICompatible && e.ProviderType != ProviderAgentRun:
+		return Account{}, fmt.Errorf("%q has unknown provider_type %q (use %q or %q)", id, e.ProviderType, ProviderAgentRun, ProviderOpenAICompatible)
 	case !envNamePattern.MatchString(e.APIKeyEnv):
 		return Account{}, fmt.Errorf("%q needs api_key_env: the NAME of the environment variable holding the key, not the key itself", id)
 	}
