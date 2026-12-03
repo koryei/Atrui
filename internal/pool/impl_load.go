@@ -21,6 +21,10 @@ type rosterFile struct {
 	// GlobalDailyBudgetUSD optionally caps what all accounts together may
 	// spend per day, as a second safety net on top of each account's own cap.
 	GlobalDailyBudgetUSD float64 `yaml:"global_daily_budget_usd"`
+	// GlobalSleepFraction is the share of the global daily budget (for example
+	// 0.95) at which every account goes to sleep until the next UTC day. Zero
+	// means no sleep threshold: only the hard cap applies.
+	GlobalSleepFraction float64 `yaml:"global_sleep_fraction"`
 }
 
 // roster is a validated seats.yaml: command-line seats plus API accounts.
@@ -29,6 +33,8 @@ type roster struct {
 	Accounts []Account
 	// GlobalDailyUSD is zero when no global daily cap is set.
 	GlobalDailyUSD float64
+	// GlobalSleepFraction is zero when no sleep threshold is set.
+	GlobalSleepFraction float64
 }
 
 type rosterEntry struct {
@@ -82,10 +88,17 @@ func parseRoster(data []byte) (roster, error) {
 		return roster{}, errors.New("global_daily_budget_usd must be zero (off) or a positive amount")
 	}
 
+	if f := file.GlobalSleepFraction; f < 0 || f > 1 || math.IsNaN(f) {
+		return roster{}, errors.New("global_sleep_fraction must be between 0 (off) and 1, for example 0.95")
+	}
+	if file.GlobalSleepFraction > 0 && file.GlobalDailyBudgetUSD == 0 {
+		return roster{}, errors.New("global_sleep_fraction needs global_daily_budget_usd, because it is a share of it")
+	}
+
 	// Seat and account names share one namespace so the dashboard and the
 	// logs never show two different things under the same name.
 	seen := map[string]bool{}
-	out := roster{GlobalDailyUSD: file.GlobalDailyBudgetUSD}
+	out := roster{GlobalDailyUSD: file.GlobalDailyBudgetUSD, GlobalSleepFraction: file.GlobalSleepFraction}
 	for i, entry := range file.Seats {
 		seat, err := validateEntry(entry)
 		if err != nil {
