@@ -17,16 +17,18 @@ var (
 	commitHash = regexp.MustCompile(`^[0-9a-fA-F]{7,40}$`)
 )
 
-// CommitAndMerge lands one finished ticket on main, or lands nothing.
+// CommitAndMerge lands one finished ticket on its target branch (main unless
+// the request names another, such as "stage"), or lands nothing.
 //
-// Steps, all inside one lock so main cannot move underneath them:
+// Steps, all inside one lock so the target cannot move underneath them:
 //  1. Commit the agent's work, checking every file is inside the ticket's scope.
-//  2. Rebase the branch onto the latest main.
-//  3. Run the acceptance command on exactly the tree that is about to land.
-//  4. Fast-forward main to the branch.
+//  2. Refuse work that only looks finished (see checkBlockers).
+//  3. Rebase the branch onto the latest target.
+//  4. Run the acceptance command on exactly the tree that is about to land.
+//  5. Fast-forward the target to the branch.
 //
-// The acceptance command runs BEFORE main is touched, so a failing ticket never
-// reaches main and there is nothing to undo. (This is why no automatic revert is
+// The acceptance command runs BEFORE the target is touched, so a failing ticket
+// never lands and there is nothing to undo. (This is why no automatic revert is
 // needed; RevertCommit exists for problems found later.) Merges happen one at a
 // time, so a long acceptance command makes other finished tickets wait.
 func (s *store) CommitAndMerge(ctx context.Context, req MergeRequest) (MergeResult, error) {
@@ -40,17 +42,21 @@ func (s *store) CommitAndMerge(ctx context.Context, req MergeRequest) (MergeResu
 	if err != nil {
 		return MergeResult{}, err
 	}
+	target := s.targetOf(req)
 
 	s.mergeMu.Lock()
 	defer s.mergeMu.Unlock()
 
-	if err := s.requireOnMain(ctx); err != nil {
+	if err := s.prepareTarget(ctx, target); err != nil {
 		return MergeResult{}, err
 	}
-	if err := s.commitTicketWork(ctx, ticket, req); err != nil {
+	if err := s.commitTicketWork(ctx, ticket, req, target); err != nil {
 		return MergeResult{}, err
 	}
-	if err := s.rebaseOntoMain(ctx, req.WorktreePath); err != nil {
+	if err := checkBlockers(ctx, req, target); err != nil {
+		return MergeResult{}, err
+	}
+	if err := rebaseOnto(ctx, req.WorktreePath, target); err != nil {
 		return MergeResult{}, err
 	}
 	if ticket.AcceptanceCmd != "" {
@@ -58,15 +64,67 @@ func (s *store) CommitAndMerge(ctx context.Context, req MergeRequest) (MergeResu
 			return MergeResult{}, err
 		}
 	}
-	if _, err := git(ctx, s.repo, "merge", "--ff-only", "--quiet", req.Branch); err != nil {
-		return MergeResult{}, fmt.Errorf("%w: %v", ErrMergeConflict, err)
-	}
-
-	sha, err := gitText(ctx, s.repo, "rev-parse", "HEAD")
+	sha, err := s.fastForward(ctx, target, req.Branch)
 	if err != nil {
 		return MergeResult{}, err
 	}
 	return MergeResult{CommitSHA: sha, MergedAt: time.Now()}, nil
+}
+
+// targetOf returns the branch a request lands on.
+func (s *store) targetOf(req MergeRequest) string {
+	if t := strings.TrimSpace(req.Target); t != "" {
+		return t
+	}
+	return s.mainBranch
+}
+
+// prepareTarget makes sure the target can be landed on. Main must be the
+// branch checked out in the main checkout, because a fast-forward merge
+// changes whatever is checked out. Any other target is created from main the
+// first time it is needed.
+func (s *store) prepareTarget(ctx context.Context, target string) error {
+	if target == s.mainBranch {
+		return s.requireOnMain(ctx)
+	}
+	if !branchName.MatchString(target) {
+		return fmt.Errorf("invalid target branch %q", target)
+	}
+	if _, err := git(ctx, s.repo, "rev-parse", "--verify", "--quiet", "refs/heads/"+target); err == nil {
+		return nil
+	}
+	if _, err := git(ctx, s.repo, "branch", target, s.mainBranch); err != nil {
+		return fmt.Errorf("create the %s branch from %s: %w", target, s.mainBranch, err)
+	}
+	return nil
+}
+
+// fastForward moves the target branch to the ticket branch, refusing anything
+// that is not a pure fast-forward. It returns the new commit.
+func (s *store) fastForward(ctx context.Context, target, branch string) (string, error) {
+	if target == s.mainBranch {
+		if _, err := git(ctx, s.repo, "merge", "--ff-only", "--quiet", branch); err != nil {
+			return "", fmt.Errorf("%w: %v", ErrMergeConflict, err)
+		}
+		return gitText(ctx, s.repo, "rev-parse", "HEAD")
+	}
+	// The target is not checked out, so its ref is moved directly. update-ref
+	// with the old value only succeeds if nobody moved the branch meanwhile.
+	old, err := gitText(ctx, s.repo, "rev-parse", "refs/heads/"+target)
+	if err != nil {
+		return "", err
+	}
+	next, err := gitText(ctx, s.repo, "rev-parse", "refs/heads/"+branch)
+	if err != nil {
+		return "", err
+	}
+	if _, err := git(ctx, s.repo, "merge-base", "--is-ancestor", old, next); err != nil {
+		return "", fmt.Errorf("%w: %s is not a fast-forward of %s", ErrMergeConflict, branch, target)
+	}
+	if _, err := git(ctx, s.repo, "update-ref", "refs/heads/"+target, next, old); err != nil {
+		return "", fmt.Errorf("%w: %v", ErrMergeConflict, err)
+	}
+	return next, nil
 }
 
 func validateMergeRequest(req MergeRequest) error {
@@ -106,11 +164,11 @@ func (s *store) requireOnMain(ctx context.Context) error {
 	return nil
 }
 
-// rebaseOntoMain replays the ticket's commits on top of the latest main. Scope
+// rebaseOnto replays the ticket's commits on top of the latest target. Scope
 // locks keep tickets apart, so this normally succeeds without conflicts. If it
 // does not, the rebase is aborted and the branch is left as it was.
-func (s *store) rebaseOntoMain(ctx context.Context, worktree string) error {
-	if _, err := gitAs(ctx, worktree, "rebase", s.mainBranch); err != nil {
+func rebaseOnto(ctx context.Context, worktree, target string) error {
+	if _, err := gitAs(ctx, worktree, "rebase", target); err != nil {
 		git(ctx, worktree, "rebase", "--abort")
 		return fmt.Errorf("%w: %v", ErrMergeConflict, err)
 	}
