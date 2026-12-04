@@ -476,6 +476,30 @@ You are alerted when a ticket fails three times in a row and when every ticket
 is done. Reply to an alert with a message containing `retry` to put a blocked
 ticket back on the queue.
 
+## Running it on a server
+
+For a machine that should keep working while you are away (a home server, a
+small VPS), run Atrui as a background service instead of in a terminal.
+
+1. Build it and set it up once, as the user that will run it:
+   `CGO_ENABLED=0 go build -o bin/atrui ./cmd/atrui`, then `atrui init`, fill in
+   `.env` and run `chmod 600 .env` so only you can read your keys.
+2. Make sure the project folder is a git repository on branch `main`.
+3. Pick how finished work is delivered. `--no-stage` merges each passing ticket
+   straight into `main`. Without it, work goes to a `stage` branch that is
+   pushed to GitHub, which needs the server to be logged in (`gh auth login`).
+4. Install the service file `deploy/atrui.service` (the comments at its top
+   list the commands), after changing the user and the two paths in it.
+
+The dashboard listens on `127.0.0.1:3000` so it is not open to your network. To
+look at it from another computer, use an SSH tunnel
+(`ssh -L 3000:127.0.0.1:3000 you@server`) and open `http://localhost:3000`.
+
+Money is tracked in `.atrui/pool.db`. When a run ends, AgentRun may take a few
+minutes to say what it really cost; until then the run's spending cap counts
+against the budget, and Atrui replaces it with the real figure by itself. Keep
+the file when you restart. Deleting it forgets what was spent today.
+
 ## Build for every platform
 
 Atrui is pure Go, so it cross-compiles with `CGO_ENABLED=0` and no C toolchain:

@@ -1,0 +1,25 @@
+# Runs Atrui in the background on a Linux server and starts it again after a
+# crash or a reboot. Copy it, change the two paths and the user, then:
+#
+#   sudo cp deploy/atrui.service /etc/systemd/system/atrui.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now atrui
+#   journalctl -u atrui -f          # watch what it is doing
+#
+[Unit]
+Description=Atrui: autonomous coding agents on pooled AI accounts
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=aarav
+# The folder holding the project: its swarm/ files, .env and git repository.
+WorkingDirectory=/home/aarav/Atrui
+ExecStart=/home/aarav/Atrui/bin/atrui start --headless --no-stage --addr 127.0.0.1:3000
+Restart=on-failure
+RestartSec=10
+# Keys live in the project's .env (mode 600). Give the service nothing else.
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
