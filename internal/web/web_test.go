@@ -144,6 +144,11 @@ func TestIndexPageUsesTheBrandTokens(t *testing.T) {
 			t.Errorf("index page is missing %q", want)
 		}
 	}
+	for _, want := range []string{"Star this on GitHub", "Made by Aarav Banshiwala / Koryei", "koryei.tech", "aarav.wtf"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("index page lacks the credit line part %q", want)
+		}
+	}
 	for _, old := range []string{"#0f1115", "#e9b872", "#7fc79b"} {
 		if strings.Contains(body, old) {
 			t.Errorf("index page still carries the old colour %q", old)

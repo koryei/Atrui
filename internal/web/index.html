@@ -46,7 +46,12 @@
   .banner { margin: 12px 0 0; padding: 10px 14px; border: 1px solid var(--ember); border-radius: 8px; color: var(--ember); }
   .banner[hidden] { display: none; }
 
-  main { flex: 1; padding: 24px 0 140px; }
+  main { flex: 1; padding: 24px 0 32px; }
+  /* The credit line sits above the fixed prompt bar, so it is never covered. */
+  .credit { margin: 0; padding: 12px 0 150px; border-top: 1px solid var(--hairline); color: var(--muted); font-size: 13px; }
+  .credit a { color: var(--muted); text-underline-offset: 3px; }
+  .credit a:hover { color: var(--text); }
+  .credit .sep { color: var(--dim); margin: 0 6px; }
   h2 { margin: 0 0 12px; font-size: 13px; font-weight: 500; color: var(--muted); }
   [hidden] { display: none !important; }
   .empty { color: var(--muted); padding: 8px 0; max-width: 46ch; }
@@ -365,6 +370,9 @@
       <div id="collab"></div>
     </section>
   </main>
+  <footer class="credit">
+    <a href="https://github.com/koryei/atrui" target="_blank" rel="noopener noreferrer">★ Star this on GitHub</a><span class="sep" aria-hidden="true">·</span>Made by Aarav Banshiwala / Koryei<span class="sep" aria-hidden="true">·</span><a href="https://koryei.tech" target="_blank" rel="noopener noreferrer">koryei.tech</a><span class="sep" aria-hidden="true">·</span><a href="https://aarav.wtf" target="_blank" rel="noopener noreferrer">aarav.wtf</a>
+  </footer>
 </div>
 
 <aside class="drawer" id="drawer" role="dialog" aria-labelledby="drawerTitle" hidden>
