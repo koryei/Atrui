@@ -139,7 +139,7 @@ func TestStatusJSONCarriesWorktreeAge(t *testing.T) {
 func TestIndexPageUsesTheBrandTokens(t *testing.T) {
 	srv := startTestServer(t, fakeProvider{})
 	_, body := get(t, "http://"+srv.Addr()+"/")
-	for _, want := range []string{"#09090B", "#111114", "#222228", "#F59E0B", "#10B981", "#38BDF8", `<span>atrui</span>`} {
+	for _, want := range []string{"#09090B", "#111114", "#222228", "#F59E0B", "#10B981", "#38BDF8", `<span>Atrui</span>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("index page is missing %q", want)
 		}
