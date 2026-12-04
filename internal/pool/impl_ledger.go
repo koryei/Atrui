@@ -32,7 +32,8 @@ CREATE TABLE IF NOT EXISTS ledger (
 	completion_tokens INTEGER NOT NULL DEFAULT 0,
 	cached_tokens     INTEGER NOT NULL DEFAULT 0,
 	cost_micro        INTEGER NOT NULL,
-	settled           INTEGER NOT NULL DEFAULT 0
+	settled           INTEGER NOT NULL DEFAULT 0,
+	remote_ref        TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS ledger_by_account_day ON ledger (account_id, day);
 `
@@ -130,6 +131,11 @@ func (l *ledger) asleep(todayAllAccounts int64) bool {
 
 func newLedger(db *sql.DB, now func() time.Time, accounts []Account, globalDailyUSD float64) (*ledger, error) {
 	if _, err := db.Exec(ledgerSchema); err != nil {
+		return nil, fmt.Errorf("prepare spending ledger: %w", err)
+	}
+	// A ledger written before parked runs existed has no remote_ref column.
+	if _, err := db.Exec(`ALTER TABLE ledger ADD COLUMN remote_ref TEXT NOT NULL DEFAULT ''`); err != nil &&
+		!strings.Contains(err.Error(), "duplicate column") {
 		return nil, fmt.Errorf("prepare spending ledger: %w", err)
 	}
 	l := &ledger{db: db, now: now, limits: map[string]budgetLimits{}, globalDaily: microOf(globalDailyUSD)}
@@ -416,6 +422,67 @@ func (r *reservation) SettleUSD(costUSD float64, u Usage) (float64, error) {
 		return 0, fmt.Errorf("record spending: %w", err)
 	}
 	return usdOf(cost), nil
+}
+
+// Park implements Reservation.
+func (r *reservation) Park(ref string, u Usage) error {
+	if ref == "" {
+		return errors.New("a parked run needs the service's name for it")
+	}
+	if u.PromptTokens < 0 || u.CompletionTokens < 0 || u.CachedTokens < 0 || u.CachedTokens > u.PromptTokens {
+		return fmt.Errorf("impossible token counts: %+v", u)
+	}
+	if err := r.finish(); err != nil {
+		return err
+	}
+	// cost_micro keeps the worst case and settled stays 0: the row counts
+	// against every ceiling until SettleParked replaces the figure.
+	_, err := r.l.db.Exec(`UPDATE ledger SET prompt_tokens = ?, completion_tokens = ?, cached_tokens = ?,
+		remote_ref = ? WHERE id = ? AND settled = 0`, u.PromptTokens, u.CompletionTokens, u.CachedTokens, ref, r.id)
+	if err != nil {
+		return fmt.Errorf("record the parked run: %w", err)
+	}
+	return nil
+}
+
+// Parked implements Ledger.
+func (l *ledger) Parked() ([]ParkedCharge, error) {
+	rows, err := l.db.Query(`SELECT id, account_id, ticket_id, tier, remote_ref, cost_micro, at
+		FROM ledger WHERE settled = 0 AND remote_ref != '' ORDER BY id`)
+	if err != nil {
+		return nil, fmt.Errorf("list parked runs: %w", err)
+	}
+	defer rows.Close()
+	var out []ParkedCharge
+	for rows.Next() {
+		var (
+			p    ParkedCharge
+			cost int64
+			at   int64
+		)
+		if err := rows.Scan(&p.ID, &p.AccountID, &p.TicketID, &p.Tier, &p.Ref, &cost, &at); err != nil {
+			return nil, err
+		}
+		p.CapUSD, p.At = usdOf(cost), time.Unix(0, at)
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// SettleParked implements Ledger.
+func (l *ledger) SettleParked(id int64, costUSD float64) error {
+	if costUSD < 0 || math.IsNaN(costUSD) || math.IsInf(costUSD, 0) {
+		return fmt.Errorf("impossible cost: %v", costUSD)
+	}
+	res, err := l.db.Exec(`UPDATE ledger SET cost_micro = ?, settled = 1
+		WHERE id = ? AND settled = 0 AND remote_ref != ''`, microOf(costUSD), id)
+	if err != nil {
+		return fmt.Errorf("record spending: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("run %d is not waiting to be settled", id)
+	}
+	return nil
 }
 
 // Cancel implements Reservation.

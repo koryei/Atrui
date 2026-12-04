@@ -324,8 +324,28 @@ type Reservation interface {
 	// of a dollar, even when it is more than was set aside, because the ledger
 	// must show what was really spent. u fills the token columns only.
 	SettleUSD(costUSD float64, u Usage) (float64, error)
+	// Park ends the reservation without a final cost: the run is over but the
+	// service has not yet said what it charged. The amount set aside stays on
+	// the books as it is (the safe, worst-case figure) and is remembered with
+	// ref, the service's own name for the run, so SettleParked can replace it
+	// later, even after a restart. u fills the token columns only.
+	Park(ref string, u Usage) error
 	// Cancel gives the money back, for a request that never produced a result.
 	Cancel()
+}
+
+// ParkedCharge is a run that has ended but whose real cost is not yet booked.
+type ParkedCharge struct {
+	// ID is what SettleParked takes.
+	ID        int64
+	AccountID string
+	TicketID  string
+	Tier      Tier
+	// Ref is the service's own name for the run (AgentRun's run id).
+	Ref string
+	// CapUSD is what is booked for it until it is settled.
+	CapUSD float64
+	At     time.Time
 }
 
 // Ledger is the spending record, kept in SQLite so it survives restarts.
@@ -346,6 +366,14 @@ type Ledger interface {
 	// spending cap to give the run. Finish it with SettleUSD, or Cancel when
 	// the run never started.
 	ReserveRun(accountID, ticketID string, tier Tier, wantUSD, leastUSD float64) (Reservation, error)
+
+	// Parked lists the runs whose cost is still waiting to be settled, oldest
+	// first.
+	Parked() ([]ParkedCharge, error)
+	// SettleParked books the real cost of a parked run, replacing the worst
+	// case that was held. Settling a run that is not parked is an error, so
+	// the same charge can never be booked twice.
+	SettleParked(id int64, costUSD float64) error
 
 	// SetProjectDailyBudget caps what one project may spend per UTC day,
 	// across every account, on top of all the other ceilings. Money counts

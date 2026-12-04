@@ -422,6 +422,22 @@ func (r *registry) ReserveRun(accountID, ticketID string, tier Tier, wantUSD, le
 	return r.book.ledger.ReserveRun(accountID, ticketID, tier, wantUSD, leastUSD)
 }
 
+// Parked lets the registry act as the Ledger for runs awaiting settlement.
+func (r *registry) Parked() ([]ParkedCharge, error) {
+	if r.book == nil {
+		return nil, nil
+	}
+	return r.book.ledger.Parked()
+}
+
+// SettleParked lets the registry act as the Ledger for runs awaiting settlement.
+func (r *registry) SettleParked(id int64, costUSD float64) error {
+	if r.book == nil {
+		return fmt.Errorf("%w: no accounts", ErrUnknownAccount)
+	}
+	return r.book.ledger.SettleParked(id, costUSD)
+}
+
 // SetProjectDailyBudget lets the registry act as the Ledger for project caps.
 // A pool without accounts spends nothing, so there is nothing to cap.
 func (r *registry) SetProjectDailyBudget(project string, usd float64) {
