@@ -390,6 +390,26 @@
               <div class="dline is-in" data-kind="ctx"><span class="ln">51</span><span class="sign"></span><code><span class="p">}</span></code></div>
             </div>
 
+            <div class="test">
+              <div class="test-cmd"><span class="t-p">$</span> <span data-test-cmd>go test -race ./...</span></div>
+              <div class="test-out" data-test-out>
+                <div class="t-line ok"><svg aria-hidden="true"><use href="#i-check"/></svg><span>ok</span><span class="t-pkg">internal/usage</span><span class="t-time">1.42s</span></div>
+                <div class="t-line pass"><span>PASS</span><span class="t-dim">41 tests · 0 failures</span></div>
+              </div>
+            </div>
+
+            <div class="checks">
+              <div class="check"><svg aria-hidden="true"><use href="#i-check"/></svg>go test -race ./...<span>1.42s</span></div>
+              <div class="check"><svg aria-hidden="true"><use href="#i-check"/></svg>go vet ./...<span>0.31s</span></div>
+              <div class="check"><svg aria-hidden="true"><use href="#i-check"/></svg>gofmt -l .<span>clean</span></div>
+            </div>
+
+            <div class="review">
+              <span class="avatar" aria-hidden="true">K</span>
+              <span><b>Koryei</b> approved these changes</span>
+              <span class="review-time">just now</span>
+            </div>
+
 </div>
 </div>
 </div>
