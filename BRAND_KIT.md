@@ -6,13 +6,14 @@ project's root, so anything built for a project follows it. Keep it short.
 
 ## Name and mark
 
-- The name is lowercase everywhere: **atrui**. Never "Atrui" in a logo, a
-  header or a button; in a sentence it is "Atrui" only at the start.
+- The name is **Atrui**, with a capital A, in the wordmark, headers, titles and
+  sentences. The command you type is the one exception: it is `atrui`, in code
+  style, because that is the program's file name.
 - The mark (`site/assets/logo.svg`, `site/assets/favicon.svg`) is one amber
   orchestrator node branching into three parallel worker nodes. Do not recolour,
   rotate, outline, add a glow or put words inside it.
-- Headers: web and site show the mark, then `atrui` in Inter 700. The terminal
-  shows `◈ atrui`.
+- Headers: web and site show the mark, then `Atrui` in Inter 700. The terminal
+  shows `◈ Atrui`.
 
 ## Colour
 
@@ -90,7 +91,7 @@ Calm and plain, like a good engineer talking to a colleague.
 
 ## Terminal
 
-Same tokens as truecolor: `◈ atrui` header in bold text with the diamond in
+Same tokens as truecolor: `◈ Atrui` header in bold text with the diamond in
 amber; selected tab amber; ✓ emerald; handoff lines cyan; ✗ ember. On light
 terminals the colours darken to keep 4.5:1, and with `NO_COLOR` the symbols and
 words alone carry the meaning.
