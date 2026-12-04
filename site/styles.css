@@ -345,7 +345,8 @@ svg {
    with a transform so no layout is touched. */
 .hl {
   position: relative;
-  display: inline-block;
+  display: block;
+  width: fit-content;
   white-space: nowrap;
 }
 
@@ -384,7 +385,7 @@ svg {
   align-items: center;
   gap: calc(var(--u) * 10);
   width: 100%;
-  max-width: calc(var(--u) * 520);
+  max-width: calc(var(--u) * 560);
   height: calc(var(--u) * 46);
   margin-top: calc(var(--u) * 26);
   padding: 0 calc(var(--u) * 8) 0 calc(var(--u) * 14);
@@ -501,7 +502,7 @@ svg {
   display: flex;
   flex-wrap: wrap;
   gap: calc(var(--u) * 8) calc(var(--u) * 18);
-  max-width: calc(var(--u) * 520);
+  max-width: 100%;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -2199,7 +2200,7 @@ svg {
 @media (max-height: 820px) and (min-width: 901px) {
   /* The checks list below already shows the test run, so the diff keeps the room. */
   .test { display: none; }
-  .sub { margin-top: calc(var(--u) * 16); }
+  .sub { margin-top: calc(var(--u) * 24); }
   .install { margin-top: calc(var(--u) * 20); }
   .providers { margin-top: calc(var(--u) * 20); }
   .actions { margin-top: calc(var(--u) * 22); }
@@ -2330,13 +2331,19 @@ svg {
     font-size: calc(var(--u) * 14.5);
   }
 
+  /* On a phone the whole command is shown, wrapped, so nobody copies half of it. */
   .install {
-    height: calc(var(--u) * 44);
-    padding-left: calc(var(--u) * 12);
+    height: auto;
+    min-height: 44px;
+    padding: calc(var(--u) * 8) calc(var(--u) * 8) calc(var(--u) * 8) calc(var(--u) * 12);
   }
 
   .install-cmd {
     font-size: calc(var(--u) * 12);
+    line-height: 1.5;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
   }
 
   .copy-state {
