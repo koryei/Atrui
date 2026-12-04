@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="dark">
 <title>Atrui</title>
 <style>
-  /* Atrui's dashboard is the terminal workspace in a browser: the same three
+  /* Atrui's dashboard is the terminal workspace in a browser: the same four
      views, the same plain sentences, the same few symbols. Amber means "in
      progress" or "selected", green means it went well, red means a person is
      needed. Fonts are the system's own so the page works offline on a LAN. */
@@ -147,15 +147,58 @@
   .diff .meta-l { color: var(--muted); }
   .dlg-msg { padding: 24px 16px; color: var(--muted); }
 
+  /* ---- swarm: every agent at work, and what they say to each other ---- */
+  .swarm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 20px; }
+  .swarm-bar h2 { margin: 0 8px 0 0; }
+  .agents { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px; margin-bottom: 32px; }
+  .agent { display: block; width: 100%; text-align: left; background: var(--raised); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .agent:hover { border-color: var(--muted); }
+  .agent.live-agent { border-color: rgba(233, 184, 114, .55); }
+  .agent-head { display: flex; align-items: center; gap: 10px; }
+  .agent-head .glyph { margin-top: 0; }
+  .agent-name { font-weight: 600; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
+  .badge { font-size: 12px; padding: 1px 9px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); }
+  .badge.model { color: var(--amber); border-color: rgba(233, 184, 114, .4); }
+  .agent-title { margin: 8px 0 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  .agent-step { margin: 6px 0 0; overflow-wrap: anywhere; }
+  .agent-figs { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 10px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .plus { color: var(--green); } .minus { color: var(--red); }
+  .collab { list-style: none; margin: 0; padding: 0; max-width: 820px; }
+  .talk { display: grid; grid-template-columns: 5.6em minmax(0, 1fr); gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--line); align-items: baseline; }
+  .talk time { white-space: nowrap; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .who { color: var(--amber); }
+  .who i { font-style: normal; color: var(--muted); margin: 0 4px; }
+  .talk .say { color: var(--text); overflow-wrap: anywhere; }
+  .talk small { display: block; color: var(--muted); font-size: 12px; }
+
+  .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(480px, 100vw); z-index: 20; display: flex; flex-direction: column; background: var(--raised); border-left: 1px solid var(--line); box-shadow: -12px 0 32px rgba(0, 0, 0, .35); }
+  .drawer-head { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  .drawer-head > div { flex: 1; min-width: 0; }
+  .drawer-head h2 { margin: 0; color: var(--text); font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+  .drawer-head p { margin: 2px 0 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  .drawer-body { flex: 1; overflow: auto; padding: 8px 16px 24px; }
+  .drawer-body h3 { margin: 16px 0 6px; font-size: 13px; font-weight: 500; color: var(--muted); }
+  .scope { display: flex; flex-wrap: wrap; gap: 6px; }
+  .scope code { font-size: 12px; }
+  .ev { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+  .ev time { white-space: nowrap; color: var(--muted); font-size: 12px; margin-right: 8px; font-variant-numeric: tabular-nums; }
+  .ev .path { font: 13px/1.5 var(--mono); overflow-wrap: anywhere; }
+  .ev .ok { color: var(--green); } .ev .bad { color: var(--red); }
+  .ev pre { margin: 6px 0 0; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
   @media (max-width: 800px) { .link { min-height: 44px; padding: 0 4px; } .task .link { margin: -10px 0; } .pill { min-height: 44px; } }
   @media (max-width: 520px) {
+    .tab { padding: 10px 8px; }
     .line { grid-template-columns: 3.2em 1.2em minmax(0, 1fr); }
     .line .link { grid-column: 3; justify-self: start; }
     .meta .you { display: none; }
   }
   @media (prefers-reduced-motion: no-preference) {
-    .tab, .goal-btn, .send, .pill { transition: background-color .15s, color .15s, border-color .15s, filter .15s; }
+    .tab, .goal-btn, .send, .pill, .agent { transition: background-color .15s, color .15s, border-color .15s, filter .15s; }
     .bar i { transition: transform .4s ease; }
+    .glyph.working.pulse { animation: pulse 1.6s ease-in-out infinite; }
+    @keyframes pulse { 50% { opacity: .35; } }
     main > section { animation: rise .25s ease both; }
     @keyframes rise { from { opacity: 0; transform: translateY(4px); } }
   }
@@ -170,6 +213,7 @@
       <button class="tab" role="tab" id="tab-workspace" aria-controls="workspace" aria-selected="true">Workspace</button>
       <button class="tab" role="tab" id="tab-providers" aria-controls="providers" aria-selected="false">Providers</button>
       <button class="tab" role="tab" id="tab-projects" aria-controls="projects" aria-selected="false">Projects</button>
+      <button class="tab" role="tab" id="tab-swarm" aria-controls="swarm" aria-selected="false">Swarm</button>
     </nav>
     <div class="meta">
       <span id="today"></span>
@@ -205,8 +249,23 @@
       <h2>Share</h2>
       <p class="hint">To let someone watch, or watch and add goals, run <code>atrui share</code> on the computer Atrui runs on (add <code>--collaborator</code> to let them add goals). It prints a link to send them.</p>
     </section>
+
+    <section id="swarm" role="tabpanel" aria-labelledby="tab-swarm" hidden>
+      <div class="swarm-bar"><h2>Agents</h2><span id="swarmFilter" role="group" aria-label="Show agents from"></span></div>
+      <div class="agents" id="agents"></div>
+      <h2>Agents talking</h2>
+      <div id="collab"></div>
+    </section>
   </main>
 </div>
+
+<aside class="drawer" id="drawer" role="dialog" aria-labelledby="drawerTitle" hidden>
+  <div class="drawer-head">
+    <div><h2 id="drawerTitle"></h2><p id="drawerSub"></p></div>
+    <button class="close" id="closeDrawer" type="button">Close</button>
+  </div>
+  <div class="drawer-body" id="drawerBody" aria-live="polite"></div>
+</aside>
 
 <div class="compose" id="compose">
   <form id="form" autocomplete="off">
@@ -226,7 +285,8 @@
 "use strict";
 (() => {
   const $ = (id) => document.getElementById(id);
-  const state = { expanded: {}, status: null, me: { role: "", can_submit: false }, view: "workspace", open: null, project: "", failures: 0, lastOk: 0, shown: {} };
+  const state = { expanded: {}, status: null, me: { role: "", can_submit: false }, view: "workspace", open: null, project: "", failures: 0, lastOk: 0, shown: {}, swarm: null, live: false, swarmProject: "", watching: "" };
+  const VIEWS = ["workspace", "providers", "projects", "swarm"];
 
   // Builds an element. Text is always set as text, never as HTML, so nothing
   // that comes from a goal or a provider can run as script.
@@ -386,6 +446,131 @@
     });
   }
 
+  // ---- swarm ----
+  // The swarm arrives over a live stream (server-sent events), so edits show up
+  // as they happen. If the stream is down the 2-second status poll carries the
+  // same data, so the view never goes blank.
+  const stateWords = { working: "Working", testing: "Testing", done: "Done", stopped: "Stopped" };
+  const glyphOf = { working: "working", testing: "working", done: "done", stopped: "stuck" };
+  const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+  function span(a) {
+    const end = a.ended && new Date(a.ended).getFullYear() > 2000 ? new Date(a.ended).getTime() : Date.now();
+    const sec = Math.max(0, Math.round((end - new Date(a.started).getTime()) / 1000));
+    return sec < 60 ? sec + "s" : Math.floor(sec / 60) + "m " + String(sec % 60).padStart(2, "0") + "s";
+  }
+
+  function swarmProjects(sw) {
+    const names = new Set(sw.projects || []);
+    for (const p of (state.status && state.status.projects) || []) names.add(p.name);
+    for (const c of sw.collab || []) if (c.project) names.add(c.project);
+    return [...names].sort();
+  }
+
+  function drawSwarm() {
+    const sw = state.swarm || (state.status && state.status.swarm) || { agents: [], collab: [], projects: [] };
+    const names = swarmProjects(sw);
+    if (state.swarmProject && !names.includes(state.swarmProject)) state.swarmProject = "";
+    const mine = (p) => !state.swarmProject || p === state.swarmProject;
+    const agents = (sw.agents || []).filter((a) => mine(a.project));
+    const collab = (sw.collab || []).filter((c) => mine(c.project));
+    const several = names.length > 1;
+
+    paint("swarmFilter", [names, state.swarmProject], () => {
+      if (names.length < 2) return [];
+      return ["", ...names].map((n) => {
+        const on = state.swarmProject === n;
+        const b = h("button", { class: "pill", type: "button", "aria-pressed": String(on), text: n || "All projects" });
+        b.addEventListener("click", () => { state.swarmProject = n; state.shown = {}; drawSwarm(); });
+        return b;
+      });
+    });
+
+    // Elapsed time is left out of the key: a timer below keeps it moving.
+    paint("agents", [agents.map((a) => ({ ...a, stream: a.stream.length })), several], () => {
+      if (!agents.length) return [h("p", { class: "empty" }, h("strong", { text: "No agents are running right now. " }), "Send a goal from the Workspace and the workers appear here.")];
+      return agents.map((a) => {
+        const running = a.state === "working" || a.state === "testing";
+        const card = h("button", { class: "agent" + (running ? " live-agent" : ""), type: "button", "data-keep": a.id, "aria-label": "Open the live edits of " + a.name },
+          h("div", { class: "agent-head" }, h("span", { class: "glyph " + glyphOf[a.state] + (running ? " pulse" : ""), "aria-hidden": "true" }),
+            h("span", { class: "agent-name" }, h("span", { class: "sr", text: (stateWords[a.state] || a.state) + ": " }), a.name)),
+          h("div", { class: "badges" }, h("span", { class: "badge", text: a.role }), h("span", { class: "badge model", text: a.model }),
+            several && a.project ? h("span", { class: "badge", text: a.project }) : null),
+          h("p", { class: "agent-title", text: a.title }),
+          h("p", { class: "agent-step", text: a.step }),
+          h("div", { class: "agent-figs" }, h("span", { "data-started": a.started, "data-ended": a.ended || "", text: span(a) }), h("span", { text: money(a.cost_usd) }),
+            h("span", null, h("span", { class: "plus", text: "+" + a.added }), " ", h("span", { class: "minus", text: "−" + a.removed }))));
+        card.addEventListener("click", () => openDrawer(a.id));
+        return card;
+      });
+    });
+
+    paint("collab", [collab], () => {
+      if (!collab.length) return [h("p", { class: "empty", text: "Quiet for now. When agents ask each other for something, or hand work on, it shows up here." })];
+      return [h("ul", { class: "collab" }, ...collab.map((c) => h("li", { class: "talk" }, h("time", { datetime: c.at, text: new Date(c.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) }),
+        h("span", null, h("span", { class: "who" }, c.from, h("i", { text: "→" }), c.to), h("span", { class: "say", text: " " + c.text }),
+          several && c.project ? h("small", { text: c.project }) : null))))];
+    });
+    if (state.watching) drawDrawer();
+  }
+
+  // Keeps the "1m 05s" on each card moving without rebuilding the cards.
+  setInterval(() => {
+    for (const e of document.querySelectorAll("#agents [data-started]")) {
+      e.textContent = span({ started: e.dataset.started, ended: e.dataset.ended });
+    }
+  }, 1000);
+
+  // ---- the live drawer: one agent's edits and test output as they happen ----
+  function openDrawer(id) { state.watching = id; state.shown.drawerBody = null; $("drawer").hidden = false; drawDrawer(); $("closeDrawer").focus(); }
+  function closeDrawer() {
+    const id = state.watching;
+    state.watching = ""; $("drawer").hidden = true;
+    document.querySelector('#agents [data-keep="' + CSS.escape(id) + '"]')?.focus();
+  }
+  function drawDrawer() {
+    const sw = state.swarm || (state.status && state.status.swarm) || { agents: [] };
+    const a = (sw.agents || []).find((x) => x.id === state.watching);
+    if (!a) {
+      $("drawerTitle").textContent = "This agent has finished";
+      $("drawerSub").textContent = "Its work is in the feed and the change viewer.";
+      $("drawerBody").replaceChildren();
+      return;
+    }
+    $("drawerTitle").textContent = a.name + " · " + a.model;
+    $("drawerSub").textContent = (stateWords[a.state] || a.state) + " · " + a.title;
+    paint("drawerBody", [a.stream, a.files, a.state, a.step], () => {
+      const out = [];
+      if (a.files && a.files.length) out.push(h("h3", { text: "Allowed to change" }), h("div", { class: "scope" }, ...a.files.map((f) => h("code", { text: f }))));
+      out.push(h("h3", { text: "Live edits and tests" }));
+      if (!a.stream.length) out.push(h("p", { class: "empty", text: "Nothing written yet. " + a.step }));
+      const rows = [...a.stream].reverse().map((e) => {
+        const row = h("div", { class: "ev" }, h("time", { datetime: e.at, text: clock(e.at) }));
+        if (e.kind === "file") row.append(h("span", { class: "path", text: e.path }), " ", h("span", { class: "plus", text: "+" + e.added }), " ", h("span", { class: "minus", text: "−" + e.removed }));
+        else if (e.kind === "check" && e.done) row.append(h("span", { class: e.ok ? "ok" : "bad", text: (e.ok ? "✓ " : "✗ ") + e.text }), e.tail ? h("pre", { text: e.tail }) : null);
+        else row.append(e.text);
+        return row;
+      });
+      out.push(...rows);
+      return out;
+    });
+    const body = $("drawerBody");
+    body.scrollTop = 0; // newest edit is on top
+  }
+  $("closeDrawer").addEventListener("click", closeDrawer);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.watching) closeDrawer(); });
+
+  function watchSwarm() {
+    if (!window.EventSource) return;
+    const es = new EventSource("/api/swarm/stream");
+    es.addEventListener("swarm", (e) => {
+      try { state.swarm = JSON.parse(e.data); state.live = true; drawSwarm(); } catch (err) {}
+    });
+    // On an error the browser reconnects by itself; until it does, the
+    // status poll supplies the swarm.
+    es.onerror = () => { state.live = false; state.swarm = null; };
+  }
+
   // ---- header, tabs, composer ----
   function drawHeader(s) {
     let spent = (s.budget && s.budget.spent_today_usd) || 0, cap = (s.budget && s.budget.daily_budget_usd) || 0;
@@ -407,7 +592,7 @@
 
   function setView(v) {
     state.view = v;
-    for (const id of ["workspace", "providers", "projects"]) {
+    for (const id of VIEWS) {
       $(id).hidden = id !== v;
       $("tab-" + id).setAttribute("aria-selected", String(id === v));
       $("tab-" + id).tabIndex = id === v ? 0 : -1;
@@ -419,7 +604,7 @@
   function render() {
     const s = state.status;
     if (!s) return;
-    drawHeader(s); drawGoals(s); drawFeed(s); drawProviders(s); drawProjects(s); drawCompose();
+    drawHeader(s); drawGoals(s); drawFeed(s); drawProviders(s); drawProjects(s); drawSwarm(); drawCompose();
   }
 
   function drawLive() {
@@ -502,23 +687,24 @@
   $("changes").addEventListener("click", (e) => { if (e.target === $("changes")) $("changes").close(); });
 
   // ---- start ----
-  for (const id of ["workspace", "providers", "projects"]) {
+  for (const id of VIEWS) {
     $("tab-" + id).addEventListener("click", () => setView(id));
     $("tab-" + id).addEventListener("keydown", (e) => {
-      const order = ["workspace", "providers", "projects"], i = order.indexOf(id);
-      const next = e.key === "ArrowRight" ? order[(i + 1) % 3] : e.key === "ArrowLeft" ? order[(i + 2) % 3] : null;
+      const order = VIEWS, i = order.indexOf(id), n = order.length;
+      const next = e.key === "ArrowRight" ? order[(i + 1) % n] : e.key === "ArrowLeft" ? order[(i + n - 1) % n] : null;
       if (next) { e.preventDefault(); setView(next); $("tab-" + next).focus(); }
     });
   }
-  // A link ending in #providers or #projects opens that view; otherwise the
+  // A link ending in #providers, #projects or #swarm opens that view; otherwise the
   // last one used in this browser tab is remembered.
   let first = location.hash.slice(1) || "workspace";
   if (!location.hash) { try { first = sessionStorage.getItem("atrui-view") || first; } catch (e) {} }
-  setView(["workspace", "providers", "projects"].includes(first) ? first : "workspace");
+  setView(VIEWS.includes(first) ? first : "workspace");
   fit();
 
   fetch("/api/me", { cache: "no-store" }).then((r) => r.json()).then((me) => { state.me = me; drawCompose(); if (state.status) drawHeader(state.status); }).catch(() => {});
   poll();
+  watchSwarm();
   setInterval(poll, 2000);
   setInterval(() => { state.shown.feed = null; if (state.status) { drawFeed(state.status); drawProviders(state.status); } }, 30000);
 })();

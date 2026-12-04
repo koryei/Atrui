@@ -132,7 +132,9 @@ func (m model) help() string {
 	case viewWorkspace:
 		return "enter send   @file or a link attaches it   ↑↓ pick a goal   ctrl+d details   tab next view   ctrl+c quit"
 	case viewProviders:
-		return "+ connect a provider   1 2 3 or tab: switch   q quit"
+		return "+ connect a provider   1 2 3 4 or tab: switch   q quit"
+	case viewSwarm:
+		return "p all projects or one   1 2 3 4 or tab: switch   q quit"
 	}
 	return "↑↓ choose   enter work on it   s share (look only)   a share (can add goals)   q quit"
 }
@@ -166,6 +168,8 @@ func (m model) body() string {
 		return m.providersView()
 	case viewProjects:
 		return m.projectsView()
+	case viewSwarm:
+		return m.swarmView()
 	}
 	return m.workspaceView()
 }

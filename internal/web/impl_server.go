@@ -45,11 +45,16 @@ func StartServerWith(ctx context.Context, addr string, provider StatusProvider, 
 		return nil, fmt.Errorf("start dashboard: %w", err)
 	}
 
+	// Live streams never end by themselves, so they are told to stop when the
+	// server shuts down.
+	stopStreams := make(chan struct{})
 	s := &server{
-		http:     &http.Server{Handler: newMux(provider, opts), ReadHeaderTimeout: 5 * time.Second},
+		http:     &http.Server{Handler: newMuxWith(provider, opts, stopStreams), ReadHeaderTimeout: 5 * time.Second},
 		listener: listener,
 		closed:   make(chan struct{}),
 	}
+	var stopOnce sync.Once
+	s.http.RegisterOnShutdown(func() { stopOnce.Do(func() { close(stopStreams) }) })
 	go func() {
 		if err := s.http.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 			log.Printf("dashboard stopped unexpectedly: %v", err)
@@ -80,6 +85,11 @@ func (s *server) stopWhenDone(ctx context.Context) {
 // newMux wires the routes. Any method that a route does not list is answered
 // with 405 by the router itself.
 func newMux(provider StatusProvider, opts Options) http.Handler {
+	return newMuxWith(provider, opts, nil)
+}
+
+// newMuxWith is newMux with a signal that ends live streams.
+func newMuxWith(provider StatusProvider, opts Options, stopStreams <-chan struct{}) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", serveIndex)
 	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) {
@@ -92,6 +102,9 @@ func newMux(provider StatusProvider, opts Options) http.Handler {
 		})
 	})
 	mux.HandleFunc("POST /api/goals", func(w http.ResponseWriter, r *http.Request) { submitGoal(w, r, opts.Actions) })
+	mux.HandleFunc("GET /api/swarm/stream", func(w http.ResponseWriter, r *http.Request) {
+		serveSwarm(w, r, opts.Swarm, stopStreams)
+	})
 	mux.HandleFunc("GET /api/diff", func(w http.ResponseWriter, r *http.Request) { serveDiff(w, r, opts.Actions) })
 	return guard(mux, opts.Access)
 }

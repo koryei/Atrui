@@ -54,9 +54,87 @@ type Status struct {
 	// Providers are the connected AI services, each with what it has cost today.
 	Providers []ProviderView `json:"providers"`
 
+	// Swarm is the live view of every agent at work and what they say to each
+	// other. It is also pushed to the browser by /api/swarm/stream.
+	Swarm SwarmView `json:"swarm"`
+
 	// KPIs is the "Wrapped" scorecard for the last 24 hours, computed from
 	// recorded events. Nil when the daemon keeps no event log.
 	KPIs *KPIView `json:"kpis,omitempty"`
+}
+
+// SwarmView is the live swarm theater: the agents at work (and any that
+// finished a moment ago) and the messages passing between them.
+type SwarmView struct {
+	// Agents are in the order they started, newest first.
+	Agents []SwarmAgentView `json:"agents"`
+	// Collab is the agent-to-agent feed, newest first.
+	Collab []SwarmCollabView `json:"collab"`
+	// Projects are the projects that have agents, so a screen can filter.
+	Projects []string `json:"projects"`
+}
+
+// SwarmAgentView is one worker agent and its live edits.
+type SwarmAgentView struct {
+	// ID is unique across projects, for example "Atrui/T-003".
+	ID      string `json:"id"`
+	Project string `json:"project"`
+	Ticket  string `json:"ticket"`
+	// Name is what the agent is called on screen, for example "Worker T-003".
+	Name  string `json:"name"`
+	Title string `json:"title"`
+	Role  string `json:"role"`
+	// Model is the friendly model name, for example "Sol" or "Particle-1".
+	Model string `json:"model"`
+	// State is "working", "testing", "done" or "stopped".
+	State string `json:"state"`
+	// Step is what the agent is doing right now, in plain words.
+	Step    string    `json:"step"`
+	Started time.Time `json:"started"`
+	// Ended is set once the agent has finished.
+	Ended   time.Time `json:"ended,omitzero"`
+	CostUSD float64   `json:"cost_usd"`
+	Added   int       `json:"added"`
+	Removed int       `json:"removed"`
+	// Files are the files the agent may change.
+	Files []string `json:"files"`
+	// Stream is the agent's recent file edits and test runs, oldest first.
+	Stream []SwarmStreamView `json:"stream"`
+}
+
+// SwarmStreamView is one live edit or test run of an agent.
+type SwarmStreamView struct {
+	At time.Time `json:"at"`
+	// Kind is "file", "check" or "step".
+	Kind    string `json:"kind"`
+	Text    string `json:"text"`
+	Path    string `json:"path,omitempty"`
+	Added   int    `json:"added,omitempty"`
+	Removed int    `json:"removed,omitempty"`
+	// Done and OK describe a test run: finished, and passed.
+	Done bool `json:"done,omitempty"`
+	OK   bool `json:"ok,omitempty"`
+	// Tail is the last lines of a finished test run's output.
+	Tail string `json:"tail,omitempty"`
+}
+
+// SwarmCollabView is one message between two agents, or between an agent and
+// the orchestrator or the QA step.
+type SwarmCollabView struct {
+	At      time.Time `json:"at"`
+	Project string    `json:"project,omitempty"`
+	From    string    `json:"from"`
+	To      string    `json:"to"`
+	Text    string    `json:"text"`
+}
+
+// SwarmFeed supplies the live swarm. It is optional.
+type SwarmFeed interface {
+	// Swarm returns the current view.
+	Swarm() SwarmView
+	// Watch returns a channel that gets a signal whenever the swarm changes
+	// (signals may be merged), and a function that stops watching.
+	Watch() (changes <-chan struct{}, stop func())
 }
 
 // ThreadView is one goal and the tasks it was split into.
@@ -263,6 +341,8 @@ type Actions interface {
 type Options struct {
 	Access  Access
 	Actions Actions
+	// Swarm, when set, turns on the live swarm stream at /api/swarm/stream.
+	Swarm SwarmFeed
 }
 
 // Server is a running dashboard.

@@ -51,6 +51,7 @@ func serveFleet(ctx context.Context, a *app, dir string, opts fleetOptions, cfg 
 	if err != nil {
 		return err
 	}
+	dashboard.Swarm = f.swarm
 	srv, err := web.StartServerWith(ctx, opts.addr, f, dashboard)
 	if err != nil {
 		return err

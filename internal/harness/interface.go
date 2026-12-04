@@ -123,6 +123,40 @@ type RunReservation interface {
 	Cancel()
 }
 
+// Progress kinds, for Progress.Kind.
+const (
+	// ProgressFile: the agent wrote a file in the worktree.
+	ProgressFile = "file"
+	// ProgressCheck: the agent ran the project's checks (Done says it finished).
+	ProgressCheck = "check"
+	// ProgressStep: a plain stage of the run, for example "Agent is working".
+	ProgressStep = "step"
+)
+
+// Progress is one live sign that a run is doing something. It is how the
+// swarm view can show files appearing and tests running while the agent is
+// still at work. Agents run in the background, so a Progress is only ever
+// words and numbers, never file contents.
+type Progress struct {
+	Kind string
+	// Step says in plain words what is happening, for example "Wrote auth.go".
+	Step string
+	// Path, Added and Removed describe a file change (ProgressFile).
+	Path    string
+	Added   int
+	Removed int
+	// Done and OK describe a check (ProgressCheck): whether it has finished
+	// and whether it passed.
+	Done bool
+	OK   bool
+	// Tail is the last lines of a finished check's output.
+	Tail string
+}
+
+// ProgressFunc receives Progress. It is called from the agent's own goroutine
+// and must return quickly and never block.
+type ProgressFunc func(Progress)
+
 // Request is everything needed to run one ticket.
 type Request struct {
 	TicketID string
@@ -176,6 +210,9 @@ type Request struct {
 	// should be byte-for-byte the same for every run of a package, so the
 	// provider can serve it from its prompt cache.
 	SystemPrefix string
+	// OnProgress, when set, is told about files written and checks run while
+	// the agent works (gateway and AgentRun runs). It is optional.
+	OnProgress ProgressFunc
 	// CacheKey is sent as the gateway's prompt_cache_key, so that runs sharing
 	// a prefix are sent to the same cache. Empty means none is sent.
 	CacheKey string

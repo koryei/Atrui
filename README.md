@@ -52,7 +52,7 @@ what is happening as it goes.
 
 ## What you see
 
-Atrui opens a full-screen workspace with three views. Press `1`, `2` or `3`
+Atrui opens a full-screen workspace with four views. Press `1`, `2` or `3`
 (or Tab) to move between them.
 
 | View | What it shows |
@@ -60,6 +60,7 @@ Atrui opens a full-screen workspace with three views. Press `1`, `2` or `3`
 | **1 Workspace** | Your goals on the left, each split into tasks. A live feed on the right, in plain sentences. The prompt is always at the bottom. |
 | **2 Providers** | Which AI services are connected, how much you have spent today against your daily limit, what is working right now, and `+` to connect another. |
 | **3 Projects** | Switch between projects, and make a link so a teammate can watch. |
+| **4 Swarm** | Every AI worker at work, side by side, and the messages they send each other. |
 
 ![The Atrui workspace in the terminal: goals and their tasks on the left, a plain-English feed on the right, the prompt at the bottom](docs/images/terminal-workspace.png)
 
@@ -87,6 +88,15 @@ share link.
 
 ![The Projects view: your projects and the share-link keys](docs/images/terminal-projects.png)
 
+**Swarm** is the theater: one card for every worker that is running, in every
+project, showing its job, the model it uses, how long it has worked, what it
+has spent, and how many lines it added and removed. Under the cards you can read
+the workers talking: the orchestrator handing out a task, a worker asking for
+another part's interface, a hand-off to the tester and the tester's verdict.
+Press `p` to look at one project at a time, or all of them.
+
+![The Swarm view: three worker cards and the messages between the workers](docs/images/terminal-swarm.png)
+
 The first time you run `atrui` without any keys, a short guide connects a
 service for you.
 
@@ -110,7 +120,7 @@ If a file name does not exist, Atrui tells you right away instead of guessing.
 
 ## The web dashboard
 
-While Atrui runs, open <http://localhost:3000>. It shows the same three views
+While Atrui runs, open <http://localhost:3000>. It shows the same four views
 as the terminal, and you can type goals into it from your phone or another
 computer.
 
@@ -120,6 +130,13 @@ For every finished task there is a **See changes** button that shows exactly
 what changed.
 
 ![The change viewer showing what one task added and removed](docs/images/web-changes.png)
+
+The **Swarm** tab updates live, without waiting for a refresh. Click a worker to
+open a side panel with the files it is writing and the test output, as it
+happens.
+
+![The web Swarm tab with worker cards and the agent-to-agent feed](docs/images/web-swarm.png)
+![A worker's live edits and test output in the side panel](docs/images/web-swarm-drawer.png)
 
 The **Providers** and **Projects** views match the terminal, and the page
 works on a phone. Raw technical text stays behind a **Details** button.

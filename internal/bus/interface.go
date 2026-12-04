@@ -41,6 +41,21 @@ const (
 	EventNote             = "note"
 )
 
+// Events that make up the live swarm view: who is working, what they say to
+// each other and what they are writing right now. Their Data keys are:
+//
+//	agent_spawned   role, model, account, files ([]string), title
+//	agent_collab    from, to (names of the two sides of a message)
+//	agent_stream    kind ("file", "check" or "step"), path, added, removed,
+//	                done, ok, tail
+//	agent_finished  outcome ("committed", "stopped" or "waiting")
+const (
+	EventAgentSpawned  = "agent_spawned"
+	EventAgentCollab   = "agent_collab"
+	EventAgentStream   = "agent_stream"
+	EventAgentFinished = "agent_finished"
+)
+
 // Event is one thing that happened.
 type Event struct {
 	// ID is assigned when the event is stored, counting up from 1.

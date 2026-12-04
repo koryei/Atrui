@@ -34,6 +34,8 @@ type fleet struct {
 	server  bus.Server
 	// ctx is the daemon's lifetime: goals being planned stop with it.
 	ctx context.Context
+	// swarm is the live picture of the agents at work, fed from the event log.
+	swarm *swarmTracker
 	// dir is the folder the daemon was started in; invite links and the
 	// dashboard address are kept under it.
 	dir string
@@ -62,7 +64,7 @@ func projectsToRun(dir string) ([]projects.Project, error) {
 
 // newFleet builds a work loop for every project over the primary app's pool.
 func newFleet(primary *app, list []projects.Project, cfg orchestratorConfig, b bus.Bus, sock string, stage bool) (*fleet, error) {
-	sw := &fleet{primary: primary, bus: b}
+	sw := &fleet{primary: primary, bus: b, swarm: newSwarmTracker()}
 	accounts := len(primary.pool.ListAccounts()) > 0
 
 	for _, p := range list {
@@ -143,6 +145,7 @@ func (sw *fleet) run(ctx context.Context, sock string) error {
 	defer srv.Close()
 
 	go sw.writePortfoliosOnMilestone(ctx)
+	sw.swarm.start(ctx, sw.bus)
 
 	var wg sync.WaitGroup
 	errs := make(chan error, len(sw.runs))

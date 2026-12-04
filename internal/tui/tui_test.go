@@ -222,7 +222,7 @@ func TestDigitsSwitchViewsOnlyWhenNothingIsTyped(t *testing.T) {
 
 func TestTabCyclesThroughTheViews(t *testing.T) {
 	m := loaded(t, &fakeSource{status: sample()})
-	for _, want := range []string{"Connect provider", "Share", "Goals"} {
+	for _, want := range []string{"Connect provider", "Share", "Agents talking", "Goals"} {
 		m, _ = key(m, "tab")
 		if !strings.Contains(m.View(), want) {
 			t.Errorf("tab did not reach the view with %q", want)

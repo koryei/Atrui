@@ -66,15 +66,31 @@ func (d *daemon) register(s bus.Server) {
 	s.Handle("done", d.handleDone)
 }
 
+// collab adds a line to the agent-to-agent feed. It is a no-op for a request
+// that comes from no ticket (a person typing the command by hand).
+func (d *daemon) collab(p *projectRun, req bus.Request, from, to, text string) {
+	if req.Ticket == "" {
+		return
+	}
+	p.orch.collab(req.Ticket, from, to, text)
+}
+
 func (d *daemon) handleContract(_ context.Context, req bus.Request) (string, error) {
 	p, err := d.project(req.Project)
 	if err != nil {
 		return "", err
 	}
+	me := agentName(req.Ticket)
 	if len(req.Args) == 0 {
+		d.collab(p, req, me, orchestratorName, "Asked which package interfaces exist")
 		return strings.Join(p.contracts.Packages(), "\n"), nil
 	}
-	return p.contracts.Get(req.Args[0])
+	d.collab(p, req, me, orchestratorName, "Requested the "+req.Args[0]+" interface")
+	out, err := p.contracts.Get(req.Args[0])
+	if err == nil {
+		d.collab(p, req, orchestratorName, me, "Shared the "+req.Args[0]+" contract")
+	}
+	return out, err
 }
 
 // handleLock says whether a file is free or held by another ticket's worktree.
@@ -86,11 +102,14 @@ func (d *daemon) handleLock(_ context.Context, req bus.Request) (string, error) 
 	if len(req.Args) != 1 {
 		return "", errors.New("usage: atrui lock <filepath>")
 	}
+	me := agentName(req.Ticket)
 	for _, c := range p.orch.env.CheckScope([]string{req.Args[0]}) {
 		if c.HeldBy != req.Ticket { // your own claim is not a conflict
+			d.collab(p, req, agentName(c.HeldBy), me, c.Path+" is in use here, wait or pick another file")
 			return "", fmt.Errorf("%s is in use by ticket %s", c.Path, c.HeldBy)
 		}
 	}
+	d.collab(p, req, me, orchestratorName, "Checked that "+req.Args[0]+" is free to change")
 	return "free: " + req.Args[0], nil
 }
 
@@ -118,7 +137,13 @@ func (d *daemon) handlePing(ctx context.Context, req bus.Request) (string, error
 	if strings.TrimSpace(question) == "" {
 		return "", errors.New(`usage: atrui ping --ask "<question>"`)
 	}
-	return p.orch.askOrchestrator(ctx, req.Ticket, question)
+	me := agentName(req.Ticket)
+	d.collab(p, req, me, orchestratorName, "Asked: "+shorten(question, 120))
+	answer, err := p.orch.askOrchestrator(ctx, req.Ticket, question)
+	if err == nil {
+		d.collab(p, req, orchestratorName, me, "Answered the question")
+	}
+	return answer, err
 }
 
 // handleDone checks a worker's finished work. The merge itself follows when the
@@ -132,9 +157,13 @@ func (d *daemon) handleDone(ctx context.Context, req bus.Request) (string, error
 	if err := validateCommitSummary(msg); err != nil {
 		return "", err
 	}
+	me := agentName(req.Ticket)
+	d.collab(p, req, me, qaName, "Handed off “"+msg+"” for checking")
 	if err := p.orch.verifyTicket(ctx, req.Ticket); err != nil {
+		d.collab(p, req, qaName, me, "Found a problem: "+firstLine(err.Error()))
 		return "", err
 	}
+	d.collab(p, req, qaName, me, "Checks passed")
 	p.orch.finished.set(req.Ticket, msg)
 	return "checks passed; Atrui will merge this ticket when your run ends", nil
 }

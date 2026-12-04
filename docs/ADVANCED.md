@@ -433,13 +433,34 @@ When a project finishes all its tickets, a verified summary is added to its
 Groundbox (isolated QA sandboxes) is not built yet. `groundbox: true` in a
 project is accepted but does nothing.
 
+### The live swarm
+
+The **Swarm** view (`4` in the terminal, the Swarm tab on the dashboard) shows
+every running agent and what the agents say to each other. It is built from
+events on the bus, so anything that publishes them shows up:
+
+| Event | When it is published | Data |
+| --- | --- | --- |
+| `agent_spawned` | a worker starts on a task | `role`, `model`, `account`, `files` |
+| `agent_collab` | the orchestrator assigns work, or `atrui contract`, `lock`, `ping` or `done` is used, or QA gives a verdict | `from`, `to` (and the message) |
+| `agent_stream` | the agent writes a file or runs the checks | `kind` (`file`, `check`, `step`), `path`, `added`, `removed`, `done`, `ok`, `tail` |
+| `agent_finished` | the worker's run ends, however it ended | |
+
+Gateway and AgentRun runs report their own file writes and checks through
+`harness.Request.OnProgress`. Codex and Claude run as separate programs, so for
+them the worktree is looked at every two seconds and each change is reported.
+The browser listens to `/api/swarm/stream` (server-sent events: the whole
+picture is sent on every change, so a missed message heals itself); the same
+data is also in `/api/status` under `swarm`. A finished agent stays on screen
+for 45 seconds. The viewer role can watch; nothing on this view changes anything.
+
 ### The terminal view and the Wrapped scorecard
 
 Typing `atrui` on its own in a terminal starts the daemon with a full-screen
 view (as does `atrui start`; add `--headless` for plain text, which is also what
-you get when output goes to a file or a pipe). It has three tabs: **Live
-Threads**, **Multi-Project Queue** and **10-Account Burn & Cache Meter**. Press
-`1`, `2`, `3` or Tab to switch, `q` to quit (this also stops the daemon). Press
+you get when output goes to a file or a pipe). It has four views: **Workspace**,
+**Providers**, **Projects** and **Swarm**. Press
+`1`, `2`, `3`, `4` or Tab to switch, `q` to quit (this also stops the daemon). Press
 `:` to type a command: `:goal <text>` has the orchestrator cut a goal into
 tickets, `:budget <project> <dollars>` changes a project's daily limit until
 restart, and `:project add|list|remove` edits the project list (changes apply

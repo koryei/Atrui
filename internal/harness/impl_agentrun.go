@@ -163,6 +163,7 @@ func (j *agentRunJob) run(ctx context.Context) (Result, error) {
 		return failure("could not read the worktree: " + err.Error()), nil
 	}
 	up = up.fitTo(j.a.limitsFor(ctx, j.client).MaxFilesPerRun, j.req.Prompt)
+	j.req.OnProgress.report(Progress{Kind: ProgressStep, Step: "Sending the task's files"})
 	fileIDs, inline, err := j.sendFiles(ctx, up)
 	if err != nil {
 		return j.beforeStart(ctx, "send the ticket's files", err)
@@ -177,6 +178,7 @@ func (j *agentRunJob) run(ctx context.Context) (Result, error) {
 		return j.beforeStart(ctx, "start the run", err)
 	}
 	j.last = started
+	j.req.OnProgress.report(Progress{Kind: ProgressStep, Step: "Agent is working"})
 
 	// From here on a run exists and may be costing money, so every way out
 	// goes through finish, which books what it cost.
@@ -347,7 +349,8 @@ func (j *agentRunJob) finish(ctx context.Context, run arRun, waitErr error, up u
 
 // bringBack copies the finished files into the worktree.
 func (j *agentRunJob) bringBack(ctx context.Context, run arRun, up uploads) Result {
-	report, err := fetchChangesExcept(ctx, j.client, run.RunID, j.req.WorkDir, j.req.FileScope, up.unsent, j.a.filesWait, j.a.pollMin)
+	j.req.OnProgress.report(Progress{Kind: ProgressStep, Step: "Bringing the finished files back"})
+	report, err := fetchChangesReporting(ctx, j.client, run.RunID, j.req.WorkDir, j.req.FileScope, up.unsent, j.a.filesWait, j.a.pollMin, j.req.OnProgress)
 	if err != nil {
 		return failure("the run finished but its files could not be brought back: " + err.Error())
 	}

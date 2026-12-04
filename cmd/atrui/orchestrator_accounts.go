@@ -213,6 +213,8 @@ func (r *ticketRun) accountRequest(limits harness.Limits) (harness.Request, erro
 		Check:     t.AcceptanceCmd,
 		Limits:    limits,
 		TestGate:  o.testGate,
+
+		OnProgress: r.progressSink(),
 	}
 	o.applyPass7(&req, t)
 	accountID := lease.Account.ID
