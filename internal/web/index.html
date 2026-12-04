@@ -867,7 +867,7 @@
 
   function watchSwarm() {
     if (!window.EventSource) return;
-    const es = new EventSource("/api/swarm/stream");
+    const es = new EventSource("api/swarm/stream");
     es.addEventListener("swarm", (e) => {
       try { state.swarm = JSON.parse(e.data); state.live = true; drawSwarm(); } catch (err) {}
     });
@@ -926,7 +926,7 @@
 
   async function poll() {
     try {
-      const res = await fetch("/api/status", { cache: "no-store" });
+      const res = await fetch("api/status", { cache: "no-store" });
       if (res.status === 401 || res.status === 403) throw new Error("denied");
       if (!res.ok) throw new Error("status " + res.status);
       state.status = await res.json();
@@ -952,7 +952,7 @@
     if (!text) { say("Write what you want built first.", "bad"); goal.focus(); return; }
     send.disabled = true; say("Sending…");
     try {
-      const res = await fetch("/api/goals", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: state.project ? "@" + state.project + " " + text : text }) });
+      const res = await fetch("api/goals", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: state.project ? "@" + state.project + " " + text : text }) });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || "Atrui did not accept that goal.");
       goal.value = ""; fit(); say("Got it. Planning the tasks now.", "good");
@@ -971,7 +971,7 @@
     body.replaceChildren(h("p", { class: "dlg-msg", text: "Loading the changes…" }));
     if (!dlg.open) dlg.showModal();
     try {
-      const res = await fetch("/api/diff?sha=" + encodeURIComponent(sha), { cache: "no-store" });
+      const res = await fetch("api/diff?sha=" + encodeURIComponent(sha), { cache: "no-store" });
       if (!res.ok) throw new Error(res.status === 404 ? "That change is no longer available." : "The changes cannot be shown right now.");
       const text = await res.text();
       const pre = h("pre", { class: "diff", tabindex: "0", "aria-label": "Changes" });
@@ -1170,7 +1170,7 @@
   setView(VIEWS.includes(first) ? first : "workspace");
   fit();
 
-  fetch("/api/me", { cache: "no-store" }).then((r) => r.json()).then((me) => { state.me = me; drawCompose(); if (state.status) drawHeader(state.status); }).catch(() => {});
+  fetch("api/me", { cache: "no-store" }).then((r) => r.json()).then((me) => { state.me = me; drawCompose(); if (state.status) drawHeader(state.status); }).catch(() => {});
   poll();
   beat();
   setInterval(beat, 4000);
