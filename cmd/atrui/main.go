@@ -58,6 +58,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		"done":     runDone,     // cmd:done
 		"project":  runProject,  // cmd:project
 		"connect":  runConnect,  // cmd:connect
+		"share":    runShare,    // cmd:share
 	}
 
 	if len(args) == 0 && isTerminal(stdout) {
