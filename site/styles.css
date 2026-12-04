@@ -2283,3 +2283,39 @@ svg {
   .pr-meta { font-size: 8.5px; }
   .win-foot { height: 28px; font-size: 9px; }
 }
+
+/* --------------------------------------------------------------------------
+   Short desktop windows: keep the same composition, tighten the air.
+   -------------------------------------------------------------------------- */
+
+@media (max-height: 820px) and (min-width: 901px) {
+  .eyebrow { margin-bottom: 14px; }
+  .sub { margin-top: 16px; }
+  .install { margin-top: 20px; }
+  .providers { margin-top: 20px; }
+  .actions { margin-top: 22px; }
+  .demo { padding-top: 18px; padding-bottom: 18px; }
+}
+
+@media (max-height: 720px) and (min-width: 901px) {
+  .headline { font-size: clamp(30px, 2.9vw, 42px); }
+  .sub { font-size: 13.5px; line-height: 1.55; }
+  .install { height: 42px; margin-top: 16px; }
+  .install-note { display: none; }
+  .providers { margin-top: 16px; }
+  .providers-label { margin-bottom: 7px; }
+  .pill { height: 24px; }
+  .actions { margin-top: 18px; }
+  .btn { height: 36px; }
+  .demo { padding-top: 14px; padding-bottom: 14px; }
+  .panel { padding: 10px 12px; }
+  .task { height: 24px; }
+  .feed li { padding: 4px 0; }
+  .agent { padding: 7px 8px 6px; }
+  .a-log { display: none; }
+  .a-act { min-height: 0; }
+  .msg { padding: 4px 0; }
+  .dline { padding: 0; }
+  .test { margin-top: 7px; padding: 6px 8px; }
+  .pr { margin-top: 7px; padding: 8px 10px; }
+}
