@@ -50,6 +50,8 @@ func sample() web.Status {
 		Activity: []web.ActivityView{
 			{At: now, Kind: "work", Text: "Writing internal/auth"},
 			{At: now.Add(-time.Minute), Kind: "done", Text: "Tests passed • Committed"},
+			{At: now.Add(-90 * time.Second), Kind: "problem", Text: "Hit a snag on “Check passwords”, trying again", Detail: "exit status 1: login.go:42: undefined: Check"},
+			{At: now.Add(-100 * time.Second), Kind: "work", Text: "$0.14 spent on “Check passwords”"},
 			{At: now.Add(-2 * time.Minute), Kind: "plan", Text: "Planning 6 tasks"},
 		},
 		Providers: []web.ProviderView{
@@ -89,6 +91,8 @@ func key(m tea.Model, s string) (tea.Model, tea.Cmd) {
 		return m.Update(tea.KeyMsg{Type: tea.KeySpace})
 	case "ctrl+c":
 		return m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
+	case "ctrl+d":
+		return m.Update(tea.KeyMsg{Type: tea.KeyCtrlD})
 	}
 	return m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)})
 }
@@ -124,6 +128,25 @@ func TestWorkspaceShowsGoalsTasksAndTheFeedInPlainWords(t *testing.T) {
 		if !strings.Contains(view, want) {
 			t.Errorf("workspace lacks %q:\n%s", want, view)
 		}
+	}
+}
+
+func TestRawDetailsStayHiddenUntilAsked(t *testing.T) {
+	m := loaded(t, &fakeSource{status: sample()})
+	view := m.View()
+	if strings.Contains(view, "undefined: Check") {
+		t.Fatalf("raw text shown by default:\n%s", view)
+	}
+	if !strings.Contains(view, "$0.14 spent") {
+		t.Errorf("the spending line is missing:\n%s", view)
+	}
+	m, _ = key(m, "ctrl+d")
+	if !strings.Contains(m.View(), "undefined: Check") {
+		t.Errorf("ctrl+d did not show the details:\n%s", m.View())
+	}
+	m, _ = key(m, "ctrl+d")
+	if strings.Contains(m.View(), "undefined: Check") {
+		t.Error("ctrl+d did not hide them again")
 	}
 }
 
