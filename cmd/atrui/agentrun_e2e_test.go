@@ -55,8 +55,10 @@ type fakeAgentRunService struct {
 	refusedKey string
 	// downKey is the account whose run requests get 503 "unavailable"; "*" means every account.
 	downKey string
-	cost    float64
-	files   map[string]string // what every run "wrote"
+	// wrongKey is the account whose key AgentRun refuses (401).
+	wrongKey string
+	cost     float64
+	files    map[string]string // what every run "wrote"
 
 	mu     sync.Mutex
 	starts []string // the key of every attempt to start a run, in order
@@ -84,6 +86,9 @@ func (f *fakeAgentRunService) serve(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/v2")
 
 	switch {
+	case r.Method == http.MethodPost && path == "/agents" && key == f.wrongKey:
+		reply(w, http.StatusUnauthorized, map[string]any{"error": map[string]any{
+			"code": "unauthenticated", "message": "Send an AgentRun API key as Authorization: Bearer <key>"}})
 	case r.Method == http.MethodPost && path == "/agents":
 		var body struct{ Definition struct{ ID string } }
 		data, _ := io.ReadAll(r.Body)

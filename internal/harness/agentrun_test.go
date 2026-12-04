@@ -434,6 +434,9 @@ func TestAgentRunSaysToCheckTheKeyWhenItIsRefused(t *testing.T) {
 	if res.Success || !strings.Contains(res.Summary, "check the account's key") {
 		t.Errorf("summary = %q", res.Summary)
 	}
+	if !res.KeyRefused {
+		t.Error("a refused key must be reported as such, so the account can rest instead of failing the ticket")
+	}
 }
 
 func TestAgentRunDoesNotFollowRedirects(t *testing.T) {

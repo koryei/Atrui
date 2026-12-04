@@ -194,3 +194,20 @@ func TestAgentRunsOwnCopiesOfTheInputsAreNotReportedAsIgnored(t *testing.T) {
 		t.Errorf("ignored = %v, want only the file the agent really wrote outside its scope", report.ignored)
 	}
 }
+
+// While the charge is held AgentRun may show no figure at all (null). The full
+// cap is booked then, and the log must say exactly what was seen.
+func TestAgentRunExplainsAnUnknownHeldCharge(t *testing.T) {
+	f := newFakeAgentRun(t)
+	f.onPoll = func(int) map[string]any { return runWithCost("held", nil) }
+	meter := newRunMeter(t, 5)
+
+	res := mustRun(t, quickAdapter(), agentRunRequest(f, meter, ticketFolder(t)))
+
+	if !slices.Equal(meter.settled, []float64{0.5}) {
+		t.Errorf("settled = %v, want the full 0.5 cap", meter.settled)
+	}
+	if !strings.HasPrefix(res.Summary, "[charge not settled after ") || !strings.Contains(res.Summary, "usd=null charge_state=held") {
+		t.Errorf("summary = %q, want the unknown held charge spelled out", res.Summary)
+	}
+}
