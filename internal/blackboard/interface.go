@@ -142,6 +142,12 @@ type Board interface {
 	// RevertCommit undoes a merged commit with `git revert`.
 	RevertCommit(ctx context.Context, sha string) error
 
+	// RevertCommits undoes several commits of one branch (for example every
+	// commit a goal made on stage) in a single new commit, all or nothing: if
+	// any of them cannot be undone cleanly, nothing changes. It returns the new
+	// commit's id.
+	RevertCommits(ctx context.Context, req RevertRequest) (string, error)
+
 	// Requeue puts a ticket back on the queue as todo, for example after a
 	// rate limit (not the ticket's fault) or after a human unblocks it.
 	// By default the attempt that was just spent is given back; with
@@ -153,6 +159,20 @@ type Board interface {
 
 	// RecentCommits returns up to limit recent atomic commits, newest first.
 	RecentCommits(limit int) ([]Commit, error)
+}
+
+// RevertRequest names the commits to undo and where.
+type RevertRequest struct {
+	// Branch is the branch that holds the commits ("main" or "stage").
+	Branch string
+	// Commits are the commits to undo, in any order. Every one must already be
+	// part of Branch.
+	Commits []string
+	// Subject is the new commit's first line (at most 72 characters; longer
+	// is shortened).
+	Subject string
+	// Body explains why, in the commit message.
+	Body string
 }
 
 // Errors returned by a Board. Test for them with errors.Is.
@@ -178,6 +198,10 @@ var (
 	// ErrOutOfScope: the agent changed files outside the ticket's file scope.
 	// The error is a *ScopeViolationError listing them.
 	ErrOutOfScope = errors.New("changes outside the ticket's file scope")
+	// ErrCannotRevert: the commits could not all be undone cleanly (a later
+	// change builds on them, or one of them is not on the branch). Nothing was
+	// changed.
+	ErrCannotRevert = errors.New("cannot undo these commits cleanly")
 	// ErrMergeConflict: the branch could not be rebased onto main or
 	// fast-forwarded. Nothing was merged.
 	ErrMergeConflict = errors.New("merge conflict")
