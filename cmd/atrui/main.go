@@ -57,10 +57,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 		"ping":     runPing,     // cmd:ping
 		"done":     runDone,     // cmd:done
 		"project":  runProject,  // cmd:project
+		"connect":  runConnect,  // cmd:connect
 	}
 
 	if len(args) == 0 && isTerminal(stdout) {
-		return exitCode("start", runStart(nil, stdout, stderr), stderr)
+		return exitCode("atrui", runHome(stdout, stderr), stderr)
 	}
 	if len(args) == 0 {
 		fmt.Fprint(stderr, usage)
