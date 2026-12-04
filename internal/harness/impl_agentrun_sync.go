@@ -285,26 +285,41 @@ func fetchChangesExcept(ctx context.Context, c *arClient, runID, root string, sc
 	}
 
 	toolbox := newToolbox(root, scope, "")
+	plain := make(map[string]bool, len(list.Files))
 	for _, f := range list.Files {
-		rel := path.Clean(f.Path)
+		plain[path.Clean(f.Path)] = true
+	}
+	for _, f := range list.Files {
+		remote := path.Clean(f.Path)
+		rel := remote
+		fromInputs := false
+		if inner, ok := strings.CutPrefix(remote, "inputs/"); ok {
+			// AgentRun keeps its own copy of every file Atrui sent up under
+			// inputs/. An agent that edits that copy instead of the file
+			// itself still did the work, so it is read as the real file,
+			// unless the agent also wrote the file at its real place.
+			if plain[inner] || !toolbox.inScope(inner) {
+				continue
+			}
+			rel, fromInputs = inner, true
+		}
 		switch {
 		case rel == contextFileName || hidden(rel):
 			continue
-		case strings.HasPrefix(rel, "inputs/") && !toolbox.inScope(rel):
-			continue // AgentRun's own copies of the files Atrui sent up; not the agent's work
 		case !toolbox.inScope(rel) || slices.Contains(unsent, rel):
 			report.ignored = append(report.ignored, rel)
 			continue
 		case len(report.written)+report.unchanged >= maxFetchFiles:
 			return report, fmt.Errorf("the run wrote more than %d files inside its scope; none were accepted", maxFetchFiles)
 		}
-		changed, err := fetchOne(ctx, c, runID, toolbox, rel)
+		changed, err := fetchOne(ctx, c, runID, toolbox, remote, rel)
 		if err != nil {
 			return report, err
 		}
-		if changed {
+		switch {
+		case changed:
 			report.written = append(report.written, rel)
-		} else {
+		case !fromInputs: // an untouched input copy is not the agent's work
 			report.unchanged++
 		}
 	}
@@ -351,14 +366,14 @@ func listWhenComplete(ctx context.Context, c *arClient, runID string, wait, ever
 // the same safety checks a tool call from the gateway agent gets: a path that
 // leaves the worktree, hides in a link, or is off limits is refused. It
 // reports whether the file's content changed.
-func fetchOne(ctx context.Context, c *arClient, runID string, toolbox *toolbox, rel string) (bool, error) {
+func fetchOne(ctx context.Context, c *arClient, runID string, toolbox *toolbox, remote, rel string) (bool, error) {
 	abs, clean, err := toolbox.resolve(rel)
 	if err != nil {
 		return false, fmt.Errorf("refusing %s: %w", rel, err)
 	}
-	data, err := c.readRunFile(ctx, runID, rel, maxFetchBytes)
+	data, err := c.readRunFile(ctx, runID, remote, maxFetchBytes)
 	if err != nil {
-		return false, fmt.Errorf("fetch %s: %w", rel, err)
+		return false, fmt.Errorf("fetch %s: %w", remote, err)
 	}
 	if existing, err := os.ReadFile(abs); err == nil && bytes.Equal(existing, data) {
 		return false, nil
