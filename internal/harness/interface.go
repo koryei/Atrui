@@ -115,6 +115,10 @@ type RunReservation interface {
 	// SettleRun books what the run really cost, and returns it. Token counts
 	// are for the record only.
 	SettleRun(costUSD float64, u Usage) (float64, error)
+	// Park ends the reservation while the real cost is still unknown. The cap
+	// stays booked, and ref (the service's run id) lets the cost be settled
+	// later with CheckCharge. SettleRun and Cancel are not called after it.
+	Park(ref string, u Usage) error
 	// Cancel gives the money back, for a run that never started.
 	Cancel()
 }
@@ -221,6 +225,10 @@ type Result struct {
 	// Tripped names the safety limit that stopped the run ("turns" or
 	// "cost"), or is empty. The caller should alert a human.
 	Tripped string
+	// ChargePending is true when the run ended but AgentRun had not yet said
+	// what it cost. CostUSD is then the cap, held until the real figure is
+	// booked later (see CheckCharge).
+	ChargePending bool
 	// RemoteRunID is the run's id on the service that ran it (AgentRun), for
 	// finding it in that service's own console. Empty for local agents.
 	RemoteRunID string

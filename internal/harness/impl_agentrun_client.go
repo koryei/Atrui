@@ -652,3 +652,36 @@ func (c *arClient) readRunFile(ctx context.Context, runID, path string, max int6
 	}
 	return data, nil
 }
+
+// Charge is what AgentRun says a finished run cost.
+type Charge struct {
+	// Final is true once AgentRun has settled (or released) the charge. Until
+	// then USD means nothing.
+	Final bool
+	// USD is the real cost: zero for a released charge.
+	USD float64
+	// Seen is how AgentRun showed the charge, for the log.
+	Seen string
+}
+
+// CheckCharge asks AgentRun what a finished run cost. The hosted service shows
+// a held charge for a while after a run ends, so a caller keeps asking until
+// Final is true. endpoint and key are the account's own.
+func CheckCharge(ctx context.Context, endpoint, key, runID string) (Charge, error) {
+	client, err := newARClient(&http.Client{Timeout: 30 * time.Second}, endpoint, key)
+	if err != nil {
+		return Charge{}, err
+	}
+	run, err := client.getRun(ctx, runID)
+	if err != nil {
+		return Charge{}, err
+	}
+	charge := Charge{Seen: run.Cost.describe()}
+	switch {
+	case run.Cost.released():
+		charge.Final = true
+	case run.Cost.USD != nil && run.Cost.final():
+		charge.Final, charge.USD = true, *run.Cost.USD
+	}
+	return charge, nil
+}

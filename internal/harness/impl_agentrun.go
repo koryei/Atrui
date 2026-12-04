@@ -52,7 +52,7 @@ func newAgentRunAdapter() *agentRunAdapter {
 		cancelWait: 10 * time.Second,
 		retry:      defaultRetry,
 		// The hosted service has been seen to settle within about a minute.
-		settleWait:  2 * time.Minute,
+		settleWait:  10 * time.Second,
 		settleEvery: 2 * time.Second,
 	}
 }
@@ -433,13 +433,13 @@ func (j *agentRunJob) settleAnd(ctx context.Context, res Result, err error) (Res
 	case run.Cost.USD != nil && run.Cost.final():
 		cost = *run.Cost.USD
 	case run.RunID != "":
-		// The cost never became final (still held, or unknown), so the whole
-		// cap is booked. Said first in the summary, so it is the part of a long
-		// line that is read, with exactly what AgentRun showed.
-		res.Summary = fmt.Sprintf("[charge not settled after %d reads over %s: AgentRun showed %s; the full cap was booked] ",
+		// The cost is not final yet (still held, or unknown). The cap stays
+		// booked for now and is replaced when AgentRun settles. Said first in
+		// the summary, with exactly what AgentRun showed.
+		res.Summary = fmt.Sprintf("[charge not settled after %d reads over %s: AgentRun showed %s; the cap is held until it settles] ",
 			j.settleReads, j.settleWaited.Round(time.Second), run.Cost.describe()) + res.Summary
 	}
-	booked, settleErr := j.cap.SettleRun(cost, usage)
+	booked, settleErr := j.bookCost(&res, run, cost, usage)
 	if settleErr != nil {
 		res.Summary += " (the ledger could not record the cost: " + settleErr.Error() + ")"
 		booked = cost
@@ -451,6 +451,20 @@ func (j *agentRunJob) settleAnd(ctx context.Context, res Result, err error) (Res
 		res.Turns = 1
 	}
 	return res, err
+}
+
+// bookCost records what the run cost. A cost that is not final yet is parked:
+// the cap stays on the books and is settled later from AgentRun's own figure,
+// so the ticket does not wait for it. If parking is impossible the full cap is
+// booked as the final cost, which can only over-count.
+func (j *agentRunJob) bookCost(res *Result, run arRun, cost float64, usage Usage) (float64, error) {
+	if run.RunID != "" && !run.Cost.final() {
+		if err := j.cap.Park(run.RunID, usage); err == nil {
+			res.ChargePending = true
+			return j.cap.MaxCostUSD(), nil
+		}
+	}
+	return j.cap.SettleRun(cost, usage)
 }
 
 // usageOf reads AgentRun's token counts. Its "input" is taken as the fresh part
