@@ -56,6 +56,24 @@ const (
 	EventAgentFinished = "agent_finished"
 )
 
+// Events about goals (what a person asked for, in their own words). Their
+// Data carries "thread", the goal's id, except where noted:
+//
+//	goal.planning    the planner started cutting the goal into tasks
+//	goal.planned     it finished; "tasks" is how many
+//	goal.failed      it could not plan the goal
+//	goal.completed   every task of the goal is done and merged; "commits" is how many
+//	goal.rolledback  a person undid the goal's commits; "by" says who
+//	goal.shipped     a person sent the goal's work towards main; "by" says who
+const (
+	EventGoalPlanning   = "goal.planning"
+	EventGoalPlanned    = "goal.planned"
+	EventGoalFailed     = "goal.failed"
+	EventGoalCompleted  = "goal.completed"
+	EventGoalRolledBack = "goal.rolledback"
+	EventGoalShipped    = "goal.shipped"
+)
+
 // Event is one thing that happened.
 type Event struct {
 	// ID is assigned when the event is stored, counting up from 1.
