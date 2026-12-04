@@ -1,0 +1,177 @@
+package connect
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/koryei/atrui/internal/pool"
+)
+
+func read(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// loadRoster proves the file Save wrote is one the real program accepts.
+func loadRoster(t *testing.T, dir string) pool.Pool {
+	t.Helper()
+	p, err := pool.Load(filepath.Join(dir, rosterFile))
+	if err != nil {
+		t.Fatalf("the saved roster is not valid: %v", err)
+	}
+	return p
+}
+
+func TestConnectingAgentRunKeysMakesOneAccountEach(t *testing.T) {
+	dir := t.TempDir()
+
+	saved, err := Save(dir, Connection{Kind: AgentRun, Keys: []string{"ar_live_1", "ar_live_2"}})
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saved.Accounts) != 2 || saved.Accounts[0] != "agentrun_1" || saved.Accounts[1] != "agentrun_2" {
+		t.Errorf("accounts = %v", saved.Accounts)
+	}
+	env := read(t, filepath.Join(dir, ".env"))
+	for _, want := range []string{"AGENTRUN_KEY_1=ar_live_1", "AGENTRUN_KEY_2=ar_live_2", "AGENTRUN_BASE_URL=https://api.agentrun.ai/v2"} {
+		if !strings.Contains(env, want) {
+			t.Errorf(".env lacks %q:\n%s", want, env)
+		}
+	}
+	if info, _ := os.Stat(filepath.Join(dir, ".env")); info.Mode().Perm() != 0o600 {
+		t.Errorf(".env mode = %v, want 0600 because it holds keys", info.Mode().Perm())
+	}
+	if !strings.Contains(read(t, filepath.Join(dir, ".gitignore")), ".env") {
+		t.Error(".env was not added to .gitignore")
+	}
+	if got := len(loadRoster(t, dir).ListAccounts()); got != 2 {
+		t.Errorf("the roster has %d accounts, want 2", got)
+	}
+}
+
+// Connecting again adds accounts; it must not replace a key that already works.
+func TestConnectingAgainKeepsTheKeysThatAlreadyWork(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := Save(dir, Connection{Kind: AgentRun, Keys: []string{"ar_live_first"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	saved, err := Save(dir, Connection{Kind: AgentRun, Keys: []string{"ar_live_second"}})
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := read(t, filepath.Join(dir, ".env"))
+	if !strings.Contains(env, "AGENTRUN_KEY_1=ar_live_first") || !strings.Contains(env, "AGENTRUN_KEY_2=ar_live_second") {
+		t.Errorf(".env = %s, want both keys", env)
+	}
+	if len(saved.Accounts) != 1 || saved.Accounts[0] != "agentrun_2" {
+		t.Errorf("accounts = %v, want only the new agentrun_2", saved.Accounts)
+	}
+}
+
+// The shipped roster already lists ten AgentRun accounts with placeholder keys;
+// connecting must fill the keys in and not list the accounts twice.
+func TestAShippedRosterOnlyNeedsItsKeysFilledIn(t *testing.T) {
+	dir := t.TempDir()
+	shipped, err := os.ReadFile("../../swarm/seats.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	must(t, os.MkdirAll(filepath.Join(dir, "swarm"), 0o755))
+	must(t, os.WriteFile(filepath.Join(dir, rosterFile), shipped, 0o644))
+	must(t, os.WriteFile(filepath.Join(dir, ".env"), []byte("# my keys\nAGENTRUN_KEY_1=REPLACE_WITH_AGENTRUN_KEY_1\n"), 0o600))
+
+	saved, err := Save(dir, Connection{Kind: AgentRun, Keys: []string{"ar_live_real"}})
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saved.Accounts) != 0 {
+		t.Errorf("accounts added = %v, want none: agentrun_1 is already listed", saved.Accounts)
+	}
+	env := read(t, filepath.Join(dir, ".env"))
+	if !strings.Contains(env, "# my keys") || !strings.Contains(env, "AGENTRUN_KEY_1=ar_live_real") || strings.Contains(env, "REPLACE_WITH_AGENTRUN_KEY_1") {
+		t.Errorf(".env = %s, want the comment kept and the placeholder replaced", env)
+	}
+	if !strings.Contains(read(t, filepath.Join(dir, rosterFile)), "# A \"seat\" is one AI subscription login") && !strings.Contains(read(t, filepath.Join(dir, rosterFile)), "Atrui seat roster") {
+		t.Error("the comments of the existing roster were lost")
+	}
+	if !Configured(dir) {
+		t.Error("Configured = false after a real key was saved")
+	}
+}
+
+func TestAGatewayGetsOneAccountThatServesEveryKindOfWork(t *testing.T) {
+	dir := t.TempDir()
+
+	saved, err := Save(dir, Connection{Kind: Gateway, Keys: []string{"sk-or-1"}, Address: "https://openrouter.ai/api/v1/", Model: "deepseek/deepseek-chat", DailyBudgetUSD: 4})
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saved.Accounts) != 1 || saved.Accounts[0] != "gateway_1" || len(saved.Notes) == 0 {
+		t.Errorf("saved = %+v, want gateway_1 and a note about estimated prices", saved)
+	}
+	accounts := loadRoster(t, dir).ListAccounts()
+	if len(accounts) != 1 || accounts[0].DailyBudgetUSD != 4 || accounts[0].BaseURL != "https://openrouter.ai/api/v1" {
+		t.Fatalf("accounts = %+v", accounts)
+	}
+	if len(accounts[0].Tiers) != 2 || accounts[0].Tiers[pool.TierBrain].Model != "deepseek/deepseek-chat" {
+		t.Errorf("tiers = %+v, want both tiers on the chosen model", accounts[0].Tiers)
+	}
+	if !strings.Contains(read(t, filepath.Join(dir, ".env")), "GATEWAY_KEY_1=sk-or-1") {
+		t.Error("the key was not saved to .env")
+	}
+}
+
+func TestSubscriptionsAddSeatsAndNoKey(t *testing.T) {
+	dir := t.TempDir()
+
+	saved, err := Save(dir, Connection{Kind: OpenAISubscription, Seats: 2})
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saved.Seats) != 2 || saved.Seats[0] != "codex-1" || saved.EnvFile != "" {
+		t.Errorf("saved = %+v, want codex-1 and codex-2 and no .env", saved)
+	}
+	if got := len(loadRoster(t, dir).ListSeats()); got != 2 {
+		t.Errorf("roster has %d seats, want 2", got)
+	}
+	if Configured(dir) {
+		t.Error("Configured = true although no seat has signed in yet")
+	}
+}
+
+func TestBadConnectionsAreRefusedWithoutWritingAnything(t *testing.T) {
+	dir := t.TempDir()
+
+	for name, c := range map[string]Connection{
+		"no keys":            {Kind: AgentRun},
+		"two gateway keys":   {Kind: Gateway, Keys: []string{"a", "b"}, Address: "https://x.example/v1", Model: "m"},
+		"gateway no model":   {Kind: Gateway, Keys: []string{"a"}, Address: "https://x.example/v1"},
+		"gateway no address": {Kind: Gateway, Keys: []string{"a"}, Model: "m"},
+	} {
+		if _, err := Save(dir, c); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".env")); err == nil {
+		t.Error("a refused connection still wrote .env")
+	}
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
