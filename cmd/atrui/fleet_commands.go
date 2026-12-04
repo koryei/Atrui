@@ -42,7 +42,7 @@ func (f *fleet) goal(_ context.Context, text string) (string, error) {
 	if text == "" {
 		return "", errors.New("write what you want built")
 	}
-	if err := f.startGoal(project, text, "owner"); err != nil {
+	if err := f.startGoal(project, text, f.owner()); err != nil {
 		return "", err
 	}
 	return "Planning your goal. The tasks will appear in a moment.", nil

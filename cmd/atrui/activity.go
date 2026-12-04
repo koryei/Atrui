@@ -39,6 +39,9 @@ func describeEvent(ev bus.Event, titleOf func(ticket string) string) (web.Activi
 	switch ev.Type {
 	case eventGoalPlanning:
 		line.Kind, line.Text = kindPlan, "Planning: "+quote(ev.Message)
+		if by := dataString(ev, "by"); by != "" {
+			line.Text = by + " asked for " + quote(ev.Message)
+		}
 	case eventGoalPlanned:
 		line.Kind, line.Text = kindPlan, fmt.Sprintf("Planned %s", plural(dataInt(ev, "tasks"), "task"))
 	case eventGoalReference:

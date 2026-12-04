@@ -38,7 +38,7 @@ func buildThreads(project string, goals []goalRecord, tickets []blackboard.Ticke
 		tasks := byThread[g.ID]
 		delete(byThread, g.ID)
 		out = append(out, web.ThreadView{
-			ID: g.ID, Title: g.Title, Project: project, Created: g.Created,
+			ID: g.ID, Title: g.Title, Project: project, Created: g.Created, Author: authorOf(g.By),
 			State: threadState(g, tasks), Tasks: tasks,
 		})
 	}
@@ -91,6 +91,16 @@ func threadState(g goalRecord, tasks []web.TaskView) string {
 		return threadNeedsYou // planned, but the planner gave nothing to do
 	}
 	return threadWorking
+}
+
+// authorOf is the name to show for a goal's author. Goals saved by earlier
+// versions only said "owner" or a role, which tells a reader nothing.
+func authorOf(by string) string {
+	switch strings.ToLower(strings.TrimSpace(by)) {
+	case "", "owner", "collaborator", "viewer":
+		return ""
+	}
+	return strings.TrimSpace(by)
 }
 
 // shortSHA is the 7-character form of a commit id.

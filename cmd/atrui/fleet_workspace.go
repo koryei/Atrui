@@ -111,7 +111,11 @@ func (sw *fleet) startGoal(project, text, by string) error {
 	if err := log.append(rec); err != nil {
 		return fmt.Errorf("could not save your goal: %w", err)
 	}
-	run.orch.publish(eventGoalPlanning, "", rec.Title, map[string]any{"thread": rec.ID})
+	planning := map[string]any{"thread": rec.ID}
+	if by != "" && by != sw.owner() {
+		planning["by"] = by // the feed names a goal's author when it is not the owner
+	}
+	run.orch.publish(eventGoalPlanning, "", rec.Title, planning)
 
 	go sw.plan(run, log, rec, text, reader, files)
 	return nil
@@ -237,4 +241,12 @@ func planningInput(ctx context.Context, run *projectRun, goal string, refs []ref
 		description += "\n\nReference material the person attached:\n" + describeReferences(refs, taskReferenceBytes)
 	}
 	return b.String(), ticketDefaults{Description: description, AcceptanceCmd: projectCheck(run.dir)}
+}
+
+// owner is the name shown for the person at this computer.
+func (sw *fleet) owner() string {
+	if sw.ownerName == "" {
+		return "Owner"
+	}
+	return sw.ownerName
 }

@@ -40,6 +40,9 @@ type fleet struct {
 	// dir is the folder the daemon was started in; invite links and the
 	// dashboard address are kept under it.
 	dir string
+	// ownerName is how the person at this computer is named on goals and in
+	// the list of who is online ("Owner" when git does not know their name).
+	ownerName string
 	// timeline holds the saved keyframes that make up each goal's replay. It
 	// is nil when the daemon runs without one.
 	timeline kpi.Timeline

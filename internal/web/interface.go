@@ -166,6 +166,8 @@ type ThreadView struct {
 	// Frames is how many moments of this goal's build were saved. When it is
 	// above zero the page offers "Replay build".
 	Frames int `json:"frames,omitempty"`
+	// Author is the name of the person who asked for the goal, when known.
+	Author string `json:"author,omitempty"`
 }
 
 // TaskView is one small piece of a goal.

@@ -63,6 +63,7 @@ func serveFleet(ctx context.Context, a *app, dir string, opts fleetOptions, cfg 
 		return err
 	}
 	dashboard.Swarm = f.swarm
+	f.ownerName = dashboard.OwnerName
 	if f.timeline != nil {
 		dashboard.Replay = f
 	}
