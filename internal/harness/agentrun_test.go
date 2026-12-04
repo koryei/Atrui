@@ -539,7 +539,7 @@ func TestAgentRunMapsAFailedRun(t *testing.T) {
 	}
 }
 
-func TestAgentRunBooksTheWholeCapWhenTheCostIsUnknown(t *testing.T) {
+func TestAgentRunKeepsTheWholeCapHeldWhenTheCostIsUnknown(t *testing.T) {
 	f := newFakeAgentRun(t)
 	unknown := completedRun(0)
 	unknown["cost"] = map[string]any{"usd": nil, "basis": "estimate"} // null: not known, never $0
@@ -551,8 +551,8 @@ func TestAgentRunBooksTheWholeCapWhenTheCostIsUnknown(t *testing.T) {
 	if !res.Success {
 		t.Fatalf("not successful: %s", res.Summary)
 	}
-	if !slices.Equal(meter.settled, []float64{0.5}) || res.CostUSD != 0.5 {
-		t.Errorf("settled = %v, cost = %v, want the full 0.5 cap", meter.settled, res.CostUSD)
+	if len(meter.parked) != 1 || res.CostUSD != 0.5 || !res.ChargePending {
+		t.Errorf("parked = %v, cost = %v, pending = %v, want the full 0.5 cap held and parked", meter.parked, res.CostUSD, res.ChargePending)
 	}
 }
 
