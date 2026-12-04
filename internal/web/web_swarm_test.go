@@ -125,7 +125,31 @@ func TestShuttingDownEndsOpenStreams(t *testing.T) {
 		if err != nil {
 			t.Errorf("shutdown: %v", err)
 		}
+		// Stopping twice (the program does, once by itself and once on exit)
+		// must be harmless.
+		if err := srv.Shutdown(context.Background()); err != nil {
+			t.Errorf("second shutdown: %v", err)
+		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("shutdown hung on an open stream")
+	}
+}
+
+func TestThePageHasASwarmTabThatListensToTheStream(t *testing.T) {
+	srv := startTestServer(t, fakeProvider{})
+	_, page := get(t, "http://"+srv.Addr()+"/")
+	for _, want := range []string{`id="tab-swarm"`, `id="swarm"`, `id="agents"`, `id="drawer"`, "/api/swarm/stream", "Agents talking"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page is missing %q", want)
+		}
+	}
+}
+
+func TestStatusCarriesTheSwarmToo(t *testing.T) {
+	srv := startTestServer(t, fakeProvider{status: Status{Swarm: SwarmView{Agents: []SwarmAgentView{{ID: "p/T-1", Model: "Sol"}}}}})
+	_, body := get(t, "http://"+srv.Addr()+"/api/status")
+	var got Status
+	if err := json.Unmarshal([]byte(body), &got); err != nil || len(got.Swarm.Agents) != 1 || got.Swarm.Agents[0].Model != "Sol" {
+		t.Errorf("swarm in status = %+v (%v)", got.Swarm, err)
 	}
 }
