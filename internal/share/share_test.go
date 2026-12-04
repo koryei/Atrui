@@ -92,3 +92,24 @@ func TestOnlyViewerAndCollaboratorInvitesCanBeMade(t *testing.T) {
 		t.Error("an owner invite was made")
 	}
 }
+
+// An invite made by `atrui share` while the dashboard is already running must
+// work without restarting the dashboard.
+func TestAnInviteMadeByAnotherProgramIsSeenAtOnce(t *testing.T) {
+	now := time.Now()
+	running, path := newBook(t, &now)
+	other, err := open(path, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, token, err := other.Create(Collaborator, "phone", 0)
+
+	if err != nil || running.Role(token) != Collaborator {
+		t.Errorf("err = %v, running dashboard's view of the token = %q, want collaborator", err, running.Role(token))
+	}
+	list, _ := other.List()
+	if err := running.Revoke(list[0].ID); err != nil || other.Role(token) != None {
+		t.Errorf("revoking from the dashboard side: err = %v, other side still says %q", err, other.Role(token))
+	}
+}
