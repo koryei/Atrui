@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/images/logo.svg" alt="atrui" width="96" height="96"></p>
+
 # Atrui
 
 **Tell it what you want built. It plans the work, builds it, tests it and
