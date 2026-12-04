@@ -189,6 +189,8 @@ edit, every test run and the final commit), and the player shows them again as a
 time-lapse at 1x, 5x or 20x. Long pauses in the real build are shortened. The player shows counts and
 test results, never the code itself.
 
+![The replay player mid-build, at 5x](docs/images/web-replay.png)
+
 ### See who else is here
 
 When you share your workspace with `atrui share --collaborator --label "Maya"`,
@@ -208,6 +210,8 @@ look-only guests). Both ask you to tap twice, so a slip does not do anything.
 - **Ship to main** opens a pull request that holds only this goal's changes, so
   other goals still waiting do not go along with it. It needs a GitHub remote.
   If the project's `promote` setting is `merge`, the pull request is merged too.
+
+![A finished goal with Replay build, Open preview, Ship to main and the second tap to undo](docs/images/web-safety.png)
 
 A goal that was sent to main cannot be undone from here (undo it on GitHub), and
 a goal that was undone cannot be sent.
