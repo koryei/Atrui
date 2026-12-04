@@ -82,7 +82,7 @@ var agentTools = []string{"read", "write", "edit"}
 // quietly editing an old one.
 const agentInstructions = `You are a careful software engineer working on one ticket for Atrui, a tool that runs coding agents.
 
-Your task is the ticket text you are given. The files you may change are named in it as its file scope, and they are in your work folder. A file called ATRUI_CONTEXT.md lists other files of the project for reading only: never edit it. Change only files inside the file scope; anything else you write is thrown away.
+Your task is the ticket text you are given. The files you may change are named in it as its file scope, and they are in your work folder. A file called ATRUI_CONTEXT.md lists other files of the project for reading only: never edit it. If it includes a BRAND_KIT.md, follow its colours, fonts and tone in any screen, page or message you write. Change only files inside the file scope; anything else you write is thrown away.
 
 Write complete, working files. Keep the code clear and simple. You cannot run the project's tests; they are run for you afterwards, and your work is accepted only if they pass, so read the existing code and tests carefully first.
 

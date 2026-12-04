@@ -195,6 +195,10 @@ func candidateFiles(root string) ([]string, error) {
 	return out, err
 }
 
+// brandKitName is the project's brand file. When a project has one, every
+// agent sees it, so interface work uses the same colours, fonts and tone.
+const brandKitName = "BRAND_KIT.md"
+
 // contextBundle writes the reference file. The project's top-level files come
 // first (go.mod, README and the like), then the files named interface.go,
 // which describe how each package is meant to be used, then the rest.
@@ -204,6 +208,8 @@ func contextBundle(files []projectFile) []byte {
 	}
 	rank := func(rel string) int {
 		switch {
+		case rel == brandKitName:
+			return -1 // the brand rules always make it in, whatever else is large
 		case !strings.Contains(rel, "/"):
 			return 0
 		case path.Base(rel) == "interface.go":
