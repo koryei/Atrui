@@ -491,4 +491,105 @@
     });
   }
 
+  /* ---- Diff & PR ------------------------------------------------------ */
+
+  const diffLines = $$("[data-diff] .dline");
+  const testOut = $("[data-test-out]");
+  const testCmd = $("[data-test-cmd]");
+  const pr = $("[data-pr]");
+  const prState = $("[data-pr-state]");
+
+  function testLine(kind, label, detail, time) {
+    const line = document.createElement("div");
+    line.className = "t-line " + kind;
+
+    if (kind === "ok") {
+      const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+      use.setAttribute("href", "#i-check");
+      icon.append(use);
+      line.append(icon);
+    }
+
+    const name = document.createElement("span");
+    name.textContent = label;
+    line.append(name);
+
+    if (detail) {
+      const extra = document.createElement("span");
+      extra.className = kind === "ok" ? "t-pkg" : "t-dim";
+      extra.textContent = detail;
+      line.append(extra);
+    }
+
+    if (time) {
+      const timing = document.createElement("span");
+      timing.className = "t-time";
+      timing.textContent = time;
+      line.append(timing);
+    }
+
+    return line;
+  }
+
+  function resetScene3() {
+    diffLines.forEach((line) => line.classList.remove("is-in"));
+    if (testOut) testOut.replaceChildren();
+    if (testCmd) testCmd.textContent = "";
+    if (pr) pr.classList.remove("is-in");
+    if (prState) prState.textContent = "opening";
+  }
+
+  function finishScene3() {
+    diffLines.forEach((line) => line.classList.add("is-in"));
+    if (testCmd) testCmd.textContent = "go test -race ./...";
+    if (testOut) {
+      testOut.replaceChildren(
+        testLine("ok", "ok", "internal/usage", "1.42s"),
+        testLine("pass", "PASS", "41 tests · 0 failures", "")
+      );
+    }
+    if (pr) pr.classList.add("is-in");
+    if (prState) prState.textContent = "open";
+  }
+
+  function playScene3() {
+    resetScene3();
+    if (reduceMotion) {
+      finishScene3();
+      return;
+    }
+
+    diffLines.forEach((line, index) => {
+      at(150 + index * 55, () => line.classList.add("is-in"));
+    });
+
+    at(900, () => typeInto(testCmd, "go test -race ./...", 28));
+
+    at(1600, () => {
+      if (!testOut) return;
+      const running = document.createElement("div");
+      running.className = "t-line";
+      const spinner = document.createElement("span");
+      spinner.className = "t-spin";
+      const label = document.createElement("span");
+      label.textContent = "running…";
+      running.append(spinner, label);
+      testOut.append(running);
+    });
+
+    at(2500, () => {
+      if (!testOut) return;
+      testOut.replaceChildren(
+        testLine("ok", "ok", "internal/usage", "1.42s"),
+        testLine("pass", "PASS", "41 tests · 0 failures", "")
+      );
+    });
+
+    at(3200, () => pr && pr.classList.add("is-in"));
+    at(3800, () => {
+      if (prState) prState.textContent = "open";
+    });
+  }
+
 })();
