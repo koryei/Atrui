@@ -71,7 +71,7 @@ func runStart(args []string, stdout, stderr io.Writer) error {
 		if err := checkAccountsReady(accounts); err != nil {
 			return err
 		}
-		for _, w := range placeholderWarnings(accounts) {
+		for _, w := range placeholderWarnings(a.skipped) {
 			fmt.Fprintln(stdout, "warning:", w)
 		}
 	}

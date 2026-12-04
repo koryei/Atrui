@@ -40,7 +40,10 @@ func TestPlaceholderKeysAreNamedAtStartup(t *testing.T) {
 	t.Setenv("AGENTRUN_KEY_2", "REPLACE_WITH_AGENTRUN_KEY_2")
 	accounts := []pool.Account{{ID: "agentrun_1", APIKeyEnv: "AGENTRUN_KEY_1"}, {ID: "agentrun_2", APIKeyEnv: "AGENTRUN_KEY_2"}}
 
-	got := placeholderWarnings(accounts)
+	if hasPlaceholderKey(accounts[0]) || !hasPlaceholderKey(accounts[1]) {
+		t.Fatal("only the account with the REPLACE_WITH key should count as a placeholder")
+	}
+	got := placeholderWarnings(accounts[1:])
 
 	if len(got) != 1 || !strings.Contains(got[0], "AGENTRUN_KEY_2") || !strings.Contains(got[0], "agentrun_2") {
 		t.Errorf("warnings = %v, want exactly one, naming AGENTRUN_KEY_2 and agentrun_2", got)
@@ -54,5 +57,31 @@ func TestPushHintExplainsAMissingGitHubLogin(t *testing.T) {
 	}
 	if hint := pushHint(fmt.Errorf("remote rejected")); hint != "" {
 		t.Errorf("hint = %q, want none for an unrelated failure", hint)
+	}
+}
+
+// --no-stage merges into main, so a checkout on another branch must be
+// refused before any agent run is paid for.
+func TestRequireMainBranchRefusesAnotherBranch(t *testing.T) {
+	dir := t.TempDir()
+	for _, args := range [][]string{
+		{"init", "-q", "-b", "main"},
+		{"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "chore: start"},
+	} {
+		if _, err := execRunner(t.Context(), dir, "git", args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := requireMainBranch(dir); err != nil {
+		t.Fatalf("on main: %v, want no error", err)
+	}
+
+	if _, err := execRunner(t.Context(), dir, "git", "switch", "-q", "-c", "feature"); err != nil {
+		t.Fatal(err)
+	}
+	err := requireMainBranch(dir)
+
+	if err == nil || !strings.Contains(err.Error(), "feature") || !strings.Contains(err.Error(), "git checkout main") {
+		t.Errorf("err = %v, want it to name the branch and say how to fix it", err)
 	}
 }

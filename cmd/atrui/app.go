@@ -33,6 +33,8 @@ type app struct {
 	env      sandbox.Environment
 	harness  harness.Harness
 	notifier notify.Notifier
+	// skipped are the accounts left out because their key is a placeholder.
+	skipped []pool.Account
 }
 
 // newApp builds every component for the project in dir.
@@ -57,15 +59,24 @@ type app struct {
 //	ATRUI_BOT_TOKEN        Telegram bot token (or a Discord bot token, to read replies)
 //	ATRUI_CHAT_ID          the Telegram chat to message
 func newApp(dir string, daemon bool) (*app, error) {
+	var skipped []pool.Account
 	seats, err := pool.Open(filepath.Join(dir, swarmDirName, "seats.yaml"), pool.OpenOptions{
 		DBPath:    filepath.Join(dir, stateDirName, "pool.db"),
 		ResetBusy: daemon,
+		// Only the daemon hands out accounts, so only it leaves any out.
+		SkipAccount: func(a pool.Account) bool {
+			if daemon && hasPlaceholderKey(a) {
+				skipped = append(skipped, a)
+				return true
+			}
+			return false
+		},
 	})
 	if err != nil {
 		return nil, withInitHint(err)
 	}
 
-	a := &app{dir: dir, pool: seats}
+	a := &app{dir: dir, pool: seats, skipped: skipped}
 	if err := a.openProject(daemon); err != nil {
 		seats.Close()
 		return nil, err

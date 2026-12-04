@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/koryei/atrui/internal/bus"
@@ -63,6 +64,13 @@ func newFleet(primary *app, list []projects.Project, cfg orchestratorConfig, b b
 		pa, err := appForProject(primary, p)
 		if err != nil {
 			return nil, fmt.Errorf("project %s: %w", p.Name, err)
+		}
+		if !stage {
+			// Without a stage branch tickets are merged straight into main, so
+			// the wrong branch is found now, not after a paid run.
+			if err := requireMainBranch(p.Path); err != nil {
+				return nil, fmt.Errorf("project %s: %w", p.Name, err)
+			}
 		}
 		if p.DailyBudgetUSD > 0 {
 			primary.pool.SetProjectDailyBudget(p.Name, p.DailyBudgetUSD)
@@ -146,4 +154,18 @@ func (sw *fleet) run(ctx context.Context, sock string) error {
 		all = append(all, e)
 	}
 	return errors.Join(all...)
+}
+
+// requireMainBranch fails unless the project's checkout is on main. Landing a
+// finished ticket needs it, and finding out only after the agent has run would
+// waste the money that run cost.
+func requireMainBranch(dir string) error {
+	out, err := execRunner(context.Background(), dir, "git", "branch", "--show-current")
+	if err != nil {
+		return err
+	}
+	if current := strings.TrimSpace(out); current != "main" {
+		return fmt.Errorf("%s is on branch %q, but --no-stage merges into main: run `git checkout main` first", dir, current)
+	}
+	return nil
 }
