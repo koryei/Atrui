@@ -31,6 +31,26 @@ func roleOf(ctx context.Context) role {
 	return r
 }
 
+// identity is who is asking: a steady id (the same on every visit) and the
+// name to show.
+type identity struct{ ID, Name string }
+
+type identityKey struct{}
+
+func identityOf(ctx context.Context) identity {
+	who, _ := ctx.Value(identityKey{}).(identity)
+	return who
+}
+
+// byLine is how a goal or an approval names who did it: their name when the
+// dashboard knows it, otherwise their role.
+func byLine(ctx context.Context) string {
+	if name := identityOf(ctx).Name; name != "" {
+		return name
+	}
+	return string(roleOf(ctx))
+}
+
 const (
 	tokenCookie = "atrui_token"
 	// maxGoalBytes keeps a typed goal to a sensible size.
@@ -45,7 +65,7 @@ const (
 // proxy on this machine would make every visitor look local. Anyone else must
 // show an invite token, in the link (?token=), a header or the cookie the link
 // sets.
-func guard(next http.Handler, access Access) http.Handler {
+func guard(next http.Handler, access Access, ownerName string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		who, fromLink := identify(r, access)
 		if who == roleNone {
@@ -63,8 +83,40 @@ func guard(next http.Handler, access Access) http.Handler {
 				return
 			}
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), roleKey{}, who)))
+		ctx := context.WithValue(r.Context(), roleKey{}, who)
+		ctx = context.WithValue(ctx, identityKey{}, whoIs(r, who, access, ownerName))
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// whoIs names the person behind a request. The owner is the one on this
+// computer; anyone else is known by their invite, if the access check can tell
+// invites apart, and otherwise by their role.
+func whoIs(r *http.Request, who role, access Access, ownerName string) identity {
+	if who == roleOwner {
+		return identity{ID: "owner", Name: ifEmpty(cleanName(ownerName), "Owner")}
+	}
+	if named, ok := access.(Identifier); ok {
+		token, _ := tokenOf(r)
+		if id, name := named.Identify(token); id != "" {
+			return identity{ID: "invite-" + id, Name: ifEmpty(cleanName(name), "Guest "+shortID(id))}
+		}
+	}
+	return identity{ID: "role-" + string(who), Name: strings.ToUpper(string(who)[:1]) + string(who)[1:]}
+}
+
+func ifEmpty(s, fallback string) string {
+	if s == "" {
+		return fallback
+	}
+	return s
+}
+
+func shortID(id string) string {
+	if len(id) > 4 {
+		return id[:4]
+	}
+	return id
 }
 
 // identify returns the caller's role, and the token to remember when it came in
@@ -168,7 +220,7 @@ func submitGoal(w http.ResponseWriter, r *http.Request, actions Actions) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "write what you want built, in up to 4000 characters"})
 		return
 	}
-	if err := actions.SubmitGoal(r.Context(), text, string(who)); err != nil {
+	if err := actions.SubmitGoal(r.Context(), text, byLine(r.Context())); err != nil {
 		log.Printf("dashboard goal refused: %v", err)
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
 		return

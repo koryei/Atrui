@@ -198,3 +198,15 @@ Left for later: provider on/off switch, live runs against real providers, planni
   - `tui`: `4 Swarm` is an orchestrator bar over side-by-side panes (up to 4 columns, 2 rows from 40 lines high) with the active file, step, time/cost and handoffs; `r` cycles live, 1x, 5x, 20x. `replayView(sw, t)` is a pure filter and the replay clock moves by real time x speed through `replayTickMsg` (tests inject the time).
   - Known: stream cards show counts and test tails, not code (progress events carry no code, on purpose); replay covers only the recent history; screenshots show sample data; not run against a live daemon with real Codex/Claude seats.
 - Not verified live: a real Codex/Claude seat through the worktree watcher, a long-running browser session on a real daemon, AgentRun file events (they arrive at the end of a run, because AgentRun hands files back only then).
+
+
+## Pass 9 - Multiplayer swarm theater, relay, safety controls, Remy.plus (branch `feat/swarm-theater-multiplayer`)
+
+1. Live swarm theater: already delivered in the two swarm-theater passes above (events, web and terminal views, drawer).
+2. **Replay build:** `internal/kpi` `Timeline` saves keyframes per goal in `.atrui/timeline.db` (3000 per goal, then milestones only); `GET /api/goals/{id}/replay`; the page plays them at 1x/5x/20x with long pauses capped.
+3. **Presence and attribution:** in-memory presence (20 s), `GET/POST /api/presence`, header badges and per-goal focus chips; goals and actions carry the person's name (invite label, or `git config user.name` for the owner). The "cursor" is the open goal.
+4. **Relay:** new `internal/relay` (server + tunnel, JSON frames over one WebSocket, `github.com/coder/websocket`, the project's only new dependency). `atrui relay [--url]`, `atrui serve-relay` (reads `$PORT`; `Procfile`), `.atrui/relay.json` (0600). Room name = hash of a private key. Relayed requests always carry `X-Forwarded-For`, so the dashboard never treats them as the owner. `index.html` now asks for `api/...` relative addresses. Folder mode (`/r/<room>/`) shares one web origin between rooms; `--subdomains` isolates them.
+5. **Safety controls:** `blackboard.Board.RevertCommits` (all or nothing), `POST /api/goals/{id}/rollback` and `/ship` (owner/collaborator, two taps in the page), goal completion (`goal.completed`), per-project `preview_cmd` / `preview_url`, `goal.rolledback` / `goal.shipped` events. Ship = a pull request of only the goal's commits cherry-picked onto a branch from `origin/main`; nothing is pushed to `main`.
+6. **Remy.plus:** `POST /api/v1/remy/dispatch` (collaborator, Bearer only, `request_id` makes retries safe) and `GET /api/v1/remy/digest` (any invite; deterministic plain-English `summary` and `speech`).
+
+Not verified live: a real relay host (app.atrui.tech, Heroku), a real GitHub pull request from Ship, a real preview deploy, the live Remy.plus service, a long browser session. The relay operator can read relayed traffic (no end-to-end encryption). Spending is not broken down per goal in the digest.

@@ -43,10 +43,15 @@ func TestPageHasTheThreeViewsAndOnlyReadsFieldsTheServerSends(t *testing.T) {
 	srv := startTestServer(t, fakeProvider{})
 	_, page := get(t, "http://"+srv.Addr()+"/")
 
-	for _, want := range []string{`id="workspace"`, `id="providers"`, `id="projects"`, `id="goal"`, "What do you want to build?", "/api/goals", "/api/diff", "/api/me"} {
+	for _, want := range []string{`id="workspace"`, `id="providers"`, `id="projects"`, `id="goal"`, "What do you want to build?", `"api/goals"`, `"api/diff?sha="`, `"api/me"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page is missing %q", want)
 		}
+	}
+	// The page may be served from a folder (through the relay), so it must never
+	// ask for an address that starts at the site's root.
+	if strings.Contains(page, `"/api/`) {
+		t.Error(`the page asks for "/api/..." from the site root; use "api/..." so it works behind the relay`)
 	}
 	// Every status field the page reads must exist in the JSON the server sends.
 	// "commit" and "detail" are left out of the JSON when empty, so they get a value here.

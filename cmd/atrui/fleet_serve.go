@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/koryei/atrui/internal/bus"
+	"github.com/koryei/atrui/internal/kpi"
 	"github.com/koryei/atrui/internal/web"
 )
 
@@ -47,11 +49,25 @@ func serveFleet(ctx context.Context, a *app, dir string, opts fleetOptions, cfg 
 		return err
 	}
 	f.dir = dir
+	// Replay keyframes are a nicety: if the file cannot be opened the daemon
+	// still runs, and goals simply have no replay.
+	if tl, err := kpi.OpenTimeline(filepath.Join(filepath.Dir(logPath), timelineFileName)); err != nil {
+		fmt.Fprintf(stdout, "Replays are off: %v\n", err)
+	} else {
+		defer tl.Close()
+		f.timeline = tl
+		(&timelineRecorder{timeline: tl, goals: f.goalLookup(), logf: func(format string, args ...any) { fmt.Fprintf(stdout, format+"\n", args...) }}).start(ctx, events)
+	}
 	dashboard, err := dashboardOptions(dir, f)
 	if err != nil {
 		return err
 	}
 	dashboard.Swarm = f.swarm
+	dashboard.Safety = f
+	f.ownerName = dashboard.OwnerName
+	if f.timeline != nil {
+		dashboard.Replay = f
+	}
 	srv, err := web.StartServerWith(ctx, opts.addr, f, dashboard)
 	if err != nil {
 		return err

@@ -2,7 +2,9 @@ package web
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"time"
 )
@@ -79,5 +81,23 @@ func serveSwarm(w http.ResponseWriter, r *http.Request, feed SwarmFeed, stop <-c
 				return
 			}
 		}
+	}
+}
+
+// serveReplay answers GET /api/goals/{id}/replay with a goal's saved build.
+func serveReplay(w http.ResponseWriter, r *http.Request, feed ReplayFeed) {
+	if feed == nil {
+		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "replays are not switched on"})
+		return
+	}
+	view, err := feed.Replay(r.Context(), r.PathValue("id"))
+	switch {
+	case errors.Is(err, ErrNotFound):
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no replay was saved for that goal"})
+	case err != nil:
+		log.Printf("dashboard replay failed: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "the replay could not be loaded"})
+	default:
+		writeJSON(w, http.StatusOK, view)
 	}
 }

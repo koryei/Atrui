@@ -466,6 +466,98 @@ finished agents with twenty stream lines each. The history is sent only in
 read-only and runs on the screen's own clock, so it changes nothing in the
 daemon.
 
+### Replay, presence, safety controls and Remy.plus
+
+**Replay.** Every goal's key moments are saved as keyframes in
+`.atrui/timeline.db` (SQLite, beside the event log): plan, planned, spawn,
+collab, file, test start, test, step, finish, merged, failed, completed. The
+recorder listens to the same bus events the swarm view uses. A goal keeps at
+most 3000 keyframes; past that only the milestones are kept, so a very long
+build cannot grow the file without limit. `GET /api/goals/{id}/replay` returns
+the frames with times already compressed (pauses longer than a few seconds are
+capped); the page plays them with its own clock at 1x/5x/20x. Keyframes carry
+paths, line counts and the tail of test output, never file contents.
+
+**Presence.** `POST /api/presence` (every four seconds from the page) reports
+that someone is looking, and which goal they have open; `GET /api/presence`
+lists who has done so in the last 20 seconds. It is kept in memory only. A
+person is known by their invite's label (`atrui share --label`), the owner by
+`git config user.name`; goals and undo/ship actions carry that name in `by`. The
+"cursor" is the open goal, not the pointer position.
+
+**Safety controls.** `POST /api/goals/{id}/rollback` and `/ship`, for owners and
+collaborators, with the same same-origin JSON check as adding a goal. Rollback
+uses `blackboard.Board.RevertCommits`: all the goal's commits (found from the
+`ticket.merged` events) are reverted, newest first, on a temporary branch in a
+temporary worktree, into one commit, and only a clean result is moved onto the
+branch (`stage`, or `main` with `--no-stage`). Ship cherry-picks the goal's
+commits, oldest first, onto a new `atrui/ship-<goal>` branch from `origin/main`,
+pushes it and opens a pull request with `gh`; it never pushes to `main`. If the
+commits depend on earlier work that is only on stage, it stops and says so.
+`goal.completed`, `goal.rolledback` and `goal.shipped` are published on the bus.
+A goal's preview is set when its last task merges: `preview_cmd` (in
+`projects.yaml`) runs in a fresh detached worktree of the goal's newest commit
+with `ATRUI_GOAL`, `ATRUI_COMMIT` and `ATRUI_PROJECT` set, for up to five minutes;
+the last `http(s)` address in its output is the link. `preview_url` is a fixed
+address where `{goal}` and `{commit}` are filled in. Only `http` and `https`
+addresses are ever shown as links.
+
+**Remy.plus endpoints.** Both require `Authorization: Bearer <invite token>`
+(a token in the address or a cookie is refused here, so a browser cannot be made
+to call them), except for the owner on this computer.
+
+- `POST /api/v1/remy/dispatch` (collaborator or owner) takes
+  `{"text": "...", "project": "optional", "request_id": "optional"}` and answers
+  `202 {"ok": true, "goal_id", "project", "title", "status": "planning", "message"}`.
+  The same `request_id` from the same caller within ten minutes returns the first
+  answer and starts nothing new, so a retry after a lost reply is safe.
+- `GET /api/v1/remy/digest[?goal=<id>][&project=<name>]` (any invite) answers
+  with `summary` and `speech` (deterministic text built from the dashboard's own
+  numbers, no model involved), `progress` counts, tasks and commits for one goal
+  or the latest ten goals, the preview and ship links, and today's spending.
+  Spending is not broken down per goal.
+
+### The relay
+
+`atrui relay` keeps one outgoing WebSocket open to a relay server; the relay hands
+each visitor's web request to it, and the answer streams back (live pages such as
+the swarm stream keep working). Nothing listens on the internet from your
+computer.
+
+```bash
+atrui relay                              # default https://app.atrui.tech
+atrui relay --url https://relay.example  # a relay you run
+```
+
+The first run creates a private room key in `.atrui/relay.json` (mode 0600; the
+folder is ignored by git). The room's public name is a hash of that key, so the
+relay keeps no list of accounts and nobody can take over a room that is in use.
+The key is sent to the relay when connecting, so the relay operator could
+impersonate your room: another reason to use a relay you trust. `atrui share`
+prints a second link for the relay's address while it is known.
+
+What the relay can and cannot do:
+
+- It **cannot** let anyone in. The tunnel always marks forwarded requests with
+  `X-Forwarded-For`, and the dashboard treats any such request as a stranger who
+  needs an invite, even though the tunnel itself runs on the owner's computer.
+- It **can** read and change the traffic, because the traffic is not end-to-end
+  encrypted. Run your own relay, or use one you trust.
+- In the default folder mode (`https://relay/r/<room>/`) every room shares one
+  web origin, and the dashboard's cookie is limited to the room's folder. A
+  hostile room could still run script that calls another room using a visitor's
+  cookie, so a relay shared by strangers should use `--subdomains`
+  (`<room>.relay.example`, needs wildcard DNS and a wildcard certificate), which
+  gives every room its own origin.
+
+Hosting a relay: `atrui serve-relay [--addr :8080] [--public-url https://...]
+[--subdomains] [--register-key KEY] [--max-rooms N]`. It reads `$PORT` for the
+address, `ATRUI_RELAY_PUBLIC_URL`, `ATRUI_RELAY_SUBDOMAINS=1` and
+`ATRUI_RELAY_KEY` (computers then pass the same key with `--key` or
+`ATRUI_RELAY_KEY`). The repository's `Procfile` runs it on Heroku. Limits: 64
+open requests per room, 1 MiB per request, 1000 rooms. There is no rate limiting
+per visitor; put one in front of a public relay.
+
 ### The terminal view and the Wrapped scorecard
 
 Typing `atrui` on its own in a terminal starts the daemon with a full-screen
@@ -596,6 +688,12 @@ talking to each other only through their `interface.go`.
   `atrui start --addr 127.0.0.1:3000` on a shared network.
 
 ## Status and limits
+
+- The relay, replay, presence, safety controls, preview links and the Remy.plus
+  endpoints are tested with in-process fakes (a relay on a local test server, a
+  real git repository with a local bare remote, `gh` replaced by a recorder).
+  They have not been run against a live relay host (app.atrui.tech or Heroku), a
+  real GitHub pull request, a real preview deploy or the live Remy.plus service.
 
 - Not yet exercised against live Codex/Claude accounts, live API accounts
   (including AgentRun Cloud, whose routes were taken from its source, not from a

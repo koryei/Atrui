@@ -32,6 +32,21 @@ type goalRecord struct {
 	State   string    `json:"state"`
 	Tasks   int       `json:"tasks,omitempty"`
 	Error   string    `json:"error,omitempty"`
+
+	// Completed is when the last of the goal's tasks was merged.
+	Completed time.Time `json:"completed,omitzero"`
+	// Preview is a link to try the finished work; PreviewError says why there
+	// is none when the preview command failed.
+	Preview      string `json:"preview,omitempty"`
+	PreviewError string `json:"preview_error,omitempty"`
+	// RolledBack is when (and RolledBackBy by whom) the goal was undone.
+	RolledBack   time.Time `json:"rolled_back,omitzero"`
+	RolledBackBy string    `json:"rolled_back_by,omitempty"`
+	// Shipped is when the goal was sent to main, ShippedBy by whom, and ShipURL
+	// the pull request that carries it.
+	Shipped   time.Time `json:"shipped,omitzero"`
+	ShippedBy string    `json:"shipped_by,omitempty"`
+	ShipURL   string    `json:"ship_url,omitempty"`
 }
 
 // goalLog keeps the goals of one project in <project>/.atrui/goals.jsonl.
@@ -41,10 +56,18 @@ type goalRecord struct {
 type goalLog struct {
 	path string
 	mu   sync.Mutex
+	// updateMu makes "read a goal, change it, save it" one step.
+	updateMu sync.Mutex
 }
 
+// goalLogs holds one goalLog per file, so every part of the program that looks
+// at a project's goals shares the same locks.
+var goalLogs sync.Map
+
 func newGoalLog(projectDir string) *goalLog {
-	return &goalLog{path: filepath.Join(projectDir, stateDirName, "goals.jsonl")}
+	path := filepath.Join(projectDir, stateDirName, "goals.jsonl")
+	shared, _ := goalLogs.LoadOrStore(path, &goalLog{path: path})
+	return shared.(*goalLog)
 }
 
 // newGoalID makes an id that is short, unique and safe in a git branch name.
@@ -100,6 +123,36 @@ func (g *goalLog) list() ([]goalRecord, error) {
 	sort.Slice(out, func(i, j int) bool { return out[i].Created.After(out[j].Created) })
 	return out, scanner.Err()
 }
+
+// find returns one goal by its id.
+func (g *goalLog) find(id string) (goalRecord, bool) {
+	goals, err := g.list()
+	if err != nil {
+		return goalRecord{}, false
+	}
+	for _, rec := range goals {
+		if rec.ID == id {
+			return rec, true
+		}
+	}
+	return goalRecord{}, false
+}
+
+// update changes the newest record of a goal and saves it again. Several
+// workers can finish tasks at once, so the read, change and write happen as
+// one step.
+func (g *goalLog) update(id string, change func(*goalRecord)) (goalRecord, error) {
+	g.updateMu.Lock()
+	defer g.updateMu.Unlock()
+	rec, ok := g.find(id)
+	if !ok {
+		return goalRecord{}, errGoalUnknown
+	}
+	change(&rec)
+	return rec, g.append(rec)
+}
+
+var errGoalUnknown = errors.New("no such goal")
 
 // goalTitle shortens what a person typed into a heading.
 func goalTitle(text string) string {

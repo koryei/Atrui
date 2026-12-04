@@ -35,8 +35,11 @@ func (sw *fleet) workspaceStatus(status *web.Status) {
 		}
 		commits[r.name] = sw.mergedCommits(r.name)
 		goals, _ := newGoalLog(r.dir).list()
-		status.Threads = append(status.Threads, buildThreads(r.name, goals, tickets, commits[r.name])...)
+		threads := buildThreads(r.name, goals, tickets, commits[r.name])
+		markControls(threads, r.orch.cfg.Stage != "")
+		status.Threads = append(status.Threads, threads...)
 	}
+	sw.markReplayable(status.Threads)
 	status.Activity = sw.activity(titles)
 	status.Providers = providerViews(sw.primary.pool.ListAccounts(), sw.primary.pool.ListSeats())
 }
@@ -80,40 +83,62 @@ func (sw *fleet) activity(titles map[string]map[string]string) []web.ActivityVie
 // The text may begin with @project to pick the project, as on the terminal.
 func (sw *fleet) SubmitGoal(_ context.Context, text, by string) error {
 	project, text := sw.splitProject(text)
-	return sw.startGoal(project, text, by)
+	_, err := sw.startGoal(project, text, by)
+	return err
+}
+
+// DispatchGoal is SubmitGoal for callers (Remy.plus) that need to know which
+// goal their request became, so they can ask about it later.
+func (sw *fleet) DispatchGoal(_ context.Context, text, by string) (web.DispatchedGoal, error) {
+	project, text := sw.splitProject(text)
+	started, err := sw.startGoal(project, text, by)
+	if err != nil {
+		return web.DispatchedGoal{}, err
+	}
+	return web.DispatchedGoal{ID: started.rec.ID, Project: started.project, Title: started.rec.Title}, nil
+}
+
+// startedGoal is a goal that was accepted, and the project it went to.
+type startedGoal struct {
+	rec     goalRecord
+	project string
 }
 
 // startGoal records a goal for a project (the first one when project is empty)
 // and has the planner cut it into tasks in the background.
-func (sw *fleet) startGoal(project, text, by string) error {
+func (sw *fleet) startGoal(project, text, by string) (startedGoal, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
-		return errors.New("write what you want built")
+		return startedGoal{}, errors.New("write what you want built")
 	}
 	run, err := sw.projectFor(project)
 	if err != nil {
-		return err
+		return startedGoal{}, err
 	}
 	// Files named with @ are read now, so a typo is reported straight away.
 	// Web links are read in the background while the goal is planned.
 	reader := newReferenceReader(run.dir)
 	files, err := reader.files(text)
 	if err != nil {
-		return err
+		return startedGoal{}, err
 	}
 	if len(sw.primary.pool.ListAccounts()) == 0 {
-		return errors.New("planning a goal needs a pay-per-use provider (AgentRun, an API key or a gateway). Connect one with: atrui connect")
+		return startedGoal{}, errors.New("planning a goal needs a pay-per-use provider (AgentRun, an API key or a gateway). Connect one with: atrui connect")
 	}
 
 	rec := goalRecord{ID: newGoalID(time.Now()), Title: goalTitle(text), By: by, Created: time.Now(), State: goalPlanning}
 	log := newGoalLog(run.dir)
 	if err := log.append(rec); err != nil {
-		return fmt.Errorf("could not save your goal: %w", err)
+		return startedGoal{}, fmt.Errorf("could not save your goal: %w", err)
 	}
-	run.orch.publish(eventGoalPlanning, "", rec.Title, map[string]any{"thread": rec.ID})
+	planning := map[string]any{"thread": rec.ID}
+	if by != "" && by != sw.owner() {
+		planning["by"] = by // the feed names a goal's author when it is not the owner
+	}
+	run.orch.publish(eventGoalPlanning, "", rec.Title, planning)
 
 	go sw.plan(run, log, rec, text, reader, files)
-	return nil
+	return startedGoal{rec: rec, project: run.name}, nil
 }
 
 // plan cuts one goal into tasks and records how it went.
@@ -236,4 +261,12 @@ func planningInput(ctx context.Context, run *projectRun, goal string, refs []ref
 		description += "\n\nReference material the person attached:\n" + describeReferences(refs, taskReferenceBytes)
 	}
 	return b.String(), ticketDefaults{Description: description, AcceptanceCmd: projectCheck(run.dir)}
+}
+
+// owner is the name shown for the person at this computer.
+func (sw *fleet) owner() string {
+	if sw.ownerName == "" {
+		return "Owner"
+	}
+	return sw.ownerName
 }

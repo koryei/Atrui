@@ -113,3 +113,24 @@ func TestAnInviteMadeByAnotherProgramIsSeenAtOnce(t *testing.T) {
 		t.Errorf("revoking from the dashboard side: err = %v, other side still says %q", err, other.Role(token))
 	}
 }
+
+func TestLookupSaysWhoseInviteATokenIsWithoutRevealingTheToken(t *testing.T) {
+	now := time.Now()
+	b, _ := newBook(t, &now)
+	inv, token, _ := b.Create(Collaborator, "Maya", time.Hour)
+
+	got, ok := b.Lookup(token)
+	if !ok || got.ID != inv.ID || got.Label != "Maya" || got.Role != Collaborator {
+		t.Fatalf("Lookup = %+v, %v", got, ok)
+	}
+	if _, ok := b.Lookup("guess"); ok {
+		t.Error("an unknown token was recognised")
+	}
+	if _, ok := b.Lookup(""); ok {
+		t.Error("an empty token was recognised")
+	}
+	now = now.Add(2 * time.Hour)
+	if _, ok := b.Lookup(token); ok {
+		t.Error("an expired invite was still recognised")
+	}
+}

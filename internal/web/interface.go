@@ -18,6 +18,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -162,6 +163,24 @@ type ThreadView struct {
 	State   string     `json:"state"`
 	Created time.Time  `json:"created,omitzero"`
 	Tasks   []TaskView `json:"tasks"`
+	// Frames is how many moments of this goal's build were saved. When it is
+	// above zero the page offers "Replay build".
+	Frames int `json:"frames,omitempty"`
+	// Author is the name of the person who asked for the goal, when known.
+	Author string `json:"author,omitempty"`
+
+	// PreviewURL is a link to try the finished work, when the project has a
+	// preview set up and the goal is done.
+	PreviewURL string `json:"preview_url,omitempty"`
+	// RolledBack is true once the goal's commits were undone.
+	RolledBack bool `json:"rolled_back,omitempty"`
+	// Shipped is true once the goal was sent to main; ShipURL is where (a
+	// pull request), when there is one.
+	Shipped bool   `json:"shipped,omitempty"`
+	ShipURL string `json:"ship_url,omitempty"`
+	// CanRollback and CanShip say which one-tap controls make sense now.
+	CanRollback bool `json:"can_rollback,omitempty"`
+	CanShip     bool `json:"can_ship,omitempty"`
 }
 
 // TaskView is one small piece of a goal.
@@ -342,15 +361,157 @@ type Access interface {
 	Role(token string) string
 }
 
+// Identifier is an optional extra for an Access: it says who holds a token, so
+// the page can show who is online and goals can name their author. Identify
+// returns a stable id for the person (the same for every visit) and the name
+// to show; both are empty for an unknown token.
+type Identifier interface {
+	Identify(token string) (id, name string)
+}
+
+// PersonView is one person who has the dashboard open right now.
+type PersonView struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Role is "owner", "collaborator" or "viewer".
+	Role string `json:"role"`
+	// Focus is the id of the goal they have open, if any.
+	Focus string `json:"focus,omitempty"`
+	// You is true for the person asking.
+	You bool `json:"you,omitempty"`
+}
+
+// PresenceView is who is online, as one person sees it.
+type PresenceView struct {
+	People []PersonView `json:"people"`
+}
+
 // Actions are the few things a person can do from the page. They are optional:
 // without them the page is read-only.
 type Actions interface {
 	// SubmitGoal starts work on a new goal. It returns as soon as the goal is
 	// accepted; planning happens in the background and shows up in the feed.
-	// by says who asked ("owner", or an invite's role).
+	// by says who asked: the person's name when the dashboard knows it,
+	// otherwise their role ("owner", "collaborator").
 	SubmitGoal(ctx context.Context, text, by string) error
 	// Diff returns the change a commit made, as plain unified-diff text.
 	Diff(ctx context.Context, sha string) (string, error)
+}
+
+// Dispatcher is an optional extra of Actions. When the actions can also say
+// which goal a request became, the Remy.plus endpoint /api/v1/remy/dispatch is
+// switched on, so a caller gets an id it can ask about later.
+type Dispatcher interface {
+	// DispatchGoal starts a goal like SubmitGoal and says what it became. The
+	// text may begin with @project to pick the project.
+	DispatchGoal(ctx context.Context, text, by string) (DispatchedGoal, error)
+}
+
+// DispatchedGoal is the answer to a dispatch.
+type DispatchedGoal struct {
+	ID      string `json:"goal_id"`
+	Project string `json:"project"`
+	Title   string `json:"title"`
+}
+
+// DigestView is what GET /api/v1/remy/digest returns: the state of the work in
+// plain English, with the numbers behind it, for an assistant (Remy.plus) to
+// read out or relay. Everything in it is also on the dashboard.
+type DigestView struct {
+	GeneratedAt time.Time `json:"generated_at"`
+	// Summary is a few plain sentences. Speech is one or two short ones that
+	// are comfortable to read aloud (no links, no symbols).
+	Summary string `json:"summary"`
+	Speech  string `json:"speech"`
+	// Goal is set when one goal was asked for; Goals lists the latest goals
+	// otherwise.
+	Goal   *DigestGoal  `json:"goal,omitempty"`
+	Goals  []DigestGoal `json:"goals,omitempty"`
+	Budget *DigestSpend `json:"budget,omitempty"`
+}
+
+// DigestGoal is one goal in a digest.
+type DigestGoal struct {
+	ID       string         `json:"id"`
+	Title    string         `json:"title"`
+	Project  string         `json:"project,omitempty"`
+	Author   string         `json:"author,omitempty"`
+	State    string         `json:"state"`
+	Progress DigestProgress `json:"progress"`
+	Summary  string         `json:"summary"`
+	Speech   string         `json:"speech"`
+	// Tasks and Commits are only filled in when a single goal is asked for.
+	Tasks      []TaskView `json:"tasks,omitempty"`
+	Commits    []string   `json:"commits,omitempty"`
+	PreviewURL string     `json:"preview_url,omitempty"`
+	RolledBack bool       `json:"rolled_back,omitempty"`
+	Shipped    bool       `json:"shipped,omitempty"`
+	ShipURL    string     `json:"ship_url,omitempty"`
+}
+
+// DigestProgress counts a goal's tasks by what they are doing.
+type DigestProgress struct {
+	Total   int `json:"total"`
+	Done    int `json:"done"`
+	Working int `json:"working"`
+	Waiting int `json:"waiting"`
+	Stuck   int `json:"stuck"`
+}
+
+// DigestSpend is what has been spent today.
+type DigestSpend struct {
+	SpentTodayUSD float64 `json:"spent_today_usd"`
+	DailyLimitUSD float64 `json:"daily_limit_usd,omitempty"`
+}
+
+// ReplayView is one goal's build laid out for the replay player.
+type ReplayView struct {
+	Goal  ReplayGoal `json:"goal"`
+	Tasks []TaskView `json:"tasks"`
+	// DurationMS is the length of the replay at 1x, in milliseconds. Long
+	// pauses in the real build are already shortened.
+	DurationMS int64         `json:"duration_ms"`
+	Frames     []ReplayFrame `json:"frames"`
+}
+
+// ReplayGoal says which goal a replay is of.
+type ReplayGoal struct {
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Project string `json:"project,omitempty"`
+	State   string `json:"state"`
+}
+
+// ReplayFrame is one moment of the build, placed AtMS milliseconds after the
+// start. Kind is one of plan, planned, spawn, collab, file, test_start, test,
+// step, finish, merged, failed or completed. A frame holds words and numbers,
+// never code.
+type ReplayFrame struct {
+	AtMS    int64  `json:"at_ms"`
+	Kind    string `json:"kind"`
+	Project string `json:"project,omitempty"`
+	Ticket  string `json:"ticket,omitempty"`
+	Agent   string `json:"agent,omitempty"`
+	Role    string `json:"role,omitempty"`
+	Model   string `json:"model,omitempty"`
+	From    string `json:"from,omitempty"`
+	To      string `json:"to,omitempty"`
+	Text    string `json:"text,omitempty"`
+	Path    string `json:"path,omitempty"`
+	Added   int    `json:"added,omitempty"`
+	Removed int    `json:"removed,omitempty"`
+	Count   int    `json:"count,omitempty"`
+	OK      bool   `json:"ok,omitempty"`
+	Tail    string `json:"tail,omitempty"`
+}
+
+// ErrNotFound is what a feed returns for a goal it knows nothing about.
+var ErrNotFound = errors.New("not found")
+
+// ReplayFeed supplies the "Replay build" player. It is optional.
+type ReplayFeed interface {
+	// Replay returns the saved build of a goal, or ErrNotFound.
+	Replay(ctx context.Context, goal string) (ReplayView, error)
 }
 
 // Options are the optional parts of a dashboard.
@@ -359,6 +520,26 @@ type Options struct {
 	Actions Actions
 	// Swarm, when set, turns on the live swarm stream at /api/swarm/stream.
 	Swarm SwarmFeed
+	// Replay, when set, turns on /api/goals/{id}/replay.
+	Replay ReplayFeed
+	// Safety, when set, turns on the one-tap controls: undoing a goal and
+	// sending it to main.
+	Safety Safety
+	// OwnerName is how the person running Atrui is shown to others ("Owner"
+	// when empty).
+	OwnerName string
+}
+
+// Safety is what the one-tap controls ask of the program that runs the work.
+// Each call returns one plain sentence saying what happened, or an error whose
+// text is safe to show to the person. ErrNotFound means there is no such goal.
+// Only the owner and collaborators may call these; the dashboard checks that.
+type Safety interface {
+	// RollbackGoal undoes every commit the goal made, in one new commit. It
+	// either undoes all of them or none.
+	RollbackGoal(ctx context.Context, goalID, by string) (string, error)
+	// ShipGoal sends the goal's commits to main through a pull request.
+	ShipGoal(ctx context.Context, goalID, by string) (string, error)
 }
 
 // Server is a running dashboard.

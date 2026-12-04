@@ -21,6 +21,7 @@ Usage:
 Commands:
   connect  connect or add an AI service (a key, a login, or a gateway)
   share    make a link so a teammate can watch, or watch and add goals
+  relay    open your dashboard from a phone or anywhere, with no port opened
   status   a short summary, without the full screen
   project  work on several projects at once
 
@@ -28,6 +29,7 @@ More commands, for setting up by hand:
   init     create swarm/seats.yaml and swarm/TASKS.jsonl in this project
   start    run the work loop and the dashboard (--headless for plain output)
   seats    list the logins in use (seats login <seat-id> signs one in)
+  serve-relay  host a relay for others (for example on Heroku)
 
 Used by the workers themselves (they talk to the running program):
   contract <package>        a package's public interface
@@ -65,6 +67,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		"project":  runProject,  // cmd:project
 		"connect":  runConnect,  // cmd:connect
 		"share":    runShare,    // cmd:share
+
+		"relay":       runRelay,      // cmd:relay
+		"serve-relay": runServeRelay, // cmd:serve-relay
 	}
 
 	if len(args) == 0 && isTerminal(stdout) {

@@ -38,8 +38,10 @@ func buildThreads(project string, goals []goalRecord, tickets []blackboard.Ticke
 		tasks := byThread[g.ID]
 		delete(byThread, g.ID)
 		out = append(out, web.ThreadView{
-			ID: g.ID, Title: g.Title, Project: project, Created: g.Created,
+			ID: g.ID, Title: g.Title, Project: project, Created: g.Created, Author: authorOf(g.By),
 			State: threadState(g, tasks), Tasks: tasks,
+			PreviewURL: g.Preview, RolledBack: !g.RolledBack.IsZero(),
+			Shipped: !g.Shipped.IsZero(), ShipURL: g.ShipURL,
 		})
 	}
 	if tasks := byThread[boardThreadID]; len(tasks) > 0 {
@@ -52,6 +54,18 @@ func buildThreads(project string, goals []goalRecord, tickets []blackboard.Ticke
 		}
 	}
 	return out
+}
+
+// markControls says which one-tap controls make sense for each finished goal.
+// Undoing needs the goal to be finished and not already undone or sent on.
+// Shipping needs a stage branch (without one, work already lands on main).
+func markControls(threads []web.ThreadView, stage bool) {
+	for i := range threads {
+		t := &threads[i]
+		open := t.State == threadDone && !t.RolledBack && !t.Shipped && t.ID != boardThreadID
+		t.CanRollback = open
+		t.CanShip = open && stage
+	}
 }
 
 func taskState(s blackboard.Status) string {
@@ -91,6 +105,16 @@ func threadState(g goalRecord, tasks []web.TaskView) string {
 		return threadNeedsYou // planned, but the planner gave nothing to do
 	}
 	return threadWorking
+}
+
+// authorOf is the name to show for a goal's author. Goals saved by earlier
+// versions only said "owner" or a role, which tells a reader nothing.
+func authorOf(by string) string {
+	switch strings.ToLower(strings.TrimSpace(by)) {
+	case "", "owner", "collaborator", "viewer":
+		return ""
+	}
+	return strings.TrimSpace(by)
 }
 
 // shortSHA is the 7-character form of a commit id.

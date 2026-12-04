@@ -11,9 +11,9 @@ import (
 // Events about goals. The bus accepts any name; these are the ones the
 // workspace turns into sentences.
 const (
-	eventGoalPlanning = "goal.planning"
-	eventGoalPlanned  = "goal.planned"
-	eventGoalFailed   = "goal.failed"
+	eventGoalPlanning = bus.EventGoalPlanning
+	eventGoalPlanned  = bus.EventGoalPlanned
+	eventGoalFailed   = bus.EventGoalFailed
 	// eventGoalReference says which files and links were attached to a goal.
 	eventGoalReference = "goal.reference"
 )
@@ -39,6 +39,9 @@ func describeEvent(ev bus.Event, titleOf func(ticket string) string) (web.Activi
 	switch ev.Type {
 	case eventGoalPlanning:
 		line.Kind, line.Text = kindPlan, "Planning: "+quote(ev.Message)
+		if by := dataString(ev, "by"); by != "" {
+			line.Text = by + " asked for " + quote(ev.Message)
+		}
 	case eventGoalPlanned:
 		line.Kind, line.Text = kindPlan, fmt.Sprintf("Planned %s", plural(dataInt(ev, "tasks"), "task"))
 	case eventGoalReference:

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -24,6 +25,16 @@ const (
 type inviteAccess struct{ book share.Book }
 
 func (a inviteAccess) Role(token string) string { return string(a.book.Role(token)) }
+
+// Identify tells the dashboard whose invite a token is, so it can show who is
+// online and who asked for a goal. An invite without a label has no name.
+func (a inviteAccess) Identify(token string) (id, name string) {
+	inv, ok := a.book.Lookup(token)
+	if !ok {
+		return "", ""
+	}
+	return inv.ID, inv.Label
+}
 
 // runShare is `atrui share`: make (or list, or revoke) the invite links that
 // let a teammate or friend open the dashboard.
@@ -60,6 +71,9 @@ func runShare(args []string, stdout, stderr io.Writer) error {
 	}
 	address, listening := dashboardAddress(*dir, *host)
 	printInvite(stdout, invite, "http://"+address+"/?token="+token, listening)
+	if remote, ok := loadRelayConfig(*dir); ok && remote.Address != "" {
+		printRemoteLink(stdout, remote.Address+"?token="+token)
+	}
 	return nil
 }
 
@@ -116,6 +130,12 @@ func printInvite(stdout io.Writer, inv share.Invite, link string, listening bool
 	}
 }
 
+// printRemoteLink shows the same invite as an address that works away from
+// home, through the relay.
+func printRemoteLink(stdout io.Writer, link string) {
+	fmt.Fprintf(stdout, "\n  From anywhere (works while `atrui relay` is running):\n\n  %s\n", link)
+}
+
 // dashboardAddress works out the host:port others should use. The running
 // daemon records where it listens; without it the usual port is assumed.
 func dashboardAddress(dir, host string) (address string, listeningEverywhere bool) {
@@ -164,5 +184,16 @@ func dashboardOptions(dir string, actions web.Actions) (web.Options, error) {
 	if err != nil {
 		return web.Options{}, err
 	}
-	return web.Options{Access: inviteAccess{book}, Actions: actions}, nil
+	return web.Options{Access: inviteAccess{book}, Actions: actions, OwnerName: gitUserName(dir)}, nil
+}
+
+// gitUserName is the name git has for the person at this computer, so goals
+// and the list of who is online can call them by it. It is empty when git
+// does not know it.
+func gitUserName(dir string) string {
+	out, err := execRunner(context.Background(), dir, "git", "config", "user.name")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
 }
