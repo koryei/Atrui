@@ -345,6 +345,30 @@ svg {
 }
 
 /* --------------------------------------------------------------------------
+   Stage: 45 / 55 split
+   -------------------------------------------------------------------------- */
+
+.stage {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 45fr 55fr;
+  min-height: 0;
+}
+
+.stage::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 45%;
+  width: 1px;
+  background: linear-gradient(to bottom, transparent, var(--line) 16%, var(--line) 84%, transparent);
+  opacity: 0.75;
+  pointer-events: none;
+}
+
+/* --------------------------------------------------------------------------
    Motion
    -------------------------------------------------------------------------- */
 
