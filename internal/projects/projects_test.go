@@ -80,3 +80,14 @@ func TestDefaultPathHonoursAtruiHome(t *testing.T) {
 		t.Fatalf("file = %s", r.File())
 	}
 }
+
+func TestPreviewSettingsSurviveTheFile(t *testing.T) {
+	r := newRegistry(t)
+	if _, err := r.Add(Project{Path: t.TempDir(), PreviewCmd: "vercel deploy --yes", PreviewURL: "https://staging.example/{goal}"}); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := r.List()
+	if len(list) != 1 || list[0].PreviewCmd != "vercel deploy --yes" || list[0].PreviewURL != "https://staging.example/{goal}" {
+		t.Fatalf("preview settings lost: %+v", list)
+	}
+}
