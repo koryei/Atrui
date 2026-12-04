@@ -254,6 +254,14 @@
   .rp-sum { color: var(--muted); font-size: 13px; }
   .rp-sum b { color: var(--text); font-weight: 600; }
 
+  /* ---- who is online ---- */
+  .people { display: inline-flex; align-items: center; }
+  .who-dot { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--line); background: var(--raised); color: var(--text); font: 600 11px var(--sans); margin-left: -6px; }
+  .who-dot:first-child { margin-left: 0; }
+  .who-dot.you { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--amber); }
+  .who-dot.small { width: 20px; height: 20px; font-size: 9.5px; margin-left: -4px; border-width: 1.5px; }
+  .focus { display: inline-flex; margin-left: 8px; vertical-align: middle; }
+
   @media (max-width: 800px) { .link { min-height: 44px; padding: 0 4px; } .task .link { margin: -10px 0; } .pill { min-height: 44px; } }
   @media (max-width: 520px) {
     .tab { padding: 10px 8px; }
@@ -291,6 +299,7 @@
       <button class="tab" role="tab" id="tab-swarm" aria-controls="swarm" aria-selected="false">Swarm</button>
     </nav>
     <div class="meta">
+      <span id="people"></span>
       <span id="today"></span>
       <span class="you" id="you"></span>
       <span class="live" id="live">Connecting</span>
@@ -367,7 +376,7 @@
 "use strict";
 (() => {
   const $ = (id) => document.getElementById(id);
-  const state = { expanded: {}, status: null, me: { role: "", can_submit: false }, view: "workspace", open: null, project: "", failures: 0, lastOk: 0, shown: {}, swarm: null, live: false, swarmProject: "", watching: "" };
+  const state = { expanded: {}, status: null, me: { role: "", can_submit: false }, view: "workspace", open: null, project: "", failures: 0, lastOk: 0, shown: {}, swarm: null, live: false, swarmProject: "", watching: "", people: [] };
   const VIEWS = ["workspace", "providers", "projects", "swarm"];
 
   // Builds an element. Text is always set as text, never as HTML, so nothing
@@ -416,7 +425,7 @@
   function drawGoals(s) {
     const goals = goalsOf(s);
     if (state.open == null && goals.length) state.open = goals[0].id;
-    paint("goals", [goals, state.open, state.project], () => {
+    paint("goals", [goals, state.open, state.project, state.people.map((p) => [p.id, p.focus, p.you])], () => {
       if (!goals.length) {
         return [h("div", { class: "empty" },
           h("p", null, h("strong", { text: "Nothing here yet." })),
@@ -425,9 +434,14 @@
       return [h("ul", { class: "goals" }, ...goals.map((t) => {
         const isOpen = t.id === state.open;
         const done = (t.tasks || []).filter((x) => x.state === "done").length;
-        const note = t.tasks && t.tasks.length ? done + " of " + t.tasks.length + " done" : t.state === "planning" ? "Planning the tasks…" : t.state;
+        let note = t.tasks && t.tasks.length ? done + " of " + t.tasks.length + " done" : t.state === "planning" ? "Planning the tasks…" : t.state;
+        const me = state.people.find((p) => p.you);
+        if (t.author && (!me || t.author !== me.name)) note = t.author + " · " + note;
+        const watchers = state.people.filter((p) => !p.you && p.focus === t.id);
         const btn = h("button", { class: "goal-btn", type: "button", "aria-expanded": String(isOpen), "data-keep": t.id },
-          glyph(t.state), h("span", null, saidState(t.state), h("span", { class: "goal-title", text: t.title }), h("span", { class: "goal-note", text: note })));
+          glyph(t.state), h("span", null, saidState(t.state), h("span", { class: "goal-title", text: t.title }),
+            watchers.length ? h("span", { class: "focus", "aria-label": watchers.map((p) => p.name).join(", ") + " looking at this goal" }, ...watchers.map((p) => dot(p, true))) : null,
+            h("span", { class: "goal-note", text: note })));
         btn.addEventListener("click", () => { state.open = isOpen ? "" : t.id; drawGoals(state.status); });
         const li = h("li", null, btn);
         if (isOpen) li.append(goalActions(t));
@@ -1114,6 +1128,32 @@
   $("replay").addEventListener("close", stopReplay);
   $("replay").addEventListener("click", (e) => { if (e.target === $("replay")) $("replay").close(); });
 
+
+  // ---- who is here ----
+  // Every few seconds the page tells the daemon it is open and which goal is
+  // selected, and gets back everyone who is here. Only a goal id is sent.
+  const initials = (name) => String(name || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+  function personHue(id) { let n = 0; for (const c of String(id)) n = (n * 31 + c.charCodeAt(0)) % 360; return n; }
+  function dot(p, small) {
+    return h("span", { class: "who-dot" + (p.you ? " you" : "") + (small ? " small" : ""), role: "img", "aria-label": p.name + (p.you ? " (you)" : "") + ", " + p.role,
+      title: p.name + (p.you ? " (you)" : "") + " · " + p.role, style: "border-color:hsl(" + personHue(p.id) + " 55% 62%)", text: initials(p.name) });
+  }
+  function drawPeople() {
+    paint("people", [state.people], () => {
+      if (state.people.length < 2) return [];   // alone: nothing to show
+      return [h("span", { class: "people", role: "group", "aria-label": state.people.length + " people online" }, ...state.people.map((p) => dot(p, false)))];
+    });
+  }
+  async function beat() {
+    try {
+      const res = await fetch("api/presence", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ focus: state.view === "workspace" ? state.open || "" : "" }) });
+      if (!res.ok) return;
+      state.people = (await res.json()).people || [];
+      drawPeople();
+      if (state.status) drawGoals(state.status);
+    } catch (e) { /* offline: the live indicator already says so */ }
+  }
+
   // ---- start ----
   for (const id of VIEWS) {
     $("tab-" + id).addEventListener("click", () => setView(id));
@@ -1132,6 +1172,8 @@
 
   fetch("/api/me", { cache: "no-store" }).then((r) => r.json()).then((me) => { state.me = me; drawCompose(); if (state.status) drawHeader(state.status); }).catch(() => {});
   poll();
+  beat();
+  setInterval(beat, 4000);
   watchSwarm();
   setInterval(poll, 2000);
   setInterval(() => { state.shown.feed = null; if (state.status) { drawFeed(state.status); drawProviders(state.status); } }, 30000);
