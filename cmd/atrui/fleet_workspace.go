@@ -37,6 +37,7 @@ func (sw *fleet) workspaceStatus(status *web.Status) {
 		goals, _ := newGoalLog(r.dir).list()
 		status.Threads = append(status.Threads, buildThreads(r.name, goals, tickets, commits[r.name])...)
 	}
+	sw.markReplayable(status.Threads)
 	status.Activity = sw.activity(titles)
 	status.Providers = providerViews(sw.primary.pool.ListAccounts(), sw.primary.pool.ListSeats())
 }

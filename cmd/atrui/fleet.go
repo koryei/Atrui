@@ -10,6 +10,7 @@ import (
 
 	"github.com/koryei/atrui/internal/bus"
 	"github.com/koryei/atrui/internal/contract"
+	"github.com/koryei/atrui/internal/kpi"
 	"github.com/koryei/atrui/internal/pool"
 	"github.com/koryei/atrui/internal/projects"
 )
@@ -39,6 +40,9 @@ type fleet struct {
 	// dir is the folder the daemon was started in; invite links and the
 	// dashboard address are kept under it.
 	dir string
+	// timeline holds the saved keyframes that make up each goal's replay. It
+	// is nil when the daemon runs without one.
+	timeline kpi.Timeline
 }
 
 // projectsToRun lists the projects of this daemon: the registered ones, or
