@@ -129,3 +129,13 @@ func TestAGoalIsAttributedToTheNameOfWhoAddedIt(t *testing.T) {
 		t.Errorf("by = %v, want [Maya Koryei]", actions.by)
 	}
 }
+
+func TestThePageShowsWhoIsOnlineAndSendsOnlyAGoalId(t *testing.T) {
+	srv := startTestServer(t, fakeProvider{})
+	_, body := get(t, "http://"+srv.Addr()+"/")
+	for _, want := range []string{`id="people"`, `"api/presence"`, "JSON.stringify({ focus:", "state.people"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page is missing %q", want)
+		}
+	}
+}
