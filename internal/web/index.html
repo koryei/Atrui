@@ -4,395 +4,506 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<title>Atrui status</title>
+<title>Atrui</title>
 <style>
+  /* Atrui's dashboard is the terminal workspace in a browser: the same three
+     views, the same plain sentences, the same few symbols. Amber means "in
+     progress" or "selected", green means it went well, red means a person is
+     needed. Fonts are the system's own so the page works offline on a LAN. */
   :root {
-    --bg: #0e1218; --card: #151b24; --line: #232c39; --text: #e6ebf3; --muted: #8a96aa;
-    --ready: #3fb97a; --busy: #e0a030; --cooldown: #e0584c; --accent: #6fa3e8;
+    --bg: #0f1115; --raised: #161920; --line: #262b35; --text: #e8eaee; --muted: #9aa3b2;
+    --amber: #e9b872; --green: #7fc79b; --red: #e8877a;
+    --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     color-scheme: dark;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; padding: 24px 16px 48px; background: var(--bg); color: var(--text);
-         font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { max-width: 1040px; margin: 0 auto; }
-  header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px 16px; }
-  h1 { margin: 0; font-size: 22px; letter-spacing: -0.01em; }
-  h2 { margin: 28px 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
-  #updated { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
-  #updated.stale { color: var(--cooldown); }
-  #error { min-height: 1.5em; color: var(--cooldown); }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 var(--sans); }
+  button, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; border-radius: 4px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-  .chip { background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; color: var(--muted); }
-  .chip b { color: var(--text); font-variant-numeric: tabular-nums; }
+  /* ---- frame ---- */
+  .app { display: flex; flex-direction: column; min-height: 100dvh; max-width: 1180px; margin: 0 auto; padding: 0 16px; }
+  .top { display: flex; align-items: center; gap: 8px 24px; flex-wrap: wrap; padding: 16px 0 0; }
+  .brand { font-weight: 700; font-size: 18px; letter-spacing: -0.01em; }
+  .tabs { display: flex; gap: 4px; }
+  .tab { background: none; border: 0; padding: 10px 12px; min-height: 44px; color: var(--muted); border-bottom: 2px solid transparent; }
+  .tab:hover { color: var(--text); background: var(--raised); border-radius: 8px 8px 0 0; }
+  .tab[aria-selected="true"] { color: var(--amber); border-bottom-color: var(--amber); }
+  .tab small { margin-left: 4px; }
+  .meta { margin-left: auto; display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .meta b { color: var(--text); font-weight: 600; }
+  .live::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--green); margin-right: 6px; }
+  .live.lost { color: var(--red); }
+  .live.lost::before { background: var(--red); }
+  hr.rule { border: 0; border-top: 1px solid var(--line); margin: 0; }
+  .banner { margin: 12px 0 0; padding: 10px 14px; border: 1px solid var(--red); border-radius: 8px; color: var(--red); }
+  .banner[hidden] { display: none; }
 
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; }
-  table { width: 100%; border-collapse: collapse; }
-  th, td { padding: 8px 14px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
-  th { color: var(--muted); font-weight: 600; font-size: 12px; }
-  tr:last-child td { border-bottom: 0; }
-  td.num, td.timer { font-variant-numeric: tabular-nums; }
-  .empty { padding: 14px; color: var(--muted); }
-  .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 13px; }
+  main { flex: 1; padding: 24px 0 140px; }
+  h2 { margin: 0 0 12px; font-size: 13px; font-weight: 500; color: var(--muted); }
+  [hidden] { display: none !important; }
+  .empty { color: var(--muted); padding: 8px 0; max-width: 46ch; }
+  .empty strong { color: var(--text); font-weight: 600; }
 
-  .badge { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
-  .badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-  .ready, .done { color: var(--ready); }
-  .busy, .in_progress { color: var(--busy); }
-  .cooldown, .blocked { color: var(--cooldown); }
-  .todo { color: var(--muted); }
+  /* ---- workspace ---- */
+  .split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 40px; }
+  @media (max-width: 800px) { .split { grid-template-columns: 1fr; gap: 28px; } }
 
-  .meter { display: inline-block; width: 72px; height: 6px; margin-right: 8px; vertical-align: middle;
-           background: var(--line); border-radius: 3px; overflow: hidden; }
-  .meter > i { display: block; height: 100%; background: var(--accent); }
-  .meter.warn > i { background: var(--busy); }
-  .meter.full > i { background: var(--cooldown); }
+  /* The spine: a line down the left, a symbol hanging off it for each step. */
+  .glyph { display: inline-block; flex: none; width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid var(--muted); margin-top: 6px; }
+  .glyph { position: relative; overflow: hidden; }
+  .glyph.working, .glyph.planning { border-color: var(--amber); }
+  .glyph.working::before, .glyph.planning::before { content: ""; position: absolute; left: 0; top: 0; width: 50%; height: 100%; background: var(--amber); }
+  .glyph.done { border-color: var(--green); background: var(--green); }
+  .glyph.stuck, .glyph.needs-you { border-color: var(--red); background: var(--red); }
+  .goals { list-style: none; margin: 0; padding: 0; }
+  .goal-btn { display: flex; gap: 10px; width: 100%; text-align: left; background: none; border: 0; padding: 8px 8px; margin: 0 -8px; border-radius: 8px; min-height: 44px; }
+  .goal-btn:hover { background: var(--raised); }
+  .goal-btn[aria-expanded="true"] .goal-title { font-weight: 600; }
+  .goal-title { overflow-wrap: anywhere; }
+  .goal-note { display: block; color: var(--muted); font-size: 13px; }
+  .tasks { list-style: none; margin: 0 0 8px 5px; padding: 0 0 0 18px; border-left: 1px solid var(--line); }
+  .task { display: flex; gap: 10px; align-items: flex-start; padding: 4px 0; }
+  .task .glyph { margin-top: 7px; }
+  .task-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .task.waiting .task-text { color: var(--muted); }
+  .link { background: none; border: 0; padding: 4px 0; color: var(--amber); font-size: 13px; min-height: 28px; text-decoration: underline; text-underline-offset: 3px; }
+  .link:hover { color: var(--text); }
 
-  .budget_paused { color: var(--cooldown); }
-  .tiers { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; padding: 14px; }
-  .tier h3 { margin: 0 0 2px; font-size: 14px; }
-  .tier p { margin: 0 0 8px; color: var(--muted); font-size: 13px; }
-  .chain { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
-  .step { display: inline-flex; gap: 6px; align-items: center; background: var(--bg); border: 1px solid var(--line);
-          border-radius: 8px; padding: 2px 8px; }
-  .step small { color: var(--muted); }
-  .arrow, .or { color: var(--muted); }
+  .feed { list-style: none; margin: 0; padding: 0; }
+  .line { display: grid; grid-template-columns: 3.4em 1.2em minmax(0, 1fr) auto; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); align-items: baseline; }
+  .line time { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .mark { text-align: center; color: var(--muted); }
+  .mark.done { color: var(--green); } .mark.problem { color: var(--red); } .mark.plan { color: var(--amber); }
+  .line span.say { overflow-wrap: anywhere; }
+  .raw { grid-column: 3 / -1; margin: 4px 0 0; padding: 8px 10px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font: 12.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+  /* ---- prompt bar: always at the bottom, like the terminal's ---- */
+  .compose { position: fixed; left: 0; right: 0; bottom: 0; background: linear-gradient(transparent, var(--bg) 24px); padding: 24px 16px calc(16px + env(safe-area-inset-bottom)); }
+  .compose form { max-width: 1180px; margin: 0 auto; display: flex; gap: 10px; align-items: flex-end; background: var(--raised); border: 1px solid var(--amber); border-radius: 14px; padding: 8px 8px 8px 16px; }
+  .compose textarea { flex: 1; min-width: 0; resize: none; background: none; border: 0; padding: 10px 6px; min-height: 44px; max-height: 40dvh; line-height: 1.45; border-radius: 8px; }
+  .compose textarea:focus-visible { outline: 2px solid var(--amber); outline-offset: 0; }
+  .compose textarea::placeholder { color: var(--muted); }
+  .compose form:hover { border-color: #f6d3a0; }
+  .compose textarea:hover { background: rgba(255, 255, 255, .03); }
+  .send { background: var(--amber); color: #1b1407; border: 0; border-radius: 10px; font-weight: 600; padding: 0 18px; min-height: 44px; }
+  .send:hover { filter: brightness(1.08); }
+  .send:active { transform: translateY(1px); }
+  .send[disabled] { opacity: .45; cursor: default; filter: none; transform: none; }
+  .compose-note { max-width: 1180px; margin: 6px auto 0; padding: 0 4px; min-height: 1.5em; font-size: 13px; color: var(--muted); }
+  .compose-note.bad { color: var(--red); } .compose-note.good { color: var(--green); }
+  .lookonly { max-width: 1180px; margin: 0 auto; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--raised); color: var(--muted); }
+
+  /* ---- providers ---- */
+  .budget { margin-bottom: 32px; }
+  .budget-fig { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+  .budget-fig span { color: var(--muted); font-weight: 400; font-size: 16px; }
+  .bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin-top: 10px; max-width: 520px; }
+  .bar i { display: block; width: 100%; height: 100%; background: var(--amber); transform-origin: left; }
+  .bar.hot i { background: var(--red); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-bottom: 32px; }
+  .card { background: var(--raised); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .card h3 { margin: 0; font-size: 15px; display: flex; gap: 10px; align-items: baseline; }
+  .card h3 .glyph { margin-top: 0; align-self: center; }
+  .card p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+  .card .bar { max-width: none; margin-top: 12px; height: 6px; }
+  .card .fig { margin-top: 8px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .hint { color: var(--muted); font-size: 14px; max-width: 60ch; }
+  code { font-family: var(--mono); font-size: .9em; background: var(--raised); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; }
+  .now { list-style: none; margin: 0 0 32px; padding: 0; }
+  .now li { display: flex; gap: 10px; padding: 6px 0; }
+  .now small { color: var(--muted); }
+
+  /* ---- projects ---- */
+  .projects { list-style: none; padding: 0; margin: 0 0 28px; max-width: 640px; }
+  .project { display: flex; align-items: center; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+  .project h3 { margin: 0; font-size: 16px; }
+  .project p { margin: 0; color: var(--muted); font-size: 13px; }
+  .project > div { flex: 1; min-width: 0; }
+  .pill { border: 1px solid var(--line); background: none; border-radius: 999px; padding: 4px 14px; min-height: 36px; color: var(--muted); }
+  .pill:hover { color: var(--text); border-color: var(--muted); }
+  .pill[aria-pressed="true"] { color: var(--amber); border-color: var(--amber); }
+
+  /* ---- the change viewer ---- */
+  dialog { width: min(920px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); background: var(--raised); color: var(--text); border: 1px solid var(--line); border-radius: 14px; padding: 0; }
+  dialog::backdrop { background: rgba(5, 6, 8, .72); }
+  .dlg-head { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .dlg-head h2 { margin: 0; flex: 1; color: var(--text); font-size: 15px; font-weight: 600; }
+  .close { background: none; border: 1px solid var(--line); border-radius: 8px; min-height: 44px; padding: 0 14px; }
+  .close:hover { border-color: var(--muted); }
+  .diff { margin: 0; padding: 12px 0; overflow: auto; max-height: calc(100dvh - 110px); font: 13px/1.5 var(--mono); }
+  .diff div { padding: 0 16px; white-space: pre; }
+  .diff .add { background: rgba(127, 199, 155, .12); color: var(--green); }
+  .diff .del { background: rgba(232, 135, 122, .12); color: var(--red); }
+  .diff .hunk { color: var(--amber); margin-top: 8px; }
+  .diff .file { color: var(--text); font-weight: 600; margin-top: 12px; }
+  .diff .meta-l { color: var(--muted); }
+  .dlg-msg { padding: 24px 16px; color: var(--muted); }
+
+  @media (max-width: 800px) { .link { min-height: 44px; padding: 0 4px; } .pill { min-height: 44px; } }
+  @media (max-width: 520px) {
+    .line { grid-template-columns: 3.2em 1.2em minmax(0, 1fr); }
+    .line .link { grid-column: 3; justify-self: start; }
+    .meta .you { display: none; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .tab, .goal-btn, .send, .pill { transition: background-color .15s, color .15s, border-color .15s, filter .15s; }
+    .bar i { transition: transform .4s ease; }
+    main > section { animation: rise .25s ease both; }
+    @keyframes rise { from { opacity: 0; transform: translateY(4px); } }
+  }
 </style>
 </head>
 <body>
-<main>
-  <header><h1>Atrui</h1><span id="updated">Connecting…</span></header>
-  <div class="chips" id="chips"></div>
-  <div id="error" role="status" aria-live="polite"></div>
+<div class="app">
+  <h1 class="sr">Atrui dashboard</h1>
+  <header class="top">
+    <span class="brand">atrui</span>
+    <nav class="tabs" role="tablist" aria-label="Views">
+      <button class="tab" role="tab" id="tab-workspace" aria-controls="workspace" aria-selected="true">Workspace</button>
+      <button class="tab" role="tab" id="tab-providers" aria-controls="providers" aria-selected="false">Providers</button>
+      <button class="tab" role="tab" id="tab-projects" aria-controls="projects" aria-selected="false">Projects</button>
+    </nav>
+    <div class="meta">
+      <span id="today"></span>
+      <span class="you" id="you"></span>
+      <span class="live" id="live">Connecting</span>
+    </div>
+  </header>
+  <hr class="rule">
+  <p class="banner" id="banner" role="alert" hidden></p>
 
-  <section id="wrapped" hidden>
-    <h2>Wrapped (last 24 hours)</h2><div class="chips" id="kpis"></div>
-    <h2>Projects</h2><div class="card" id="projects"></div>
-  </section>
-  <h2>Seats</h2><div class="card" id="seats"></div>
-  <section id="api" hidden>
-    <h2>Budget</h2><div class="chips" id="budget"></div>
-    <h2>API accounts</h2><div class="card" id="accounts"></div>
-    <h2>Tier routing</h2><div class="card" id="routing"></div>
-    <h2>Active routes</h2><div class="card" id="routes"></div>
-  </section>
-  <h2>Tickets</h2><div class="card" id="tickets"></div>
-  <h2>Active worktrees</h2><div class="card" id="worktrees"></div>
-  <h2>Recent commits</h2><div class="card" id="commits"></div>
-</main>
+  <main>
+    <section id="workspace" role="tabpanel" aria-labelledby="tab-workspace">
+      <div class="split">
+        <div><h2>Goals</h2><div id="goals"><p class="empty">Loading…</p></div></div>
+        <div><h2>What is happening</h2><div id="feed"></div></div>
+      </div>
+    </section>
+
+    <section id="providers" role="tabpanel" aria-labelledby="tab-providers" hidden>
+      <div class="budget" id="budget"></div>
+      <h2>Connected</h2>
+      <div class="cards" id="cards"></div>
+      <h2>Working now</h2>
+      <ul class="now" id="now"></ul>
+      <p class="hint">To connect another provider, run <code>atrui connect</code> on the computer Atrui runs on. Your keys never travel through this page.</p>
+    </section>
+
+    <section id="projects" role="tabpanel" aria-labelledby="tab-projects" hidden>
+      <h2>Projects</h2>
+      <ul class="projects" id="projectList"></ul>
+      <h2>Share</h2>
+      <p class="hint">To let someone watch, or watch and add goals, run <code>atrui share</code> on the computer Atrui runs on (add <code>--collaborator</code> to let them add goals). It prints a link to send them.</p>
+    </section>
+  </main>
+</div>
+
+<div class="compose" id="compose">
+  <form id="form" autocomplete="off">
+    <label class="sr" for="goal">What do you want to build?</label>
+    <textarea id="goal" rows="1" maxlength="4000" placeholder="What do you want to build?"></textarea>
+    <button class="send" id="send" type="submit">Send</button>
+  </form>
+  <p class="compose-note" id="note" role="status">Mention a file like @SPEC.md or paste a link to attach it.</p>
+</div>
+
+<dialog id="changes" aria-labelledby="changesTitle">
+  <div class="dlg-head"><h2 id="changesTitle">Changes</h2><button class="close" id="closeChanges" type="button">Close</button></div>
+  <div id="changesBody"></div>
+</dialog>
 
 <script>
 "use strict";
-// Everything coming from the server is inserted as plain text (textContent),
-// never parsed as HTML, so a ticket title or commit subject cannot inject markup.
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const state = { expanded: {}, status: null, me: { role: "", can_submit: false }, view: "workspace", open: null, project: "", failures: 0, lastOk: 0, shown: {} };
 
-const POLL_MS = 2000;           // how often the status is fetched
-let fetchedAt = 0;              // performance.now() when the last status arrived
-let serverNow = 0;              // the server's clock at that moment (ms)
-let lastOk = 0;                 // when a fetch last succeeded
-let timers = [];                // elements whose text counts up or down every second
-
-function td(text, cls) {
-  const cell = document.createElement("td");
-  cell.textContent = text;
-  if (cls) cell.className = cls;
-  return cell;
-}
-
-function badge(value) {
-  const span = document.createElement("span");
-  span.className = "badge " + value;
-  span.textContent = value.replace("_", " ");
-  const cell = document.createElement("td");
-  cell.append(span);
-  return cell;
-}
-
-// A cell showing a live clock: kind "left" counts down to a moment, "age" counts up from one.
-function timerCell(kind, iso) {
-  const cell = td("", "timer");
-  if (iso) timers.push({ cell, kind, at: Date.parse(iso) });
-  return cell;
-}
-
-function format(totalSeconds) {
-  const s = Math.max(0, Math.floor(totalSeconds));
-  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
-  const two = n => String(n).padStart(2, "0");
-  return h ? `${h}:${two(m)}:${two(sec)}` : `${m}:${two(sec)}`;
-}
-
-function tick() {
-  // The server's clock plus the time since the data arrived: immune to clock differences.
-  const now = serverNow + (performance.now() - fetchedAt);
-  for (const t of timers) {
-    t.cell.textContent = t.kind === "left"
-      ? (t.at > now ? format((t.at - now) / 1000) + " left" : "ending")
-      : format((now - t.at) / 1000);
-  }
-  const updated = document.getElementById("updated");
-  const sinceOk = (performance.now() - lastOk) / 1000;
-  updated.textContent = lastOk ? `Updated ${Math.floor(sinceOk)}s ago` : "Connecting…";
-  updated.classList.toggle("stale", lastOk && sinceOk > 3 * POLL_MS / 1000);
-}
-
-function render(id, columns, rows, emptyText) {
-  const box = document.getElementById(id);
-  box.replaceChildren();
-  if (!rows.length) {
-    const note = document.createElement("div");
-    note.className = "empty";
-    note.textContent = emptyText;
-    box.append(note);
-    return;
-  }
-  const table = document.createElement("table");
-  const head = table.createTHead().insertRow();
-  for (const c of columns) {
-    const th = document.createElement("th");
-    th.textContent = c.title;
-    head.append(th);
-  }
-  const body = table.createTBody();
-  for (const row of rows) {
-    const tr = body.insertRow();
-    for (const c of columns) tr.append(c.cell(row));
-  }
-  box.append(table);
-}
-
-function chips(s) {
-  const count = (items, key, value) => items.filter(x => x[key] === value).length;
-  const parts = [
-    ["ready", count(s.seats, "state", "ready")], ["busy", count(s.seats, "state", "busy")],
-    ["cooling down", count(s.seats, "state", "cooldown")], ["tickets todo", count(s.tickets, "status", "todo")],
-    ["in progress", count(s.tickets, "status", "in_progress")], ["done", count(s.tickets, "status", "done")],
-    ["blocked", count(s.tickets, "status", "blocked")],
-  ];
-  const box = document.getElementById("chips");
-  box.replaceChildren();
-  for (const [label, n] of parts) {
-    const chip = document.createElement("span");
-    chip.className = "chip";
-    const b = document.createElement("b");
-    b.textContent = n;
-    chip.append(b, " " + label);
-    box.append(chip);
-  }
-}
-
-// Dollars: small amounts keep four decimals so a cheap request is still visible.
-function money(n) { return "$" + (n === 0 ? "0.00" : n < 1 ? n.toFixed(4) : n.toFixed(2)); }
-
-// A row of labelled figures such as "burn per day  $4.10".
-function figures(id, pairs) {
-  const box = document.getElementById(id);
-  box.replaceChildren();
-  for (const [label, value] of pairs) {
-    const chip = document.createElement("span");
-    chip.className = "chip";
-    const b = document.createElement("b");
-    b.textContent = value;
-    chip.append(b, " " + label);
-    box.append(chip);
-  }
-}
-
-// A small bar showing how much of a budget is used.
-function budgetBar(used, of) {
-  const meter = document.createElement("span");
-  meter.className = "meter";
-  const ratio = of > 0 ? Math.min(1, used / of) : 0;
-  if (ratio >= 1) meter.classList.add("full"); else if (ratio >= 0.8) meter.classList.add("warn");
-  const bar = document.createElement("i");
-  bar.style.width = Math.round(100 * ratio) + "%";
-  meter.append(bar);
-  return meter;
-}
-
-// The Wrapped scorecard and the project list. Figures with no data say so
-// instead of showing a misleading zero.
-function showWrapped(s) {
-  const k = s.kpis, pct = v => v.toFixed(1) + "%";
-  document.getElementById("wrapped").hidden = !k && !(s.projects || []).length;
-  if (k) {
-    figures("kpis", [
-      ["merged", String(k.commits)],
-      ["commits / hour", k.commits_per_hour.toFixed(2)],
-      ["first-pass merges", k.commits ? pct(k.first_pass_pct) : "-"],
-      ["cache hit", k.has_cache_data ? pct(k.cache_hit_pct) : "no data yet"],
-      ["per commit", k.commits ? money(k.cost_per_commit_usd) : "-"],
-      ["lines", "+" + k.lines_added + " / -" + k.lines_removed],
-    ]);
-  }
-  render("projects", [
-    { title: "Project", cell: r => td(r.name) },
-    { title: "Mode", cell: r => td(r.mode) },
-    { title: "Todo", cell: r => td(r.todo, "num") },
-    { title: "Running", cell: r => td(r.in_progress, "num") },
-    { title: "Done", cell: r => td(r.done, "num") },
-    { title: "Blocked", cell: r => td(r.blocked, "num") },
-    { title: "Spent today", cell: r => td(money(r.spent_today_usd) + (r.daily_budget_usd ? " of " + money(r.daily_budget_usd) : ""), "num") },
-  ], s.projects || [], "No projects.");
-}
-
-function showApi(s) {
-  const b = s.budget, accounts = s.accounts;
-  figures("budget", [
-    ["spent today", money(b.spent_today_usd) + " of " + money(b.daily_budget_usd)],
-    ["left today", money(b.remaining_today_usd)],
-    ["left in total", money(b.remaining_total_usd) + " of " + money(b.total_budget_usd)],
-    ["burn per day", money(b.burn_per_day_usd)],
-    ["days left at this pace", b.days_left_at_burn ? b.days_left_at_burn.toFixed(1) : "-"],
-  ]);
-
-  render("accounts", [
-    { title: "Account", cell: r => td(r.id) },
-    { title: "Tiers", cell: r => td(r.tiers.join(", ")) },
-    { title: "Priority", cell: r => td(r.priority, "num") },
-    { title: "State", cell: r => badge(r.state) },
-    { title: "Running", cell: r => td(r.in_flight + " / " + r.max_concurrent, "num") },
-    { title: "Today", cell: r => {
-        const cell = td("", "num");
-        cell.append(budgetBar(r.spent_today_usd, r.daily_budget_usd),
-          money(r.spent_today_usd) + " of " + money(r.daily_budget_usd) + " (" + money(r.remaining_today_usd) + " left)");
-        return cell;
-      } },
-    { title: "Total left", cell: r => td(money(r.remaining_total_usd) + " of " + money(r.total_budget_usd), "num") },
-    { title: "Burn / day", cell: r => td(money(r.burn_per_day_usd), "num") },
-    { title: "Days left", cell: r => td(r.days_left_at_burn ? r.days_left_at_burn.toFixed(1) : "-", "num") },
-    { title: "Rests for", cell: r => r.state === "cooldown" ? timerCell("left", r.cooldown_until) : td("-") },
-  ], accounts, "No API accounts.");
-
-  showRouting(s.routing || []);
-
-  render("routes", [
-    { title: "Ticket", cell: r => td(r.ticket_id, "mono") },
-    { title: "Tier", cell: r => td(r.tier) },
-    { title: "Account", cell: r => td(r.account_id) },
-    { title: "Model", cell: r => td(r.model, "mono") },
-    { title: "Running for", cell: r => timerCell("age", r.since) },
-  ], s.active_routes || [], "No ticket is running on an API account.");
-}
-
-// Each tier is drawn as its waterfall: accounts with the same priority take
-// turns (joined by "or"); when none of them can take work, the next group does.
-function showRouting(tiers) {
-  const box = document.getElementById("routing");
-  box.replaceChildren();
-  const grid = document.createElement("div");
-  grid.className = "tiers";
-  for (const tier of tiers) {
-    const card = document.createElement("div");
-    card.className = "tier";
-    const title = document.createElement("h3");
-    title.textContent = tier.tier;
-    const rule = document.createElement("p");
-    rule.textContent = tier.rule;
-    const chain = document.createElement("div");
-    chain.className = "chain";
-
-    let lastPriority = null;
-    for (const step of tier.steps) {
-      if (lastPriority !== null) {
-        const sep = document.createElement("span");
-        sep.className = step.priority === lastPriority ? "or" : "arrow";
-        sep.textContent = step.priority === lastPriority ? "or" : "then";
-        chain.append(sep);
-      }
-      lastPriority = step.priority;
-      const item = document.createElement("span");
-      item.className = "step";
-      const name = document.createElement("span");
-      name.textContent = step.account_id;
-      const state = document.createElement("span");
-      state.className = "badge " + step.state;
-      state.textContent = step.state.replace("_", " ");
-      const model = document.createElement("small");
-      model.textContent = step.model + " · " + step.in_flight + " running";
-      item.append(name, state, model);
-      chain.append(item);
+  // Builds an element. Text is always set as text, never as HTML, so nothing
+  // that comes from a goal or a provider can run as script.
+  function h(tag, attrs, ...kids) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === false || v == null) continue;
+      if (k === "class") e.className = v; else if (k === "text") e.textContent = v; else e.setAttribute(k, v === true ? "" : v);
     }
-    card.append(title, rule, chain);
-    grid.append(card);
+    for (const k of kids) if (k != null) e.append(k);
+    return e;
   }
-  if (!tiers.length) {
-    grid.textContent = "No routing configured.";
+  const money = (n) => "$" + (n || 0).toFixed(2);
+  const slug = (s) => String(s || "").replace(/\s+/g, "-");
+
+  function ago(iso) {
+    const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+    if (s < 45) return "now";
+    if (s < 3600) return Math.round(s / 60) + " min";
+    if (s < 86400) return Math.round(s / 3600) + " h";
+    return Math.round(s / 86400) + " d";
   }
-  box.append(grid);
-}
+  const glyph = (st) => h("span", { class: "glyph " + slug(st), "aria-hidden": "true" });
+  const words = { waiting: "Waiting", working: "Working", done: "Done", stuck: "Stuck", planning: "Planning", "needs you": "Needs you" };
+  const saidState = (st) => h("span", { class: "sr", text: (words[st] || st) + ": " });
 
-function show(s) {
-  timers = [];
-  const seats = s.seats || [], tickets = s.tickets || [];
-  const maxUsage = Math.max(1, ...seats.map(x => x.usage_in_window));
-
-  chips({ seats, tickets });
-  document.getElementById("api").hidden = !(s.accounts || []).length;
-  showWrapped(s);
-  if ((s.accounts || []).length) showApi(s);
-  render("seats", [
-    { title: "Seat", cell: r => td(r.id) },
-    { title: "Role", cell: r => td(r.role) },
-    { title: "Provider", cell: r => td(r.provider) },
-    { title: "State", cell: r => badge(r.state) },
-    { title: "Cooldown", cell: r => r.state === "cooldown" ? timerCell("left", r.cooldown_until) : td("-") },
-    { title: "Reason", cell: r => td(r.cooldown_reason || "") },
-    { title: "Used (5h)", cell: r => {
-        const cell = td("", "num");
-        const meter = document.createElement("span");
-        meter.className = "meter";
-        const bar = document.createElement("i");
-        bar.style.width = Math.round(100 * r.usage_in_window / maxUsage) + "%";
-        meter.append(bar);
-        cell.append(meter, String(r.usage_in_window));
-        return cell;
-      } },
-  ], seats, "No seats loaded.");
-
-  render("tickets", [
-    { title: "ID", cell: r => td(r.id, "mono") },
-    { title: "Title", cell: r => td(r.title) },
-    { title: "Role", cell: r => td(r.role) },
-    { title: "Status", cell: r => badge(r.status) },
-    { title: "Attempts", cell: r => td(r.attempts, "num") },
-  ], tickets, "No tickets.");
-
-  render("worktrees", [
-    { title: "Ticket", cell: r => td(r.ticket_id, "mono") },
-    { title: "Branch", cell: r => td(r.branch, "mono") },
-    { title: "File scope", cell: r => td((r.file_scope || []).join(", "), "mono") },
-    { title: "Running for", cell: r => timerCell("age", r.created_at) },
-  ], s.worktrees || [], "No active worktrees.");
-
-  render("commits", [
-    { title: "Commit", cell: r => td(r.sha.slice(0, 7), "mono") },
-    { title: "Subject", cell: r => td(r.subject) },
-    { title: "Ticket", cell: r => td(r.ticket_id || "", "mono") },
-    { title: "When", cell: r => td(new Date(r.at).toLocaleString()) },
-  ], s.commits || [], "No commits yet.");
-
-  tick();
-}
-
-async function refresh() {
-  const error = document.getElementById("error");
-  try {
-    const response = await fetch("/api/status", { cache: "no-store" });
-    if (!response.ok) throw new Error("server answered " + response.status);
-    const status = await response.json();
-    serverNow = Date.parse(status.generated_at);
-    fetchedAt = lastOk = performance.now();
-    show(status);
-    error.textContent = "";
-  } catch (e) {
-    error.textContent = "Could not refresh: " + e.message;
+  // Draws a region only when its content changed, so what you are reading
+  // or have focused is not rebuilt every two seconds.
+  function paint(region, key, build) {
+    const k = JSON.stringify(key);
+    if (state.shown[region] === k) return;
+    state.shown[region] = k;
+    const box = $(region);
+    const keep = document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.keep : null;
+    box.replaceChildren(...build());
+    if (keep) box.querySelector('[data-keep="' + CSS.escape(keep) + '"]')?.focus();
   }
-}
 
-refresh();
-setInterval(refresh, POLL_MS);
-setInterval(tick, 1000);
+  // ---- workspace ----
+  function goalsOf(s) {
+    const all = s.threads || [];
+    return state.project ? all.filter((t) => t.project === state.project) : all;
+  }
+
+  function drawGoals(s) {
+    const goals = goalsOf(s);
+    if (state.open == null && goals.length) state.open = goals[0].id;
+    paint("goals", [goals, state.open, state.project], () => {
+      if (!goals.length) {
+        return [h("div", { class: "empty" },
+          h("p", null, h("strong", { text: "Nothing here yet." })),
+          h("p", { text: "Type what you want built in the box below and press Enter. Atrui splits it into small tasks and works through them." }))];
+      }
+      return [h("ul", { class: "goals" }, ...goals.map((t) => {
+        const isOpen = t.id === state.open;
+        const done = (t.tasks || []).filter((x) => x.state === "done").length;
+        const note = t.tasks && t.tasks.length ? done + " of " + t.tasks.length + " done" : t.state === "planning" ? "Planning the tasks…" : t.state;
+        const btn = h("button", { class: "goal-btn", type: "button", "aria-expanded": String(isOpen), "data-keep": t.id },
+          glyph(t.state), h("span", null, saidState(t.state), h("span", { class: "goal-title", text: t.title }), h("span", { class: "goal-note", text: note })));
+        btn.addEventListener("click", () => { state.open = isOpen ? "" : t.id; drawGoals(state.status); });
+        const li = h("li", null, btn);
+        if (isOpen && t.tasks && t.tasks.length) li.append(h("ul", { class: "tasks" }, ...t.tasks.map((x) => {
+          const row = h("li", { class: "task " + slug(x.state) }, glyph(x.state), h("span", { class: "task-text" }, saidState(x.state), x.title));
+          if (x.commit) row.append(changesButton(x.commit, x.title));
+          return row;
+        })));
+        return li;
+      }))];
+    });
+  }
+
+  function changesButton(sha, title) {
+    const b = h("button", { class: "link", type: "button", text: "See changes", "aria-label": "See the changes for " + title });
+    b.addEventListener("click", () => showChanges(sha, title));
+    return b;
+  }
+
+  function drawFeed(s) {
+    const feed = (s.activity || []).filter((a) => !state.project || !a.thread || (s.threads || []).some((t) => t.id === a.thread && t.project === state.project) || !(s.threads || []).some((t) => t.id === a.thread));
+    paint("feed", [feed.map((a) => [a.at, a.text, a.kind, a.commit, a.detail, state.expanded[a.at + a.text]])], () => {
+      if (!feed.length) return [h("p", { class: "empty", text: "Quiet for now. What happens will show up here, in plain words." })];
+      const marks = { done: "✓", problem: "✗", plan: "›" };
+      return [h("ul", { class: "feed" }, ...feed.map((a) => {
+        const li = h("li", { class: "line" }, h("time", { datetime: a.at, text: ago(a.at) }),
+          h("span", { class: "mark " + a.kind, "aria-hidden": "true", text: marks[a.kind] || "•" }), h("span", { class: "say", text: a.text }));
+        if (a.commit) li.append(changesButton(a.commit, a.text));
+        if (a.detail) {
+          // The raw text behind a line stays hidden until it is asked for.
+          const id = a.at + a.text, open = !!state.expanded[id];
+          const b = h("button", { class: "link", type: "button", "aria-expanded": String(open), text: open ? "Hide details" : "Details", "data-keep": "d" + id });
+          b.addEventListener("click", () => { state.expanded[id] = !open; state.shown.feed = null; drawFeed(state.status); });
+          li.append(b);
+          if (open) li.append(h("pre", { class: "raw", text: a.detail }));
+        }
+        return li;
+      }))];
+    });
+  }
+
+  // ---- providers ----
+  function drawProviders(s) {
+    const providers = s.providers || [];
+    let spent = (s.budget && s.budget.spent_today_usd) || 0, cap = (s.budget && s.budget.daily_budget_usd) || 0;
+    if (!cap) { spent = providers.reduce((n, p) => n + (p.spent_today_usd || 0), 0); cap = providers.reduce((n, p) => n + (p.daily_cap_usd || 0), 0); }
+    paint("budget", [spent, cap], () => {
+      const fig = h("div", { class: "budget-fig" }, money(spent), cap ? h("span", { text: " of " + money(cap) + " today" }) : h("span", { text: " spent today, no daily limit set" }));
+      const out = [h("h2", { text: "Today" }), fig];
+      if (cap) out.push(h("div", { class: "bar" + (spent >= cap * 0.9 ? " hot" : ""), role: "img", "aria-label": money(spent) + " of " + money(cap) + " spent today" }, h("i", { style: "transform:scaleX(" + Math.min(1, spent / cap) + ")" })));
+      return out;
+    });
+    paint("cards", providers, () => {
+      if (!providers.length) return [h("p", { class: "empty" }, h("strong", { text: "Nothing connected yet. " }), "Run ", h("code", { text: "atrui connect" }), " to add a provider.")];
+      const look = { ready: "done", busy: "working" };
+      return providers.map((p) => {
+        const card = h("div", { class: "card" }, h("h3", null, glyph(look[p.state] || "stuck"), saidState(p.state), p.name),
+          h("p", { text: [p.detail, p.active ? p.active + " working now" : p.state === "ready" ? "ready" : p.state].filter(Boolean).join(" · ") }));
+        if (p.daily_cap_usd) card.append(h("div", { class: "bar" + (p.spent_today_usd >= p.daily_cap_usd * 0.9 ? " hot" : "") }, h("i", { style: "transform:scaleX(" + Math.min(1, p.spent_today_usd / p.daily_cap_usd) + ")" })),
+          h("div", { class: "fig", text: money(p.spent_today_usd) + " of " + money(p.daily_cap_usd) }));
+        else if (p.spent_today_usd) card.append(h("div", { class: "fig", text: money(p.spent_today_usd) + " today" }));
+        return card;
+      });
+    });
+    const titles = {};
+    for (const t of s.threads || []) for (const x of t.tasks || []) titles[x.id] = x.title;
+    paint("now", s.active_routes || [], () => {
+      const routes = s.active_routes || [];
+      if (!routes.length) return [h("li", { class: "empty", text: "No agents are running." })];
+      return routes.map((r) => h("li", null, glyph("working"), h("span", null, titles[r.ticket_id] || r.ticket_id, " ", h("small", { text: "on " + r.account_id + ", " + ago(r.since) }))));
+    });
+  }
+
+  // ---- projects ----
+  function drawProjects(s) {
+    const list = s.projects || [];
+    paint("projectList", [list, state.project], () => {
+      if (!list.length) return [h("li", { class: "empty", text: "This is a single project. Add more with atrui project add <folder>." })];
+      return list.map((p) => {
+        const on = state.project === p.name;
+        const btn = h("button", { class: "pill", type: "button", "aria-pressed": String(on), text: on ? "Showing" : "Show goals" });
+        btn.addEventListener("click", () => { state.project = on ? "" : p.name; state.open = null; state.shown = {}; render(); });
+        const note = [p.todo + " waiting", p.in_progress + " working", p.done + " done", p.blocked ? p.blocked + " need you" : ""].filter(Boolean).join(" · ");
+        return h("li", { class: "project" }, h("div", null, h("h3", { text: p.name }), h("p", { text: note })), btn);
+      });
+    });
+  }
+
+  // ---- header, tabs, composer ----
+  function drawHeader(s) {
+    let spent = (s.budget && s.budget.spent_today_usd) || 0, cap = (s.budget && s.budget.daily_budget_usd) || 0;
+    if (!cap) { spent = (s.providers || []).reduce((n, p) => n + (p.spent_today_usd || 0), 0); cap = (s.providers || []).reduce((n, p) => n + (p.daily_cap_usd || 0), 0); }
+    $("today").replaceChildren(h("b", { text: money(spent) }), cap ? " of " + money(cap) + " today" : " today");
+    $("you").textContent = state.me.role === "viewer" ? "Look only" : state.me.can_submit ? "Can add goals" : "";
+    const projects = (s.projects || []).length;
+    $("tab-projects").hidden = false;
+    $("tab-projects").textContent = "Projects" + (projects > 1 ? " (" + projects + ")" : "");
+  }
+
+  function drawCompose() {
+    const can = state.me.can_submit;
+    const form = $("form"), note = $("note");
+    if (can) { form.hidden = false; note.hidden = false; $("compose").querySelector(".lookonly")?.remove(); return; }
+    form.hidden = true; note.hidden = true;
+    if (!$("compose").querySelector(".lookonly")) $("compose").prepend(h("p", { class: "lookonly", text: "You can watch this dashboard but not add goals. Ask the owner for a link that lets you." }));
+  }
+
+  function setView(v) {
+    state.view = v;
+    for (const id of ["workspace", "providers", "projects"]) {
+      $(id).hidden = id !== v;
+      $("tab-" + id).setAttribute("aria-selected", String(id === v));
+      $("tab-" + id).tabIndex = id === v ? 0 : -1;
+    }
+    $("compose").style.display = v === "workspace" ? "" : "none";
+    try { sessionStorage.setItem("atrui-view", v); } catch (e) {}
+  }
+
+  function render() {
+    const s = state.status;
+    if (!s) return;
+    drawHeader(s); drawGoals(s); drawFeed(s); drawProviders(s); drawProjects(s); drawCompose();
+  }
+
+  function drawLive() {
+    const live = $("live"), banner = $("banner");
+    if (state.failures === 0) { live.className = "live"; live.textContent = "Live"; banner.hidden = true; return; }
+    live.className = "live lost"; live.textContent = "Offline";
+    banner.hidden = false;
+    banner.textContent = state.lastOk
+      ? "Lost contact with Atrui. What you see is from " + ago(new Date(state.lastOk).toISOString()) + " ago. Trying again…"
+      : "Cannot reach Atrui. Check that it is running. Trying again…";
+  }
+
+  async function poll() {
+    try {
+      const res = await fetch("/api/status", { cache: "no-store" });
+      if (res.status === 401 || res.status === 403) throw new Error("denied");
+      if (!res.ok) throw new Error("status " + res.status);
+      state.status = await res.json();
+      state.failures = 0; state.lastOk = Date.now();
+      render();
+    } catch (e) {
+      state.failures++;
+      if (!state.status) $("goals").replaceChildren(h("p", { class: "empty", text: e.message === "denied" ? "This link is not valid any more. Ask the owner for a new one." : "Loading…" }));
+    }
+    drawLive();
+  }
+
+  // ---- sending a goal ----
+  const goal = $("goal"), send = $("send"), note = $("note");
+  const HINT = "Mention a file like @SPEC.md or paste a link to attach it.";
+  function say(text, kind) { note.textContent = text; note.className = "compose-note" + (kind ? " " + kind : ""); }
+  function fit() { goal.style.height = "auto"; goal.style.height = Math.min(goal.scrollHeight, window.innerHeight * 0.4) + "px"; }
+  goal.addEventListener("input", () => { fit(); say(HINT); });
+  goal.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); } });
+  $("form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const text = goal.value.trim();
+    if (!text) { say("Write what you want built first.", "bad"); goal.focus(); return; }
+    send.disabled = true; say("Sending…");
+    try {
+      const res = await fetch("/api/goals", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: state.project ? "@" + state.project + " " + text : text }) });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || "Atrui did not accept that goal.");
+      goal.value = ""; fit(); say("Got it. Planning the tasks now.", "good");
+      state.open = null; poll();
+    } catch (err) {
+      say(err.message, "bad");
+    } finally {
+      send.disabled = false;
+    }
+  });
+
+  // ---- the change viewer ----
+  async function showChanges(sha, title) {
+    const dlg = $("changes"), body = $("changesBody");
+    $("changesTitle").textContent = title;
+    body.replaceChildren(h("p", { class: "dlg-msg", text: "Loading the changes…" }));
+    if (!dlg.open) dlg.showModal();
+    try {
+      const res = await fetch("/api/diff?sha=" + encodeURIComponent(sha), { cache: "no-store" });
+      if (!res.ok) throw new Error(res.status === 404 ? "That change is no longer available." : "The changes cannot be shown right now.");
+      const text = await res.text();
+      const pre = h("pre", { class: "diff", tabindex: "0", "aria-label": "Changes" });
+      for (const line of text.split("\n")) {
+        let cls = "meta-l";
+        if (line.startsWith("+++ ") || line.startsWith("--- ")) cls = "meta-l";
+        else if (line.startsWith("diff ")) cls = "file";
+        else if (line.startsWith("@@")) cls = "hunk";
+        else if (line.startsWith("+")) cls = "add";
+        else if (line.startsWith("-")) cls = "del";
+        else if (!/^(index|new file|deleted file|similarity|rename|old mode|new mode)/.test(line)) cls = "";
+        pre.append(h("div", { class: cls, text: line || " " }));
+      }
+      body.replaceChildren(pre);
+    } catch (err) {
+      body.replaceChildren(h("p", { class: "dlg-msg", text: err.message }));
+    }
+  }
+  $("closeChanges").addEventListener("click", () => $("changes").close());
+  $("changes").addEventListener("click", (e) => { if (e.target === $("changes")) $("changes").close(); });
+
+  // ---- start ----
+  for (const id of ["workspace", "providers", "projects"]) {
+    $("tab-" + id).addEventListener("click", () => setView(id));
+    $("tab-" + id).addEventListener("keydown", (e) => {
+      const order = ["workspace", "providers", "projects"], i = order.indexOf(id);
+      const next = e.key === "ArrowRight" ? order[(i + 1) % 3] : e.key === "ArrowLeft" ? order[(i + 2) % 3] : null;
+      if (next) { e.preventDefault(); setView(next); $("tab-" + next).focus(); }
+    });
+  }
+  // A link ending in #providers or #projects opens that view; otherwise the
+  // last one used in this browser tab is remembered.
+  let first = location.hash.slice(1) || "workspace";
+  if (!location.hash) { try { first = sessionStorage.getItem("atrui-view") || first; } catch (e) {} }
+  setView(["workspace", "providers", "projects"].includes(first) ? first : "workspace");
+  fit();
+
+  fetch("/api/me", { cache: "no-store" }).then((r) => r.json()).then((me) => { state.me = me; drawCompose(); if (state.status) drawHeader(state.status); }).catch(() => {});
+  poll();
+  setInterval(poll, 2000);
+  setInterval(() => { state.shown.feed = null; if (state.status) { drawFeed(state.status); drawProviders(state.status); } }, 30000);
+})();
 </script>
 </body>
 </html>
