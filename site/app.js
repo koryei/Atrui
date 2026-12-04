@@ -592,4 +592,130 @@
     });
   }
 
+  /* ---- Player --------------------------------------------------------- */
+
+  function startScene(number) {
+    tabs.forEach((tab) => tab.classList.remove("is-playing"));
+
+    const activeTab = tabs.find((tab) => Number(tab.dataset.tab) === number);
+    if (activeTab) {
+      activeTab.style.setProperty("--dur", DURATIONS[number] + "ms");
+      if (auto) {
+        void activeTab.offsetWidth;
+        activeTab.classList.add("is-playing");
+      }
+    }
+
+    if (number === 1) playScene1();
+    if (number === 2) playScene2();
+    if (number === 3) playScene3();
+
+    if (auto) at(DURATIONS[number], onSceneEnd);
+  }
+
+  function show(number, restart = true) {
+    current = number;
+
+    tabs.forEach((tab) => {
+      const selected = Number(tab.dataset.tab) === number;
+      tab.setAttribute("aria-selected", selected ? "true" : "false");
+      tab.tabIndex = selected ? 0 : -1;
+      tab.classList.toggle("is-active", selected);
+    });
+
+    panels.forEach((panel) => {
+      panel.classList.toggle("is-active", Number(panel.dataset.panel) === number);
+    });
+
+    clearTimers();
+    if (restart) startScene(number);
+  }
+
+  function nextScene() {
+    pendingAdvance = false;
+    show(current === 3 ? 1 : current + 1);
+  }
+
+  function onSceneEnd() {
+    if (!auto) return;
+    if (hovering || document.hidden) {
+      pendingAdvance = true;
+      return;
+    }
+    nextScene();
+  }
+
+  tabs.forEach((tab) => {
+    tab.addEventListener("click", () => {
+      auto = false;
+      show(Number(tab.dataset.tab));
+    });
+  });
+
+  if (tablist) {
+    tablist.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+      event.preventDefault();
+
+      const index = tabs.findIndex((tab) => Number(tab.dataset.tab) === current);
+      const direction = event.key === "ArrowRight" ? 1 : -1;
+      const nextIndex = (index + direction + tabs.length) % tabs.length;
+
+      auto = false;
+      show(Number(tabs[nextIndex].dataset.tab));
+      tabs[nextIndex].focus();
+    });
+  }
+
+  document.addEventListener("keydown", (event) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.target.closest("input, textarea, select, [contenteditable]")) return;
+    if (event.key !== "1" && event.key !== "2" && event.key !== "3") return;
+
+    auto = false;
+    show(Number(event.key));
+  });
+
+  if (replay) {
+    replay.addEventListener("click", () => {
+      auto = true;
+      show(current);
+      replay.classList.remove("is-spinning");
+      void replay.offsetWidth;
+      replay.classList.add("is-spinning");
+    });
+  }
+
+  if (windowEl) {
+    windowEl.addEventListener("pointerenter", () => {
+      hovering = true;
+    });
+
+    windowEl.addEventListener("pointerleave", () => {
+      hovering = false;
+      if (pendingAdvance) at(600, nextScene);
+    });
+
+    if (window.matchMedia("(hover: hover)").matches) {
+      let frame = 0;
+      windowEl.addEventListener("pointermove", (event) => {
+        if (frame) return;
+        frame = window.requestAnimationFrame(() => {
+          const box = windowEl.getBoundingClientRect();
+          windowEl.style.setProperty("--mx", ((event.clientX - box.left) / box.width) * 100 + "%");
+          windowEl.style.setProperty("--my", ((event.clientY - box.top) / box.height) * 100 + "%");
+          frame = 0;
+        });
+      });
+    }
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && pendingAdvance) nextScene();
+  });
+
+  /* Start with the finished picture in every hidden panel, then play. */
+  resetScene2();
+  resetScene3();
+  show(1);
 })();
