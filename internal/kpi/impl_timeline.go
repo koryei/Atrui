@@ -6,12 +6,19 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite" // pure Go SQLite, no C compiler needed
 )
 
-type timeline struct{ db *sql.DB }
+type timeline struct {
+	db *sql.DB
+	// sizes remembers how many moments each goal has, so the limit is checked
+	// without a query for every file edit.
+	mu    sync.Mutex
+	sizes map[string]int
+}
 
 func openTimeline(path string) (Timeline, error) {
 	dsn := path
@@ -54,7 +61,7 @@ CREATE INDEX IF NOT EXISTS keyframes_goal ON keyframes(goal, id);`)
 		db.Close()
 		return nil, fmt.Errorf("prepare the replay timeline: %w", err)
 	}
-	return &timeline{db: db}, nil
+	return &timeline{db: db, sizes: map[string]int{}}, nil
 }
 
 func (t *timeline) Record(goal string, k Keyframe) error {
@@ -64,20 +71,26 @@ func (t *timeline) Record(goal string, k Keyframe) error {
 	if k.At.IsZero() {
 		k.At = time.Now()
 	}
-	if !isMilestone(k.Kind) {
-		var n int
-		if err := t.db.QueryRow(`SELECT COUNT(*) FROM keyframes WHERE goal = ?`, goal).Scan(&n); err != nil {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	size, known := t.sizes[goal]
+	if !known {
+		if err := t.db.QueryRow(`SELECT COUNT(*) FROM keyframes WHERE goal = ?`, goal).Scan(&size); err != nil {
 			return err
 		}
-		if n >= MaxFramesPerGoal {
-			return nil // a very long build keeps its milestones only
-		}
+	}
+	if size >= MaxFramesPerGoal && !isMilestone(k.Kind) {
+		t.sizes[goal] = size
+		return nil // a very long build keeps its milestones only
 	}
 	_, err := t.db.Exec(`INSERT INTO keyframes
 		(goal, at_ns, kind, project, ticket, agent, role, model, src, dst, text, path, added, removed, count, ok, tail)
 		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		goal, k.At.UnixNano(), k.Kind, k.Project, k.Ticket, k.Agent, k.Role, k.Model, k.From, k.To,
 		k.Text, k.Path, k.Added, k.Removed, k.Count, k.OK, k.Tail)
+	if err == nil {
+		t.sizes[goal] = size + 1
+	}
 	return err
 }
 
