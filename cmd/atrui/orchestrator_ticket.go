@@ -59,6 +59,7 @@ func (o *orchestrator) runTicket(ctx context.Context, j job) {
 }
 
 func (r *ticketRun) finish() {
+	r.announceFinish()
 	if r.env != nil {
 		if err := r.o.env.DestroyEnv(r.cleanup, r.env.ID); err != nil {
 			r.o.logf("ticket %s: could not remove its worktree: %v", r.ticket.ID, err)
@@ -92,6 +93,7 @@ func (r *ticketRun) execute(ctx context.Context) {
 		return
 	}
 
+	r.announceSpawn()
 	if !r.runAgent(ctx) {
 		return
 	}
@@ -106,6 +108,16 @@ func (r *ticketRun) runAgent(ctx context.Context) bool {
 		return r.runOnAccount(ctx)
 	}
 	o, t := r.o, r.ticket
+
+	// A command-line agent cannot report its edits, so they are noticed in
+	// its worktree instead.
+	watchCtx, stopWatching := context.WithCancel(ctx)
+	watched := make(chan struct{})
+	go func() {
+		defer close(watched)
+		r.watchWorktree(watchCtx, r.env.Path)
+	}()
+	defer func() { stopWatching(); <-watched }()
 
 	for swaps := 0; ; {
 		res, err := o.agents.ExecuteTicket(ctx, r.request())
@@ -239,6 +251,11 @@ func (r *ticketRun) fail(reason error) {
 	attempts := o.attemptsOf(t.ID)
 	text := shorten(reason.Error(), maxNoteLength)
 	o.publish(bus.EventTicketFailed, t.ID, firstLine(text), map[string]any{"attempt": attempts})
+	if attempts < blackboard.MaxAttempts {
+		o.collab(t.ID, orchestratorName, agentName(t.ID), fmt.Sprintf("Sent back for another try (attempt %d of %d)", attempts+1, blackboard.MaxAttempts))
+	} else {
+		o.collab(t.ID, orchestratorName, "You", fmt.Sprintf("Stopped after %d tries and asked for help", attempts))
+	}
 
 	if attempts < blackboard.MaxAttempts {
 		o.logf("ticket %s: attempt %d of %d failed: %s", t.ID, attempts, blackboard.MaxAttempts, firstLine(text))
