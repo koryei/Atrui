@@ -1,0 +1,233 @@
+package connect
+
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/koryei/atrui/internal/pool"
+)
+
+const (
+	rosterFile = "swarm/seats.yaml"
+	envFile    = ".env"
+
+	// Spending defaults for a new account, in dollars. They are deliberately
+	// modest; the person can raise them in swarm/seats.yaml.
+	defaultDailyUSD = 10.0
+	totalPerDaily   = 20.0
+)
+
+// account is one entry of the roster's "accounts" list, in the order the
+// fields read best.
+type account struct {
+	ID            string                       `yaml:"id"`
+	ProviderType  pool.ProviderType            `yaml:"provider_type"`
+	BaseURL       string                       `yaml:"base_url"`
+	APIKeyEnv     string                       `yaml:"api_key_env"`
+	Tiers         map[pool.Tier]pool.TierModel `yaml:"tiers"`
+	Priority      int                          `yaml:"priority"`
+	MaxConcurrent int                          `yaml:"max_concurrent"`
+	DailyBudget   float64                      `yaml:"daily_budget_usd"`
+	TotalBudget   float64                      `yaml:"total_budget_usd"`
+}
+
+// seat is one entry of the roster's "seats" list.
+type seat struct {
+	ID       string        `yaml:"id"`
+	Role     pool.Role     `yaml:"role"`
+	Provider pool.Provider `yaml:"provider"`
+	Home     string        `yaml:"home"`
+}
+
+func save(dir string, c Connection) (Saved, error) {
+	p, ok := lookup(c.Kind)
+	if !ok {
+		return Saved{}, fmt.Errorf("unknown provider %q", c.Kind)
+	}
+	r, err := openRoster(filepath.Join(dir, rosterFile))
+	if err != nil {
+		return Saved{}, err
+	}
+	env, err := readEnv(filepath.Join(dir, envFile))
+	if err != nil {
+		return Saved{}, err
+	}
+
+	var (
+		saved   Saved
+		changes = map[string]string{}
+		order   []string
+	)
+	set := func(name, value string) {
+		if _, seen := changes[name]; !seen {
+			order = append(order, name)
+		}
+		changes[name] = value
+	}
+
+	switch {
+	case !p.UsesKey:
+		err = addSeats(r, p, c, &saved)
+	case c.Kind == AgentRun:
+		err = addAgentRun(r, env, p, c, &saved, set)
+	default:
+		err = addGateway(r, p, c, &saved, set)
+	}
+	if err != nil {
+		return Saved{}, err
+	}
+
+	if len(changes) > 0 {
+		if err := setEnv(filepath.Join(dir, envFile), changes, order); err != nil {
+			return Saved{}, fmt.Errorf("save the keys: %w", err)
+		}
+		if err := ensureIgnored(dir, ".env"); err != nil {
+			return Saved{}, fmt.Errorf("keep .env out of git: %w", err)
+		}
+		saved.EnvFile = filepath.Join(dir, envFile)
+	}
+	if err := r.save(); err != nil {
+		return Saved{}, fmt.Errorf("save %s: %w", rosterFile, err)
+	}
+	return saved, nil
+}
+
+// addAgentRun gives each pasted key its own account, agentrun_1, agentrun_2 and
+// so on. A slot that already holds a real key is left alone, so connecting again
+// adds accounts instead of replacing the ones already working.
+func addAgentRun(r *roster, env map[string]string, p Provider, c Connection, saved *Saved, set func(name, value string)) error {
+	if len(c.Keys) == 0 {
+		return errors.New("paste at least one AgentRun key")
+	}
+	address := orDefault(c.Address, p.DefaultAddress)
+	set("AGENTRUN_BASE_URL", address)
+
+	used := r.ids()
+	slot := 0
+	for _, key := range c.Keys {
+		for {
+			slot++
+			if !isReal(env[fmt.Sprintf("AGENTRUN_KEY_%d", slot)]) {
+				break
+			}
+		}
+		id := fmt.Sprintf("agentrun_%d", slot)
+		set(fmt.Sprintf("AGENTRUN_KEY_%d", slot), strings.TrimSpace(key))
+		if used[id] {
+			continue // the roster already has this account; only its key was missing
+		}
+		if err := r.add("accounts", agentRunAccount(id, slot)); err != nil {
+			return err
+		}
+		saved.Accounts = append(saved.Accounts, id)
+	}
+	return nil
+}
+
+func agentRunAccount(id string, slot int) account {
+	price := pool.Prices{InputPerMTok: 2, CachedInputPerMTok: 0.1, OutputPerMTok: 10}
+	return account{
+		ID: id, ProviderType: pool.ProviderAgentRun, BaseURL: "${AGENTRUN_BASE_URL}",
+		APIKeyEnv: fmt.Sprintf("AGENTRUN_KEY_%d", slot),
+		Tiers: map[pool.Tier]pool.TierModel{
+			pool.TierVolume: {Model: "particle/particle-1", DailyBudgetUSD: 1, RunCapUSD: 0.10,
+				Prices: pool.Prices{InputPerMTok: 0.25, CachedInputPerMTok: 0.03, OutputPerMTok: 1}},
+			pool.TierBrain: {Model: "openai/gpt-6.2-sol", DailyBudgetUSD: 5, RunCapUSD: 1, Prices: price},
+		},
+		Priority: 1, MaxConcurrent: 3, DailyBudget: 6, TotalBudget: 600,
+	}
+}
+
+// estimatedPrices are rough dollar prices per million tokens, used only to
+// estimate spending for providers that bill per token. They are labelled as
+// estimates to the person.
+var estimatedPrices = map[Kind]pool.Prices{
+	OpenAIKey: {InputPerMTok: 2, CachedInputPerMTok: 0.5, OutputPerMTok: 8},
+	ClaudeKey: {InputPerMTok: 3, CachedInputPerMTok: 0.3, OutputPerMTok: 15},
+	Gateway:   {InputPerMTok: 1, CachedInputPerMTok: 0.25, OutputPerMTok: 4},
+}
+
+// addGateway connects a provider reached through the OpenAI chat protocol:
+// one key, one account that serves both kinds of work.
+func addGateway(r *roster, p Provider, c Connection, saved *Saved, set func(name, value string)) error {
+	if len(c.Keys) != 1 {
+		return errors.New("this provider takes exactly one key")
+	}
+	address := orDefault(c.Address, p.DefaultAddress)
+	if _, err := cleanAddress(address); err != nil {
+		return err
+	}
+	model := orDefault(c.Model, p.DefaultModel)
+	if model == "" {
+		return errors.New("a model name is needed, for example deepseek-chat")
+	}
+	daily := c.DailyBudgetUSD
+	if daily <= 0 {
+		daily = defaultDailyUSD
+	}
+
+	prefix := strings.ReplaceAll(string(c.Kind), "-key", "")
+	used := r.ids()
+	n := 1
+	for used[fmt.Sprintf("%s_%d", prefix, n)] {
+		n++
+	}
+	id := fmt.Sprintf("%s_%d", prefix, n)
+	keyName := fmt.Sprintf("%s_KEY_%d", strings.ToUpper(prefix), n)
+	set(keyName, strings.TrimSpace(c.Keys[0]))
+
+	tier := pool.TierModel{Model: model, Prices: estimatedPrices[c.Kind]}
+	err := r.add("accounts", account{
+		ID: id, ProviderType: pool.ProviderOpenAICompatible, BaseURL: strings.TrimRight(address, "/"), APIKeyEnv: keyName,
+		Tiers:    map[pool.Tier]pool.TierModel{pool.TierVolume: tier, pool.TierBrain: tier},
+		Priority: 1, MaxConcurrent: 3, DailyBudget: daily, TotalBudget: daily * totalPerDaily,
+	})
+	if err != nil {
+		return err
+	}
+	saved.Accounts = append(saved.Accounts, id)
+	saved.Notes = append(saved.Notes, fmt.Sprintf(
+		"Prices for %s are estimates (input $%.2f, output $%.2f per million tokens). Correct them in swarm/seats.yaml so the spending numbers are exact.",
+		id, tier.Prices.InputPerMTok, tier.Prices.OutputPerMTok))
+	return nil
+}
+
+// addSeats adds subscription seats: logins of the provider's own program. They
+// are "reserve" seats, which Atrui uses for every kind of work.
+func addSeats(r *roster, p Provider, c Connection, saved *Saved) error {
+	count := c.Seats
+	if count <= 0 {
+		count = 1
+	}
+	provider := pool.ProviderCodex
+	prefix := "codex"
+	if c.Kind == ClaudeSubscription {
+		provider, prefix = pool.ProviderClaude, "claude"
+	}
+	used := r.ids()
+	n := 0
+	for added := 0; added < count; {
+		n++
+		id := fmt.Sprintf("%s-%d", prefix, n)
+		if used[id] {
+			continue
+		}
+		if err := r.add("seats", seat{ID: id, Role: pool.RoleReserve, Provider: provider, Home: "~/.atrui/seats/" + id}); err != nil {
+			return err
+		}
+		saved.Seats = append(saved.Seats, id)
+		added++
+	}
+	saved.Notes = append(saved.Notes,
+		"Seats are used only while no pay-per-use account is connected. Sign each seat in with: atrui seats login <seat>")
+	return nil
+}
+
+func orDefault(value, fallback string) string {
+	if strings.TrimSpace(value) != "" {
+		return strings.TrimSpace(value)
+	}
+	return fallback
+}
