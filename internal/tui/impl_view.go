@@ -56,7 +56,10 @@ func (m model) View() string {
 	if !m.loaded {
 		body = mutedStyle.Render("Loading…")
 	} else if m.loadErr != nil {
-		body = crimsonStyle.Render("✗ ") + "Could not read Atrui's status: " + m.loadErr.Error()
+		body = crimsonStyle.Render("✗ ") + "Atrui cannot read its status right now. It keeps trying; press ctrl+d for details."
+		if m.details {
+			body += "\n\n" + mutedStyle.Render(clip(strings.Join(strings.Fields(m.loadErr.Error()), " "), m.width-4))
+		}
 	}
 	// The body gets whatever height the header, prompt and footer leave.
 	bottom := m.bottom()
@@ -126,6 +129,9 @@ func (m model) bottom() string {
 			mark = crimsonStyle.Render("✗ ")
 		}
 		lines = append(lines, clip(mark+m.flash, m.width))
+		if m.details && m.flashRaw != "" {
+			lines = append(lines, mutedStyle.Render(clip("  "+strings.Join(strings.Fields(m.flashRaw), " "), m.width)))
+		}
 	}
 	lines = append(lines, mutedStyle.Width(m.width).Render(m.help()))
 	lines = append(lines, mutedStyle.Render(creditLine(m.width)))
