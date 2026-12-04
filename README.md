@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/images/logo.svg" alt="Atrui" width="96" height="96"></p>
+
 # Atrui
 
 **Tell it what you want built. It plans the work, builds it, tests it and
@@ -332,3 +334,8 @@ Start it without the full screen (for logs and servers) with
   and the commands agents use.
 - Built for every platform with `CGO_ENABLED=0`: Linux, macOS and Windows.
 - MIT licensed. See [LICENSE](LICENSE).
+
+---
+
+[Star this on GitHub](https://github.com/koryei/atrui) · Made by Aarav Banshiwala
+/ Koryei · [koryei.tech](https://koryei.tech) · [aarav.wtf](https://aarav.wtf)

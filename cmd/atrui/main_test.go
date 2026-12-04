@@ -101,6 +101,12 @@ func TestUsageMistakesExitWithTwo(t *testing.T) {
 	if code, stdout, _ := runCLI(t, "help"); code != 0 || !strings.Contains(stdout, "Commands:") {
 		t.Errorf("help: code %d, output %q", code, stdout)
 	}
+	_, stdout, _ := runCLI(t, "help")
+	for _, want := range []string{"Star this on GitHub", "Made by Aarav Banshiwala / Koryei", "koryei.tech", "aarav.wtf"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("help lacks the credit line part %q", want)
+		}
+	}
 }
 
 // syncBuffer lets the test read output while serve is still writing it.

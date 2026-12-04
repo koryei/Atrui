@@ -92,6 +92,7 @@ func newMux(provider StatusProvider, opts Options) http.Handler {
 func newMuxWith(provider StatusProvider, opts Options, stopStreams <-chan struct{}) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", serveIndex)
+	mux.HandleFunc("GET /fonts/{file}", serveFont)
 	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) {
 		serveStatus(w, r, provider)
 	})

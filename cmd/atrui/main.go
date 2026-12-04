@@ -41,6 +41,9 @@ Used by the workers themselves (they talk to the running program):
 In your goal you can mention @file paths and web links to attach them.
 Every command accepts --dir <folder> to point at another project.
 Run "atrui <command> -h" for a command's own flags.
+
+Star this on GitHub: https://github.com/koryei/atrui
+Made by Aarav Banshiwala / Koryei - koryei.tech - aarav.wtf
 `
 
 // command is the shape every subcommand shares.

@@ -151,7 +151,7 @@ func (m model) orchestratorBar(sw web.SwarmView, agents []web.SwarmAgentView) st
 			working++
 		}
 	}
-	mode := greenStyle.Render("● LIVE")
+	mode := emeraldStyle.Render("● LIVE")
 	if m.replaySpeed > 0 {
 		mode = amberStyle.Render(fmt.Sprintf("▶ REPLAY %dx", m.replaySpeed))
 		if !m.replayAt.IsZero() {
@@ -235,7 +235,7 @@ func (m model) pane(sw web.SwarmView, a web.SwarmAgentView, width int) string {
 
 	file := mutedStyle.Render("▸ no file yet")
 	if path, added, removed, ok := activeFile(a); ok {
-		counts := greenStyle.Render(fmt.Sprintf("+%d", added)) + " " + redStyle.Render(fmt.Sprintf("−%d", removed))
+		counts := emeraldStyle.Render(fmt.Sprintf("+%d", added)) + " " + emberStyle.Render(fmt.Sprintf("−%d", removed))
 		file = "▸ " + clip(path, max(inner-2-lipgloss.Width(counts)-1, 4)) + " " + counts
 	}
 	lines := []string{
@@ -244,7 +244,7 @@ func (m model) pane(sw web.SwarmView, a web.SwarmAgentView, width int) string {
 		file,
 		clip(a.Step, inner),
 		mutedStyle.Render(elapsedAt(a, m.clock())+"  "+fmt.Sprintf("$%.2f", a.CostUSD)) + "  " +
-			greenStyle.Render(fmt.Sprintf("+%d", a.Added)) + " " + redStyle.Render(fmt.Sprintf("−%d", a.Removed)),
+			emeraldStyle.Render(fmt.Sprintf("+%d", a.Added)) + " " + emberStyle.Render(fmt.Sprintf("−%d", a.Removed)),
 	}
 	for _, line := range paneNotes(sw, a, paneLines-len(lines)) {
 		lines = append(lines, clip(line, inner))
@@ -279,7 +279,7 @@ func paneNotes(sw web.SwarmView, a web.SwarmAgentView, room int) []string {
 		}
 		switch {
 		case c.Project == a.Project && c.From == a.Name:
-			notes = append(notes, amberStyle.Render("→ ")+c.To+mutedStyle.Render(": "+c.Text))
+			notes = append(notes, cyanStyle.Render("→ ")+c.To+mutedStyle.Render(": "+c.Text))
 		case c.Project == a.Project && c.To == a.Name:
 			notes = append(notes, amberStyle.Render("← ")+c.From+mutedStyle.Render(": "+c.Text))
 		}
@@ -339,9 +339,9 @@ func elapsedAt(a web.SwarmAgentView, now time.Time) string {
 func agentGlyph(state string) string {
 	switch state {
 	case "done":
-		return greenStyle.Render("●")
+		return emeraldStyle.Render("●")
 	case "stopped":
-		return redStyle.Render("✗")
+		return emberStyle.Render("✗")
 	}
 	return amberStyle.Render("◐")
 }
@@ -359,7 +359,7 @@ func (m model) collabFeed(sw web.SwarmView) string {
 			break
 		}
 		b.WriteString(mutedStyle.Render(c.At.Local().Format("15:04:05")) + " " +
-			clip(fmt.Sprintf("%s %s %s: %s", c.From, mutedStyle.Render("→"), c.To, c.Text), m.width-10) + "\n")
+			clip(fmt.Sprintf("%s %s %s: %s", c.From, cyanStyle.Render("→"), c.To, c.Text), m.width-10) + "\n")
 		shown++
 	}
 	if shown == 0 {

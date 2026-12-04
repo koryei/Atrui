@@ -39,3 +39,27 @@ func TestBuildPrefixNeedsConfiguredRulesFile(t *testing.T) {
 		t.Fatal("a configured rules path that does not exist must be an error")
 	}
 }
+
+// A project's BRAND_KIT.md is part of the frozen prefix, after the spec, so
+// every gateway worker builds interfaces with the same tokens.
+func TestBuildPrefixCarriesTheBrandKit(t *testing.T) {
+	root := t.TempDir()
+	os.WriteFile(filepath.Join(root, "SPEC.md"), []byte("the spec"), 0o644)
+	os.WriteFile(filepath.Join(root, "BRAND_KIT.md"), []byte("amber is the only accent"), 0o644)
+	rules := filepath.Join(root, "rules.md")
+	os.WriteFile(rules, []byte("be tidy"), 0o644)
+
+	with, err := buildPrefix(root, rules, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(with, "amber is the only accent") || strings.Index(with, "the spec") > strings.Index(with, "amber is the only accent") {
+		t.Error("BRAND_KIT.md must be in the prefix, after SPEC.md")
+	}
+
+	os.Remove(filepath.Join(root, "BRAND_KIT.md"))
+	without, err := buildPrefix(root, rules, nil)
+	if err != nil || strings.Contains(without, "amber is the only accent") {
+		t.Errorf("a project with no BRAND_KIT.md must not get one (err %v)", err)
+	}
+}

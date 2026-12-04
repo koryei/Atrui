@@ -344,3 +344,35 @@ func TestNothingOverflowsAtNarrowAndWideWidths(t *testing.T) {
 		}
 	}
 }
+
+// The terminal header is the brand's mark: a diamond and the name, the
+// same wordmark the dashboard and atrui.tech show.
+func TestHeaderCarriesTheBrandMark(t *testing.T) {
+	m := loaded(t, &fakeSource{status: sample()})
+	if first := strings.SplitN(m.View(), "\n", 2)[0]; !strings.Contains(first, "◈ Atrui") {
+		t.Errorf("header lacks the brand mark: %q", first)
+	}
+}
+
+// Every screen ends with the star request and the credit, and a narrow
+// terminal drops the web addresses before it drops the star request.
+func TestEveryViewEndsWithTheStarAndCreditLine(t *testing.T) {
+	m := loaded(t, &fakeSource{status: sample()})
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	for _, digit := range []string{"1", "2", "3", "4"} {
+		m, _ = key(m, digit)
+		last := m.View()
+		last = last[strings.LastIndex(last, "\n")+1:]
+		for _, want := range []string{"Star this on GitHub", "Made by Aarav Banshiwala / Koryei", "koryei.tech", "aarav.wtf"} {
+			if !strings.Contains(last, want) {
+				t.Errorf("view %s: last line %q lacks %q", digit, last, want)
+			}
+		}
+	}
+	for _, w := range []int{80, 50, 30, 24} {
+		line := creditLine(w)
+		if !strings.Contains(line, "Star this on GitHub") || lipgloss.Width(line) > w {
+			t.Errorf("width %d: credit line %q", w, line)
+		}
+	}
+}
