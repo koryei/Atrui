@@ -18,6 +18,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -162,6 +163,9 @@ type ThreadView struct {
 	State   string     `json:"state"`
 	Created time.Time  `json:"created,omitzero"`
 	Tasks   []TaskView `json:"tasks"`
+	// Frames is how many moments of this goal's build were saved. When it is
+	// above zero the page offers "Replay build".
+	Frames int `json:"frames,omitempty"`
 }
 
 // TaskView is one small piece of a goal.
@@ -353,12 +357,64 @@ type Actions interface {
 	Diff(ctx context.Context, sha string) (string, error)
 }
 
+// ReplayView is one goal's build laid out for the replay player.
+type ReplayView struct {
+	Goal  ReplayGoal `json:"goal"`
+	Tasks []TaskView `json:"tasks"`
+	// DurationMS is the length of the replay at 1x, in milliseconds. Long
+	// pauses in the real build are already shortened.
+	DurationMS int64         `json:"duration_ms"`
+	Frames     []ReplayFrame `json:"frames"`
+}
+
+// ReplayGoal says which goal a replay is of.
+type ReplayGoal struct {
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Project string `json:"project,omitempty"`
+	State   string `json:"state"`
+}
+
+// ReplayFrame is one moment of the build, placed AtMS milliseconds after the
+// start. Kind is one of plan, planned, spawn, collab, file, test_start, test,
+// step, finish, merged, failed or completed. A frame holds words and numbers,
+// never code.
+type ReplayFrame struct {
+	AtMS    int64  `json:"at_ms"`
+	Kind    string `json:"kind"`
+	Project string `json:"project,omitempty"`
+	Ticket  string `json:"ticket,omitempty"`
+	Agent   string `json:"agent,omitempty"`
+	Role    string `json:"role,omitempty"`
+	Model   string `json:"model,omitempty"`
+	From    string `json:"from,omitempty"`
+	To      string `json:"to,omitempty"`
+	Text    string `json:"text,omitempty"`
+	Path    string `json:"path,omitempty"`
+	Added   int    `json:"added,omitempty"`
+	Removed int    `json:"removed,omitempty"`
+	Count   int    `json:"count,omitempty"`
+	OK      bool   `json:"ok,omitempty"`
+	Tail    string `json:"tail,omitempty"`
+}
+
+// ErrNotFound is what a feed returns for a goal it knows nothing about.
+var ErrNotFound = errors.New("not found")
+
+// ReplayFeed supplies the "Replay build" player. It is optional.
+type ReplayFeed interface {
+	// Replay returns the saved build of a goal, or ErrNotFound.
+	Replay(ctx context.Context, goal string) (ReplayView, error)
+}
+
 // Options are the optional parts of a dashboard.
 type Options struct {
 	Access  Access
 	Actions Actions
 	// Swarm, when set, turns on the live swarm stream at /api/swarm/stream.
 	Swarm SwarmFeed
+	// Replay, when set, turns on /api/goals/{id}/replay.
+	Replay ReplayFeed
 }
 
 // Server is a running dashboard.
