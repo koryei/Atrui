@@ -122,7 +122,7 @@ func (r *ticketRun) runOnAccount(ctx context.Context) bool {
 			r.agentNote = strings.TrimSpace(res.Summary + " " + tailOf(res.Output, 400))
 			r.publishUsage(res)
 			o.logf("ticket %s: agent finished on %s: %d requests, %d tokens in, %d out, $%.4f (%s)",
-				t.ID, r.holder(), r.turns, res.Usage.PromptTokens, res.Usage.CompletionTokens, r.spent, shorten(firstLine(res.Summary), 300))
+				t.ID, r.holder(), r.turns, res.Usage.PromptTokens, res.Usage.CompletionTokens, r.spent, shorten(firstLine(res.Summary), 600))
 			return true
 		case res.Tripped != "":
 			r.stopRunaway(res.Tripped)

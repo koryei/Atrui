@@ -290,6 +290,8 @@ func fetchChangesExcept(ctx context.Context, c *arClient, runID, root string, sc
 		switch {
 		case rel == contextFileName || hidden(rel):
 			continue
+		case strings.HasPrefix(rel, "inputs/") && !toolbox.inScope(rel):
+			continue // AgentRun's own copies of the files Atrui sent up; not the agent's work
 		case !toolbox.inScope(rel) || slices.Contains(unsent, rel):
 			report.ignored = append(report.ignored, rel)
 			continue

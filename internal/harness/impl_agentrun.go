@@ -109,6 +109,9 @@ type agentRunJob struct {
 	cap    RunReservation // set once money is reserved
 	agent  string         // the id AgentRun gave the agent; runs are started on this
 	last   arRun          // the run as last read; empty until it starts
+
+	settleReads  int           // reads made while waiting for the charge to settle
+	settleWaited time.Duration // how long that took
 }
 
 func (a *agentRunAdapter) newJob(req Request) (*agentRunJob, error) {
@@ -435,7 +438,9 @@ func (j *agentRunJob) settleAnd(ctx context.Context, res Result, err error) (Res
 		if run.Cost.ChargeState != nil {
 			state = *run.Cost.ChargeState
 		}
-		res.Summary += fmt.Sprintf(" (AgentRun had not settled the charge in time: it still showed $%.4f, %s; the full cap was booked)", *run.Cost.USD, state)
+		// First in the summary, so it is the part of a long line that is read.
+		res.Summary = fmt.Sprintf("[charge not settled after %d reads over %s: AgentRun still showed $%.4f, %s; the full cap was booked] ",
+			j.settleReads, j.settleWaited.Round(time.Second), *run.Cost.USD, state) + res.Summary
 	}
 	booked, settleErr := j.cap.SettleRun(cost, usage)
 	if settleErr != nil {
@@ -653,7 +658,9 @@ func (j *agentRunJob) awaitSettled(ctx context.Context) arRun {
 	if run.RunID == "" || run.Cost.final() {
 		return run
 	}
-	deadline := time.Now().Add(j.a.settleWait)
+	began := time.Now()
+	defer func() { j.settleWaited = time.Since(began) }()
+	deadline := began.Add(j.a.settleWait)
 	for time.Now().Before(deadline) {
 		select {
 		case <-ctx.Done():
@@ -661,6 +668,7 @@ func (j *agentRunJob) awaitSettled(ctx context.Context) arRun {
 		case <-time.After(j.a.settleEvery):
 		}
 		next, err := j.client.getRun(ctx, run.RunID)
+		j.settleReads++
 		if err != nil {
 			continue
 		}
