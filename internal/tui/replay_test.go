@@ -198,3 +198,13 @@ func TestTheControlRoomStaysInsideTheTerminalAtEveryWidth(t *testing.T) {
 		}
 	}
 }
+
+func TestAReplayedEditWithoutWordsStillSaysWhatTheAgentDid(t *testing.T) {
+	st, t0 := replaySample()
+	view := replayView(st.Swarm, t0.Add(55*time.Second))
+	for _, a := range view.Agents {
+		if a.Name == "Worker T-2" && a.Step != "Wrote web/login.css" {
+			t.Errorf("an edit with no text should read as the file written, got %q", a.Step)
+		}
+	}
+}

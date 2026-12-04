@@ -172,6 +172,9 @@ func replayAgent(a web.SwarmAgentView, t, windowEnd time.Time) web.SwarmAgentVie
 	if n := len(stream); n > 0 {
 		last := stream[n-1]
 		a.Step = last.Text
+		if a.Step == "" && last.Path != "" {
+			a.Step = "Wrote " + last.Path // an edit has a path but may carry no words
+		}
 		if last.Kind == "check" && !last.Done {
 			a.State = "testing"
 		}
