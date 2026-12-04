@@ -240,7 +240,7 @@
       task.dataset.state = "queued";
     });
     if (goalMeta) goalMeta.textContent = "planning";
-    if (goalBar) goalBar.style.width = "0%";
+    if (goalBar) setBar(goalBar, 0);
     if (goal) goal.dataset.state = "planning";
     if (typed) typed.textContent = "";
     if (prompt) prompt.classList.remove("is-sending");
@@ -253,7 +253,7 @@
       task.dataset.state = "done";
     });
     if (goalMeta) goalMeta.textContent = "shipped";
-    if (goalBar) goalBar.style.width = "100%";
+    if (goalBar) setBar(goalBar, 100);
     if (goal) goal.dataset.state = "done";
   }
 
@@ -273,11 +273,11 @@
       if (goal) goal.dataset.state = "running";
       addFeedLine(FEED_LINES[0]);
       setTask(0, "done");
-      if (goalBar) goalBar.style.width = "18%";
+      if (goalBar) setBar(goalBar, 18);
     });
     at(1850, () => {
       setTask(1, "done");
-      if (goalBar) goalBar.style.width = "34%";
+      if (goalBar) setBar(goalBar, 34);
     });
     at(2150, () => {
       setTask(2, "running");
@@ -287,7 +287,7 @@
       addFeedLine(FEED_LINES[2]);
       setTask(2, "done");
       setTask(3, "running");
-      if (goalBar) goalBar.style.width = "58%";
+      if (goalBar) setBar(goalBar, 58);
     });
     at(4000, () => addFeedLine(FEED_LINES[3]));
     at(4700, () => addFeedLine(FEED_LINES[4]));
@@ -296,11 +296,11 @@
       addFeedLine(FEED_LINES[6]);
       setTask(3, "done");
       setTask(4, "running");
-      if (goalBar) goalBar.style.width = "82%";
+      if (goalBar) setBar(goalBar, 82);
     });
     at(7100, () => {
       setTask(4, "done");
-      if (goalBar) goalBar.style.width = "100%";
+      if (goalBar) setBar(goalBar, 100);
       if (goalMeta) goalMeta.textContent = "done";
       if (goal) goal.dataset.state = "done";
     });
@@ -352,9 +352,14 @@
     while (log.children.length > 2) log.firstElementChild.remove();
   }
 
+  // Progress bars grow with a transform, so a live update never reflows the page.
+  function setBar(el, percent) {
+    if (el) el.style.transform = "scaleX(" + Math.min(Math.max(percent, 0), 100) / 100 + ")";
+  }
+
   function setAgentBar(key, percent) {
     const bar = agentPart(key, "bar");
-    if (bar) bar.style.width = percent + "%";
+    setBar(bar, percent);
   }
 
   function addMessage(message) {
