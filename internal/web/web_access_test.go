@@ -99,7 +99,7 @@ func TestTheOwnerAtTheMachineNeedsNoInvite(t *testing.T) {
 
 	resp, _ := do(t, "POST", base+"/api/goals", "", `{"text":"build a login page"}`, false, nil)
 
-	if resp.StatusCode != http.StatusAccepted || len(actions.goals) != 1 || actions.by[0] != "owner" {
+	if resp.StatusCode != http.StatusAccepted || len(actions.goals) != 1 || actions.by[0] != "Owner" {
 		t.Errorf("status %d, goals %v by %v", resp.StatusCode, actions.goals, actions.by)
 	}
 }
@@ -123,7 +123,7 @@ func TestACollaboratorCanAddGoalsAndIsRecordedAsSuch(t *testing.T) {
 
 	resp, _ := do(t, "POST", base+"/api/goals", "collab-token", `{"text":"add dark mode"}`, true, nil)
 
-	if resp.StatusCode != http.StatusAccepted || len(actions.goals) != 1 || actions.by[0] != "collaborator" {
+	if resp.StatusCode != http.StatusAccepted || len(actions.goals) != 1 || actions.by[0] != "Collaborator" {
 		t.Errorf("status %d, goals %v by %v", resp.StatusCode, actions.goals, actions.by)
 	}
 }
