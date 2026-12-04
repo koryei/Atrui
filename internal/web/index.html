@@ -23,6 +23,10 @@
     color-scheme: dark;
   }
   * { box-sizing: border-box; }
+  /* Live numbers (timers, counters, $ meters) must never move the layout.
+     Many rules below use the "font" shorthand, which resets tabular figures,
+     so this one rule is marked important to win over all of them. */
+  *, *::before, *::after { font-variant-numeric: tabular-nums !important; }
   html { -webkit-text-size-adjust: 100%; }
   body { margin: 0; background: var(--obsidian); color: var(--text); font: 15px/1.5 var(--sans); font-variant-numeric: tabular-nums; }
   button, textarea { font: inherit; color: inherit; }
@@ -524,7 +528,7 @@
         if (!res.ok) throw new Error(body.error || "That did not work.");
         state.said[t.id] = { kind: "good", text: body.message || "Done." };
       } catch (err) {
-        state.said[t.id] = { kind: "bad", text: err.message };
+        state.said[t.id] = { kind: "bad", text: plainError(err) };
       }
       poll();
     });
@@ -982,6 +986,10 @@
     drawHeader(s); drawGoals(s); drawFeed(s); drawProviders(s); drawProjects(s); drawSwarm(); drawCompose();
   }
 
+  // A failed request throws the browser's own wording ("Failed to fetch"); the
+  // page says it in plain words instead. Messages the server wrote are kept.
+  const plainError = (err) => (err instanceof TypeError ? "Atrui could not be reached. Try again in a moment." : err.message);
+
   function drawLive() {
     const live = $("live"), banner = $("banner");
     if (state.failures === 0) { live.className = "status passed"; live.textContent = "● Live"; banner.hidden = true; return; }
@@ -1026,7 +1034,7 @@
       goal.value = ""; fit(); say("Got it. Planning the tasks now.", "good");
       state.open = null; poll();
     } catch (err) {
-      say(err.message, "bad");
+      say(plainError(err), "bad");
     } finally {
       send.disabled = false;
     }
@@ -1055,7 +1063,7 @@
       }
       body.replaceChildren(pre);
     } catch (err) {
-      body.replaceChildren(h("p", { class: "dlg-msg", text: err.message }));
+      body.replaceChildren(h("p", { class: "dlg-msg", text: plainError(err) }));
     }
   }
   $("closeChanges").addEventListener("click", () => $("changes").close());
