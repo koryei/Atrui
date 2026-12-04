@@ -291,7 +291,8 @@ type fakeRunMeter struct {
 	settled   []float64 // every cost booked
 	usages    []Usage
 	cancelled int
-	booked    float64 // what has really been spent
+	parked    map[string]float64 // run id -> the cap held for it
+	booked    float64            // what has really been spent
 }
 
 func newRunMeter(t *testing.T, room float64) *fakeRunMeter {
@@ -330,6 +331,21 @@ func (r *fakeRunReservation) SettleRun(cost float64, u Usage) (float64, error) {
 	r.m.usages = append(r.m.usages, u)
 	r.m.booked += cost
 	return cost, nil
+}
+
+func (r *fakeRunReservation) Park(ref string, u Usage) error {
+	r.m.mu.Lock()
+	defer r.m.mu.Unlock()
+	if r.done {
+		r.m.t.Errorf("a reservation was parked after it was already finished")
+	}
+	r.done = true
+	if r.m.parked == nil {
+		r.m.parked = map[string]float64{}
+	}
+	r.m.parked[ref] = r.cap // the cap stays held: room is not given back
+	r.m.usages = append(r.m.usages, u)
+	return nil
 }
 
 func (r *fakeRunReservation) Cancel() {

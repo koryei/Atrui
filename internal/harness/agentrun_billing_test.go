@@ -52,15 +52,25 @@ func TestAgentRunBooksNothingWhenTheChargeIsReleased(t *testing.T) {
 	}
 }
 
-func TestAgentRunBooksTheFullCapWhenTheChargeNeverSettles(t *testing.T) {
+// The ticket must not wait for AgentRun to settle: the cap stays held and the
+// run is parked, to be settled later from AgentRun's own figure.
+func TestAgentRunParksTheCapWhenTheChargeIsStillHeld(t *testing.T) {
 	f := newFakeAgentRun(t)
 	f.onPoll = func(int) map[string]any { return runWithCost("held", 0.5) }
 	meter := newRunMeter(t, 5)
 
 	res := mustRun(t, quickAdapter(), agentRunRequest(f, meter, ticketFolder(t)))
 
-	if !slices.Equal(meter.settled, []float64{0.5}) {
-		t.Errorf("settled = %v, want the full 0.5 cap: the charge never settled", meter.settled)
+	if len(meter.settled) != 0 || len(meter.parked) != 1 {
+		t.Errorf("settled = %v, parked = %v, want nothing settled and the run parked", meter.settled, meter.parked)
+	}
+	for ref, held := range meter.parked {
+		if ref == "" || held != 0.5 {
+			t.Errorf("parked %q with %v, want a named run holding the full 0.5 cap", ref, held)
+		}
+	}
+	if !res.ChargePending || res.CostUSD != 0.5 {
+		t.Errorf("ChargePending = %v, cost = %v, want pending with the cap as the cost for now", res.ChargePending, res.CostUSD)
 	}
 	if !strings.HasPrefix(res.Summary, "[charge not settled after ") || !strings.Contains(res.Summary, "held") {
 		t.Errorf("summary = %q, want the unsettled charge named first, with the state AgentRun showed", res.Summary)
@@ -225,8 +235,8 @@ func TestAnEditMadeToAnInputsCopyComesBackAsTheRealFile(t *testing.T) {
 	}
 }
 
-// While the charge is held AgentRun may show no figure at all (null). The full
-// cap is booked then, and the log must say exactly what was seen.
+// While the charge is held AgentRun may show no figure at all (null). The cap
+// stays held then, and the log must say exactly what was seen.
 func TestAgentRunExplainsAnUnknownHeldCharge(t *testing.T) {
 	f := newFakeAgentRun(t)
 	f.onPoll = func(int) map[string]any { return runWithCost("held", nil) }
@@ -234,10 +244,38 @@ func TestAgentRunExplainsAnUnknownHeldCharge(t *testing.T) {
 
 	res := mustRun(t, quickAdapter(), agentRunRequest(f, meter, ticketFolder(t)))
 
-	if !slices.Equal(meter.settled, []float64{0.5}) {
-		t.Errorf("settled = %v, want the full 0.5 cap", meter.settled)
+	if len(meter.parked) != 1 {
+		t.Errorf("parked = %v, want the run parked with its cap", meter.parked)
 	}
 	if !strings.HasPrefix(res.Summary, "[charge not settled after ") || !strings.Contains(res.Summary, "usd=null charge_state=held") {
 		t.Errorf("summary = %q, want the unknown held charge spelled out", res.Summary)
+	}
+}
+
+// CheckCharge is what settles a parked run later: it must call a held charge
+// not final yet, and give the real figure (or zero for a release) once it is.
+func TestCheckChargeReportsWhenAndWhatAgentRunSettled(t *testing.T) {
+	cases := []struct {
+		name      string
+		run       map[string]any
+		wantFinal bool
+		wantUSD   float64
+	}{
+		{"still held", runWithCost("held", nil), false, 0},
+		{"settled", runWithCost("settled", 0.059058), true, 0.059058},
+		{"released", runWithCost("released", nil), true, 0},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFakeAgentRun(t)
+			f.onPoll = func(int) map[string]any { return c.run }
+
+			got, err := CheckCharge(t.Context(), f.endpoint(), testKey, "run_1")
+
+			must(t, err)
+			if got.Final != c.wantFinal || got.USD != c.wantUSD || got.Seen == "" {
+				t.Errorf("charge = %+v, want final=%v usd=%v and a description", got, c.wantFinal, c.wantUSD)
+			}
+		})
 	}
 }

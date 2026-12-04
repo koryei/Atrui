@@ -57,6 +57,11 @@ func serveFleet(ctx context.Context, a *app, dir string, opts fleetOptions, cfg 
 
 	runCtx, finished := context.WithCancel(ctx)
 	defer finished()
+	// Runs that ended before AgentRun said what they cost are settled in the
+	// background, and once more on the way out, so a short run (--once) does
+	// not leave its caps booked until the next start.
+	charges := newChargeReconciler(a.pool, a.pool.ListAccounts, stdout)
+	go charges.run(runCtx)
 	loopErr := make(chan error, 1)
 	go func() {
 		defer finished()
@@ -72,6 +77,10 @@ func serveFleet(ctx context.Context, a *app, dir string, opts fleetOptions, cfg 
 	}
 	<-runCtx.Done()
 	err = <-loopErr
+
+	finalCtx, stopFinal := context.WithTimeout(context.Background(), 20*time.Second)
+	defer stopFinal()
+	charges.settleAll(finalCtx)
 
 	stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
