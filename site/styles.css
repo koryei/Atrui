@@ -1565,6 +1565,84 @@ svg {
   background: var(--emerald);
 }
 
+.worktrees {
+  flex: 0 0 auto;
+  margin-top: 12px;
+}
+
+.wt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 18px;
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.wt-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.wt {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.015);
+}
+
+.wt-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wt-name {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  color: var(--text-2);
+}
+
+.wt-state {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 7px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--amber);
+}
+
+.wt-state.ok {
+  color: var(--emerald);
+}
+
+.wt-branch {
+  margin-top: 3px;
+  font-family: var(--mono);
+  font-size: 7.5px;
+  color: var(--dim);
+}
+
+.wt-files {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: 5px;
+  font-family: var(--mono);
+  font-size: 7.5px;
+  color: var(--muted);
+}
+
+.wt-files b {
+  color: var(--emerald);
+  font-weight: 400;
+}
+
 /* --------------------------------------------------------------------------
    Motion
    -------------------------------------------------------------------------- */
