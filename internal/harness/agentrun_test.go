@@ -21,6 +21,7 @@ func quickAdapter() *agentRunAdapter {
 	a.pollMin, a.pollMax = time.Millisecond, 5*time.Millisecond
 	a.filesWait, a.cancelWait = 2*time.Second, 2*time.Second
 	a.retry = retryPolicy{retries: 3, base: time.Millisecond, max: 5 * time.Millisecond}
+	a.settleWait, a.settleEvery = 60*time.Millisecond, 2*time.Millisecond
 	return a
 }
 
@@ -432,6 +433,9 @@ func TestAgentRunSaysToCheckTheKeyWhenItIsRefused(t *testing.T) {
 
 	if res.Success || !strings.Contains(res.Summary, "check the account's key") {
 		t.Errorf("summary = %q", res.Summary)
+	}
+	if !res.KeyRefused {
+		t.Error("a refused key must be reported as such, so the account can rest instead of failing the ticket")
 	}
 }
 

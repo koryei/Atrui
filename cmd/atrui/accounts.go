@@ -87,6 +87,21 @@ func checkAccountsReady(accounts []pool.Account) error {
 	return fmt.Errorf("API accounts are not ready (copy .env.example to .env and fill it in):\n  - %s", strings.Join(problems, "\n  - "))
 }
 
+// placeholderWarnings lists the accounts whose key is still the placeholder
+// copied from .env.example. They are not an error (you may be starting with
+// one real key): AgentRun refuses them, and the account then rests for an hour
+// instead of failing tickets.
+func placeholderWarnings(accounts []pool.Account) []string {
+	var out []string
+	for _, a := range accounts {
+		if strings.HasPrefix(os.Getenv(a.APIKeyEnv), "REPLACE_WITH") {
+			out = append(out, fmt.Sprintf("%s is still the placeholder in .env, so %s will be refused and rest", a.APIKeyEnv, a.ID))
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // defaultMaxWorkers is the most tickets run at once by default: a "burst wave"
 // across the accounts. Tests are limited separately (see testGate), so more
 // workers than test places is fine: workers mostly wait for the AI service.

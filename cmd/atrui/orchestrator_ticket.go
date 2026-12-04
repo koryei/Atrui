@@ -36,6 +36,10 @@ type ticketRun struct {
 	// failedCheck is the agent's last unfixed failing check, if any. A merge
 	// is refused while it is set.
 	failedCheck string
+	// agentNote is what the agent run reported when it finished: how many files
+	// came back, and its own closing words. It is shown when the work then fails
+	// to merge, so a person can see what the agent did.
+	agentNote string
 	// holding is true while this run owns the seat or account. After a failed
 	// hot swap the pool has already taken it back, and releasing it a second
 	// time could free it for someone else's job.
@@ -71,7 +75,9 @@ func (r *ticketRun) execute(ctx context.Context) {
 	o, t := r.o, r.ticket
 	o.logf("ticket %s: started on %s", t.ID, r.holder())
 
-	env, err := o.env.CreateEnv(ctx, sandbox.Spec{TicketID: t.ID, FileScope: t.FileScope})
+	// A ticket starts from the branch it will land on. With stage on, that is
+	// stage, so the scope check only sees what the agent itself changed.
+	env, err := o.env.CreateEnv(ctx, sandbox.Spec{TicketID: t.ID, FileScope: t.FileScope, BaseBranch: o.cfg.Stage})
 	switch {
 	case err == nil:
 		r.env = &env
@@ -188,7 +194,11 @@ func (r *ticketRun) merge(ctx context.Context) {
 			r.requeue("interrupted by shutdown")
 			return
 		}
-		r.fail(describeMergeError(err))
+		err = describeMergeError(err)
+		if errors.Is(err, blackboard.ErrNothingToCommit) && r.agentNote != "" {
+			err = fmt.Errorf("%w. The agent run reported: %s", err, shorten(r.agentNote, 700))
+		}
+		r.fail(err)
 		return
 	}
 

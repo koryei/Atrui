@@ -33,6 +33,9 @@ type orchestratorConfig struct {
 	// OutageCooldown is the first rest of an account after AgentRun could not
 	// answer (502, 503, 504); it doubles for each outage in a row.
 	OutageCooldown time.Duration
+	// KeyRefusedCooldown is how long an account rests after the provider
+	// refused its key (401, 403). A wrong key stays wrong, so it is long.
+	KeyRefusedCooldown time.Duration
 	// MaxFailovers is how many times one ticket run may switch to another seat.
 	MaxFailovers int
 	// MaxConcurrentTests is how many acceptance or check commands may run at
@@ -68,6 +71,9 @@ func (c orchestratorConfig) withDefaults() orchestratorConfig {
 	}
 	if c.MaxCooldown <= 0 {
 		c.MaxCooldown = 6 * time.Hour
+	}
+	if c.KeyRefusedCooldown <= 0 {
+		c.KeyRefusedCooldown = defaultKeyRefusedCooldown
 	}
 	if c.OutageCooldown <= 0 {
 		c.OutageCooldown = defaultOutageCooldown

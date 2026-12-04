@@ -29,22 +29,31 @@ type agentRunAdapter struct {
 	client *http.Client
 	agents *agentCache
 
+	limitsMu sync.Mutex
+	limits   map[string]arLimits // by AgentRun address: the limits are the service's, not the key's
+
 	// Timings. They are fields so that tests can make them tiny.
 	pollMin, pollMax time.Duration // how often to look at a run
 	filesWait        time.Duration // how long to wait for a run's files to be copied
 	cancelWait       time.Duration // how long a cancel may take after a shutdown
 	retry            retryPolicy   // how long a call is repeated when AgentRun is unavailable
+	settleWait       time.Duration // how long to wait for AgentRun to settle a run's charge
+	settleEvery      time.Duration // how often to look while waiting
 }
 
 func newAgentRunAdapter() *agentRunAdapter {
 	return &agentRunAdapter{
 		client:     &http.Client{Timeout: 2 * time.Minute},
 		agents:     newAgentCache(),
+		limits:     map[string]arLimits{},
 		pollMin:    500 * time.Millisecond,
 		pollMax:    5 * time.Second,
 		filesWait:  time.Minute,
 		cancelWait: 10 * time.Second,
 		retry:      defaultRetry,
+		// The hosted service has been seen to settle within about a minute.
+		settleWait:  2 * time.Minute,
+		settleEvery: 2 * time.Second,
 	}
 }
 
@@ -100,6 +109,9 @@ type agentRunJob struct {
 	cap    RunReservation // set once money is reserved
 	agent  string         // the id AgentRun gave the agent; runs are started on this
 	last   arRun          // the run as last read; empty until it starts
+
+	settleReads  int           // reads made while waiting for the charge to settle
+	settleWaited time.Duration // how long that took
 }
 
 func (a *agentRunAdapter) newJob(req Request) (*agentRunJob, error) {
@@ -150,6 +162,7 @@ func (j *agentRunJob) run(ctx context.Context) (Result, error) {
 		reservation.Cancel()
 		return failure("could not read the worktree: " + err.Error()), nil
 	}
+	up = up.fitTo(j.a.limitsFor(ctx, j.client).MaxFilesPerRun, j.req.Prompt)
 	fileIDs, inline, err := j.sendFiles(ctx, up)
 	if err != nil {
 		return j.beforeStart(ctx, "send the ticket's files", err)
@@ -265,6 +278,7 @@ func (j *agentRunJob) apiFailure(doing string, err error) Result {
 		res.BudgetExhausted = true
 		res.Summary = "AgentRun says the account is out of credit or at a spending cap: " + api.Message
 	case api.Status == http.StatusUnauthorized || api.Status == http.StatusForbidden:
+		res.KeyRefused = true
 		res.Summary += " (check the account's key)"
 	case j.def.Model != "" && (api.Status == http.StatusBadRequest || api.Status == http.StatusUnprocessableEntity || api.Code == "agent_not_runnable"):
 		res.Summary += fmt.Sprintf(" (the agent asks for the model %q; if the answer names the model, this AgentRun server may not accept a model on an agent)", j.def.Model)
@@ -314,7 +328,7 @@ func (j *agentRunJob) finish(ctx context.Context, run arRun, waitErr error, up u
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			summary = "the run timed out"
 		}
-		return j.settleAnd(failure(summary), interruptedErr(ctx.Err()))
+		return j.settleAnd(ctx, failure(summary), interruptedErr(ctx.Err()))
 	case waitErr != nil:
 		j.stopRemote(run)
 		res = failure(waitErr.Error())
@@ -328,12 +342,12 @@ func (j *agentRunJob) finish(ctx context.Context, run arRun, waitErr error, up u
 	default:
 		res = failure("the run was cancelled on AgentRun")
 	}
-	return j.settleAnd(res, nil)
+	return j.settleAnd(ctx, res, nil)
 }
 
 // bringBack copies the finished files into the worktree.
 func (j *agentRunJob) bringBack(ctx context.Context, run arRun, up uploads) Result {
-	report, err := fetchChanges(ctx, j.client, run.RunID, j.req.WorkDir, j.req.FileScope, j.a.filesWait, j.a.pollMin)
+	report, err := fetchChangesExcept(ctx, j.client, run.RunID, j.req.WorkDir, j.req.FileScope, up.unsent, j.a.filesWait, j.a.pollMin)
 	if err != nil {
 		return failure("the run finished but its files could not be brought back: " + err.Error())
 	}
@@ -352,6 +366,9 @@ func (j *agentRunJob) failedRun(run arRun) Result {
 		return failure("the run failed on AgentRun, which gave no reason")
 	}
 	res := failure(fmt.Sprintf("the run failed on AgentRun (%s): %s", e.Code, e.Message))
+	if len(e.NextAction) > 0 && string(e.NextAction) != "null" {
+		res.Summary += " [AgentRun suggests: " + shorten(string(e.NextAction), 300) + "]"
+	}
 	switch {
 	case e.Code == "insufficient_credits":
 		res.BudgetExhausted = true
@@ -404,14 +421,23 @@ func (j *agentRunJob) stopRemote(run arRun) {
 // settleAnd books the run's cost and completes the result with the figures. It
 // reads them from the run as last seen (j.last). err is passed through, so a
 // shutdown can still be reported after the money was booked.
-func (j *agentRunJob) settleAnd(res Result, err error) (Result, error) {
-	run := j.last
+func (j *agentRunJob) settleAnd(ctx context.Context, res Result, err error) (Result, error) {
+	run := j.awaitSettled(ctx)
 	usage := usageOf(run.Cost.Tokens)
 	// A cost AgentRun does not report is never taken to be zero: the whole cap
 	// is booked instead, which can only over-count.
 	cost := j.cap.MaxCostUSD()
-	if run.Cost.USD != nil {
+	switch {
+	case run.Cost.released():
+		cost = 0 // AgentRun says nothing was charged
+	case run.Cost.USD != nil && run.Cost.final():
 		cost = *run.Cost.USD
+	case run.RunID != "":
+		// The cost never became final (still held, or unknown), so the whole
+		// cap is booked. Said first in the summary, so it is the part of a long
+		// line that is read, with exactly what AgentRun showed.
+		res.Summary = fmt.Sprintf("[charge not settled after %d reads over %s: AgentRun showed %s; the full cap was booked] ",
+			j.settleReads, j.settleWaited.Round(time.Second), run.Cost.describe()) + res.Summary
 	}
 	booked, settleErr := j.cap.SettleRun(cost, usage)
 	if settleErr != nil {
@@ -456,6 +482,7 @@ func runInput(req Request, up uploads, inline bool) string {
 	switch {
 	case inline:
 		b.WriteString(inlineFiles(up))
+		b.WriteString(unsentNote(up))
 	case len(up.scoped) > 0 || len(up.context) > 0:
 		if len(up.scoped) > 0 {
 			names := make([]string, len(up.scoped))
@@ -467,6 +494,7 @@ func runInput(req Request, up uploads, inline bool) string {
 		if len(up.context) > 0 {
 			fmt.Fprintf(&b, "- %s holds the project's other files, for reading only.\n", contextFileName)
 		}
+		b.WriteString(unsentNote(up))
 	}
 	if req.Check != "" {
 		fmt.Fprintf(&b, "- When you finish, this command is run to accept your work (you cannot run it): %s\n", req.Check)
@@ -583,4 +611,68 @@ func fenceFor(text string) string {
 		}
 	}
 	return strings.Repeat("`", longest+1)
+}
+
+// unsentNote tells the agent about files it may change that could not be
+// sent, because a run may carry only so many files.
+func unsentNote(up uploads) string {
+	if len(up.unsent) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("- These files also exist in your file scope but could not be sent, because a run may carry only a limited number of files: %s. Do not create or overwrite files with these names (anything written under them is thrown away); put new code in new files.\n", strings.Join(up.unsent, ", "))
+}
+
+// limitsFor returns AgentRun's limits, asking once per address. When they
+// cannot be read, the known hosted figure is used for this run and the question
+// is asked again next time, so a run still starts.
+func (a *agentRunAdapter) limitsFor(ctx context.Context, c *arClient) arLimits {
+	a.limitsMu.Lock()
+	known, ok := a.limits[c.base]
+	a.limitsMu.Unlock()
+	if ok {
+		return known
+	}
+	read, err := c.readLimits(ctx)
+	if err != nil {
+		return arLimits{MaxFilesPerRun: defaultMaxFiles}
+	}
+	if read.MaxFilesPerRun <= 0 {
+		read.MaxFilesPerRun = defaultMaxFiles
+	}
+	a.limitsMu.Lock()
+	a.limits[c.base] = read
+	a.limitsMu.Unlock()
+	return read
+}
+
+// awaitSettled reads the run until AgentRun has settled what it costs, then
+// returns it. This takes a short while after the run ends, because the hosted
+// service first holds the whole cap and settles to the real charge afterwards.
+// It stops waiting on a shutdown or after settleWait; either way the run as
+// last read is used, and an unsettled cost is booked at the full cap.
+func (j *agentRunJob) awaitSettled(ctx context.Context) arRun {
+	run := j.last
+	if run.RunID == "" || run.Cost.final() {
+		return run
+	}
+	began := time.Now()
+	defer func() { j.settleWaited = time.Since(began) }()
+	deadline := began.Add(j.a.settleWait)
+	for time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			return run
+		case <-time.After(j.a.settleEvery):
+		}
+		next, err := j.client.getRun(ctx, run.RunID)
+		j.settleReads++
+		if err != nil {
+			continue
+		}
+		run, j.last = next, next
+		if run.Cost.final() {
+			break
+		}
+	}
+	return run
 }

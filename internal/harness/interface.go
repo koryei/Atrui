@@ -195,6 +195,11 @@ type Result struct {
 	// elsewhere without counting a failed attempt. RetryAfter holds the
 	// provider's own advice when it gave any.
 	Unavailable bool
+	// KeyRefused is true when the provider refused the account's key (HTTP 401
+	// or 403). The ticket is not at fault and nothing was spent: the caller
+	// should rest the account for a long while (a wrong key stays wrong) and
+	// carry on with another one without counting a failed attempt.
+	KeyRefused bool
 	// ExitCode is the process exit code; -1 means it was killed (for example
 	// by the timeout).
 	ExitCode int

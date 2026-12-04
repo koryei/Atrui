@@ -18,6 +18,11 @@ const (
 	maxOutageCooldown = 10 * time.Minute
 )
 
+// defaultKeyRefusedCooldown is how long an account rests after AgentRun
+// refused its key. Most often the key is still the placeholder from
+// .env.example; the account is tried again after an hour in case it was fixed.
+const defaultKeyRefusedCooldown = time.Hour
+
 // outageTracker counts, per account, how many outages in a row it has met.
 // The zero value is ready to use.
 type outageTracker struct {

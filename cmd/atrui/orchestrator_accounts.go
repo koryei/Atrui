@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/koryei/atrui/internal/blackboard"
@@ -118,14 +119,15 @@ func (r *ticketRun) runOnAccount(ctx context.Context) bool {
 		case res.Success:
 			o.outages.recovered(r.lease.Account.ID)
 			r.failedCheck = res.FailedCheck
+			r.agentNote = strings.TrimSpace(res.Summary + " " + tailOf(res.Output, 400))
 			r.publishUsage(res)
-			o.logf("ticket %s: agent finished on %s: %d requests, %d tokens in, %d out, $%.4f",
-				t.ID, r.holder(), r.turns, res.Usage.PromptTokens, res.Usage.CompletionTokens, r.spent)
+			o.logf("ticket %s: agent finished on %s: %d requests, %d tokens in, %d out, $%.4f (%s)",
+				t.ID, r.holder(), r.turns, res.Usage.PromptTokens, res.Usage.CompletionTokens, r.spent, shorten(firstLine(res.Summary), 600))
 			return true
 		case res.Tripped != "":
 			r.stopRunaway(res.Tripped)
 			return false
-		case !res.RateLimited && !res.BudgetExhausted && !res.Unavailable:
+		case !res.RateLimited && !res.BudgetExhausted && !res.Unavailable && !res.KeyRefused:
 			r.fail(errors.New(res.Summary + tailOf(res.Output, 800)))
 			return false
 		}
@@ -147,6 +149,11 @@ func (r *ticketRun) moveToNextAccount(res harness.Result, failovers int) bool {
 	var until time.Time
 	reason := "daily budget reached"
 	switch {
+	case res.KeyRefused:
+		// A wrong key is not the ticket's fault either, and trying it again
+		// in a minute would only fail again.
+		until = time.Now().Add(o.cfg.KeyRefusedCooldown)
+		reason = "AgentRun refused the key (check " + r.lease.Account.APIKeyEnv + " in .env)"
 	case res.Unavailable:
 		// The ticket is not at fault and nothing was spent: rest the account
 		// for longer each time it happens again (see outage.go).

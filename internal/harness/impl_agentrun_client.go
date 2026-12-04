@@ -25,6 +25,7 @@ import (
 //
 //	POST /agents                       create an agent (its answer names the agent_id)
 //	GET  /agents/{id}                  read an agent that already exists
+//	GET  /capabilities                 the limits a run must stay within (files per run, ...)
 //	POST /agents/{id}/runs             start a run on it
 //	GET  /runs/{id}                    read the run (status, cost, answer)
 //	POST /runs/{id}/cancel             stop a run
@@ -316,6 +317,47 @@ type arCost struct {
 	ChargeState *string   `json:"charge_state"`
 	CapUSD      *float64  `json:"cap_usd"`
 	Tokens      *arTokens `json:"tokens"`
+	// BillableUSD is only read, to show it in the log when a charge does not
+	// settle; it is not booked.
+	BillableUSD *float64 `json:"billable_usd"`
+}
+
+// describe is the cost as AgentRun showed it, for a log line.
+func (c arCost) describe() string {
+	show := func(v *float64) string {
+		if v == nil {
+			return "null"
+		}
+		return fmt.Sprintf("%.6f", *v)
+	}
+	state := "null"
+	if c.ChargeState != nil {
+		state = *c.ChargeState
+	}
+	return fmt.Sprintf("usd=%s charge_state=%s billable_usd=%s cap_usd=%s", show(c.USD), state, show(c.BillableUSD), show(c.CapUSD))
+}
+
+// final says whether the cost can be booked as it stands. On the hosted
+// service a run that has just ended shows its whole spending cap as "held";
+// the real charge appears a short while later as "settled", or "released"
+// when nothing is charged. Booking the held figure would count the full cap
+// for every run. A service that sends no charge state (a local server) has
+// a final figure as soon as it is not null.
+func (c arCost) final() bool {
+	if c.ChargeState != nil {
+		switch *c.ChargeState {
+		case "settled", "released":
+			return true
+		case "held":
+			return false
+		}
+	}
+	return c.USD != nil
+}
+
+// released is true when AgentRun says the run is not charged at all.
+func (c arCost) released() bool {
+	return c.ChargeState != nil && *c.ChargeState == "released"
 }
 
 type arRunError struct {
@@ -324,6 +366,9 @@ type arRunError struct {
 	Retryable bool           `json:"retryable"`
 	Limit     string         `json:"limit"` // "usd" or "requests" for a spend cap
 	Details   map[string]any `json:"details"`
+	// NextAction is AgentRun's own advice for what to do about the failure. It
+	// is kept as it came, to be shown to a person, never acted on.
+	NextAction json.RawMessage `json:"next_action"`
 }
 
 // arPending says what a run that stopped to wait for a person is waiting for.
@@ -426,6 +471,29 @@ func (c *arClient) agentID(ctx context.Context, asked string) string {
 		return asked
 	}
 	return agent.AgentID
+}
+
+// arLimits are the limits AgentRun says it enforces (GET /capabilities). A
+// zero figure means "not stated".
+type arLimits struct {
+	MaxFilesPerRun  int `json:"max_files_per_run"`
+	MaxMessageChars int `json:"max_message_chars"`
+}
+
+// defaultMaxFiles is what a run is allowed when AgentRun cannot be asked. The
+// hosted service has answered "at most 20 files here", so this is the safe
+// figure.
+const defaultMaxFiles = 20
+
+// readLimits asks AgentRun for its limits.
+func (c *arClient) readLimits(ctx context.Context) (arLimits, error) {
+	var caps struct {
+		Limits arLimits `json:"limits"`
+	}
+	if err := c.call(ctx, http.MethodGet, "/capabilities", nil, nil, &caps); err != nil {
+		return arLimits{}, err
+	}
+	return caps.Limits, nil
 }
 
 // runRequest is what starts a run.
