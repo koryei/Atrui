@@ -21,14 +21,14 @@ var (
 	amber   = lipgloss.AdaptiveColor{Light: "#b45309", Dark: "#F59E0B"}
 	emerald = lipgloss.AdaptiveColor{Light: "#047857", Dark: "#10B981"}
 	cyan    = lipgloss.AdaptiveColor{Light: "#0369a1", Dark: "#38BDF8"}
-	ember   = lipgloss.AdaptiveColor{Light: "#b91c1c", Dark: "#F87171"}
+	ember   = lipgloss.AdaptiveColor{Light: "#b91c1c", Dark: "#EF4444"}
 
 	boldStyle    = lipgloss.NewStyle().Bold(true)
 	mutedStyle   = lipgloss.NewStyle().Faint(true)
 	amberStyle   = lipgloss.NewStyle().Foreground(amber)
 	emeraldStyle = lipgloss.NewStyle().Foreground(emerald)
 	cyanStyle    = lipgloss.NewStyle().Foreground(cyan)
-	emberStyle   = lipgloss.NewStyle().Foreground(ember)
+	crimsonStyle   = lipgloss.NewStyle().Foreground(ember)
 )
 
 const (
@@ -56,7 +56,7 @@ func (m model) View() string {
 	if !m.loaded {
 		body = mutedStyle.Render("Loading…")
 	} else if m.loadErr != nil {
-		body = emberStyle.Render("✗ ") + "Could not read Atrui's status: " + m.loadErr.Error()
+		body = crimsonStyle.Render("✗ ") + "Could not read Atrui's status: " + m.loadErr.Error()
 	}
 	// The body gets whatever height the header, prompt and footer leave.
 	bottom := m.bottom()
@@ -123,7 +123,7 @@ func (m model) bottom() string {
 	if m.flash != "" {
 		mark := emeraldStyle.Render("✓ ")
 		if !m.flashOK {
-			mark = emberStyle.Render("✗ ")
+			mark = crimsonStyle.Render("✗ ")
 		}
 		lines = append(lines, clip(mark+m.flash, m.width))
 	}
@@ -334,7 +334,7 @@ func threadGlyph(state string) string {
 	case "done":
 		return emeraldStyle.Render("●")
 	case "needs you":
-		return emberStyle.Render("✗")
+		return crimsonStyle.Render("✗")
 	case "working", "planning":
 		return amberStyle.Render("◐")
 	}
@@ -346,7 +346,7 @@ func taskGlyph(state string) string {
 	case "done":
 		return emeraldStyle.Render("●")
 	case "stuck":
-		return emberStyle.Render("✗")
+		return crimsonStyle.Render("✗")
 	case "working":
 		return amberStyle.Render("◐")
 	}
@@ -358,7 +358,7 @@ func activityGlyph(kind string) string {
 	case "done":
 		return emeraldStyle.Render("✓")
 	case "problem":
-		return emberStyle.Render("✗")
+		return crimsonStyle.Render("✗")
 	case "plan":
 		return amberStyle.Render("›")
 	}
@@ -372,7 +372,7 @@ func providerGlyph(state string) string {
 	case "busy":
 		return amberStyle.Render("◐")
 	}
-	return emberStyle.Render("○")
+	return crimsonStyle.Render("○")
 }
 
 func stateWords(state string) string {
@@ -415,7 +415,7 @@ func budgetLine(spent, cap float64, width int) string {
 	full := min(max(int(spent/cap*float64(width)+0.5), 0), width)
 	style := amberStyle
 	if spent >= cap*0.9 {
-		style = emberStyle
+		style = crimsonStyle
 	}
 	return style.Render(strings.Repeat("█", full)) + mutedStyle.Render(strings.Repeat("░", width-full)) +
 		fmt.Sprintf("  $%.2f / $%.2f", spent, cap)
