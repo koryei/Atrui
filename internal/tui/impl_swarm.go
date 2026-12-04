@@ -12,20 +12,25 @@ import (
 	"github.com/koryei/atrui/internal/web"
 )
 
-// The Swarm view: every agent at work side by side, and under them the
-// messages the agents, the orchestrator and QA pass to each other.
+// The Swarm view is a live control room in the terminal: the orchestrator's
+// bar on top, every agent in its own pane side by side (its file, step and the
+// handoffs it sends and gets), and under them the messages everyone passes on.
+// The r key replays the recent past at 1x, 5x or 20x.
 
 const (
-	cardMinWidth = 30
-	cardMaxCols  = 3
-	// cardRows is how many rows of cards fit before the message feed.
-	cardRows = 2
-	// cardTail is how many of an agent's latest edits a card shows.
-	cardTail = 2
+	paneMinWidth = 28
+	paneMaxCols  = 4
+	// paneLines is how many lines of text a pane holds: who, file, step,
+	// time and money, then handoffs and the latest edits.
+	paneLines = 8
+	// paneRowsTall is the terminal height from which two rows of panes fit.
+	paneRowsTall = 40
+	// feedLines is how many messages the "Agents talking" list shows.
+	feedLines = 6
 )
 
 // onSwarmKey handles keys on the Swarm view: p steps through "all projects"
-// and each project in turn.
+// and each project in turn, and r steps through live, 1x, 5x and 20x replay.
 func (m model) onSwarmKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if next, ok := m.switchTo(k.String()); ok {
 		return next, nil
@@ -35,6 +40,8 @@ func (m model) onSwarmKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case "p":
 		m.swarmProject = m.nextSwarmProject()
+	case "r":
+		return m.onReplayKey()
 	}
 	return m, nil
 }
@@ -61,7 +68,7 @@ func (m model) swarmProjects() []string {
 	for _, p := range m.status.Swarm.Projects {
 		set[p] = true
 	}
-	for _, c := range m.status.Swarm.Collab {
+	for _, c := range m.swarm().Collab {
 		if c.Project != "" {
 			set[c.Project] = true
 		}
@@ -82,26 +89,84 @@ func (m model) shown(project string) bool {
 	return m.swarmProject == "" || project == m.swarmProject
 }
 
+// swarm is what the view draws: the live swarm, or the replay of its recent
+// past while replay is on.
+func (m model) swarm() web.SwarmView {
+	if m.replaySpeed == 0 {
+		return m.status.Swarm
+	}
+	return replayView(m.status.Swarm, m.replayAt)
+}
+
+// clock is "now" for every timer on the screen. A replay has its own.
+func (m model) clock() time.Time {
+	if m.replaySpeed > 0 && !m.replayAt.IsZero() {
+		return m.replayAt
+	}
+	return time.Now()
+}
+
 func (m model) swarmView() string {
+	sw := m.swarm()
 	var agents []web.SwarmAgentView
-	for _, a := range m.status.Swarm.Agents {
+	for _, a := range sw.Agents {
 		if m.shown(a.Project) {
 			agents = append(agents, a)
 		}
 	}
 	var b strings.Builder
+	b.WriteString(m.orchestratorBar(sw, agents) + "\n")
 	b.WriteString(m.swarmTitle(agents) + "\n\n")
-	if len(agents) == 0 {
+	switch {
+	case len(agents) > 0:
+		b.WriteString(m.panes(sw, agents) + "\n")
+	case m.replaySpeed > 0:
+		b.WriteString("Nothing to replay yet.\n")
+		b.WriteString(mutedStyle.Render("Replay shows the agents that worked lately. Press r to go back to live.") + "\n")
+	default:
 		b.WriteString("No agents are running right now.\n")
 		b.WriteString(mutedStyle.Render("Send a goal from the workspace and the workers appear here.") + "\n")
-	} else {
-		b.WriteString(m.agentCards(agents) + "\n")
 	}
-	b.WriteString("\n" + m.collabFeed())
+	b.WriteString("\n" + m.collabFeed(sw))
 	return b.String()
 }
 
-// swarmTitle is "Swarm · All projects · 3 working".
+// orchestratorBar is the strip at the top: the planner in the middle of it
+// all, how many agents it has out, what they have cost, and whether the
+// screen is live or replaying.
+func (m model) orchestratorBar(sw web.SwarmView, agents []web.SwarmAgentView) string {
+	model := sw.Orchestrator.Model
+	if model == "" {
+		model = "Particle-1"
+	}
+	dot, doing := mutedStyle.Render("○"), mutedStyle.Render("waiting for work")
+	if sw.Orchestrator.Busy {
+		dot, doing = amberStyle.Render("●"), "planning and handing out work"
+	}
+	var spent float64
+	working := 0
+	for _, a := range agents {
+		spent += a.CostUSD
+		if a.State == "working" || a.State == "testing" {
+			working++
+		}
+	}
+	mode := greenStyle.Render("● LIVE")
+	if m.replaySpeed > 0 {
+		mode = amberStyle.Render(fmt.Sprintf("▶ REPLAY %dx", m.replaySpeed))
+		if !m.replayAt.IsZero() {
+			mode += mutedStyle.Render(" " + m.replayAt.Local().Format("15:04:05"))
+		}
+	}
+	inner := m.width - 5 // the border and its padding, and one column kept free
+	left := dot + " " + boldStyle.Render(clip("Orchestrator ("+model+")", inner/2)) + "  " + mutedStyle.Render(clip(doing, inner/2))
+	right := mutedStyle.Render(fmt.Sprintf("%d working · $%.2f", working, spent)) + "   " + mode
+	gap := max(inner-lipgloss.Width(left)-lipgloss.Width(right), 1)
+	line := clip(left+strings.Repeat(" ", gap)+right, inner)
+	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(amber).Padding(0, 1).Width(m.width - 3).Render(line)
+}
+
+// swarmTitle is "Agents  All projects".
 func (m model) swarmTitle(agents []web.SwarmAgentView) string {
 	scope := "All projects"
 	if m.swarmProject != "" {
@@ -116,16 +181,20 @@ func (m model) swarmTitle(agents []web.SwarmAgentView) string {
 	return mutedStyle.Render("Agents") + "  " + amberStyle.Render(scope) + mutedStyle.Render(fmt.Sprintf("  ·  %d working", working))
 }
 
-// agentCards lays the agents out side by side, in rows of up to three.
-func (m model) agentCards(agents []web.SwarmAgentView) string {
+// panes lays the agents out side by side, in one row, or two on a tall screen.
+func (m model) panes(sw web.SwarmView, agents []web.SwarmAgentView) string {
 	// One column is kept free: a line that fills the terminal edge to edge
 	// can wrap in some terminals and tear the box.
 	room := m.width - 1
-	cols := min(max(room/cardMinWidth, 1), cardMaxCols)
+	cols := min(max(room/paneMinWidth, 1), paneMaxCols)
 	gap := 1
 	width := (room - gap*(cols-1)) / cols
 
-	limit := cols * cardRows
+	rowsFit := 1
+	if m.height >= paneRowsTall {
+		rowsFit = 2
+	}
+	limit := cols * rowsFit
 	extra := max(len(agents)-limit, 0)
 	agents = agents[:min(len(agents), limit)]
 
@@ -133,13 +202,13 @@ func (m model) agentCards(agents []web.SwarmAgentView) string {
 	for start := 0; start < len(agents); start += cols {
 		var cells []string
 		for _, a := range agents[start:min(start+cols, len(agents))] {
-			cells = append(cells, m.agentCard(a, width))
+			cells = append(cells, m.pane(sw, a, width))
 		}
 		rows = append(rows, lipgloss.JoinHorizontal(lipgloss.Top, interleave(cells, strings.Repeat(" ", gap))...))
 	}
 	out := strings.Join(rows, "\n")
 	if extra > 0 {
-		out += "\n" + mutedStyle.Render(fmt.Sprintf("… and %d more", extra))
+		out += "\n" + mutedStyle.Render(fmt.Sprintf("… and %d more. Press p to look at one project.", extra))
 	}
 	return out
 }
@@ -155,22 +224,33 @@ func interleave(cells []string, between string) []string {
 	return out
 }
 
-// agentCard is one agent in a box: who it is, what it is doing, what it has
-// changed, and its latest edits.
-func (m model) agentCard(a web.SwarmAgentView, width int) string {
+// pane is one agent in its own box: who it is, the file it is on right now,
+// what it is doing, its time and money, then the handoffs it has sent or got
+// and its latest edits.
+func (m model) pane(sw web.SwarmView, a web.SwarmAgentView, width int) string {
 	inner := width - 4
+	model := mutedStyle.Render(a.Model)
+	name := agentGlyph(a.State) + " " + boldStyle.Render(clip(a.Name, inner-lipgloss.Width(a.Model)-4))
+	head := name + strings.Repeat(" ", max(inner-lipgloss.Width(name)-lipgloss.Width(model), 1)) + model
+
+	file := mutedStyle.Render("▸ no file yet")
+	if path, added, removed, ok := activeFile(a); ok {
+		counts := greenStyle.Render(fmt.Sprintf("+%d", added)) + " " + redStyle.Render(fmt.Sprintf("−%d", removed))
+		file = "▸ " + clip(path, max(inner-2-lipgloss.Width(counts)-1, 4)) + " " + counts
+	}
 	lines := []string{
-		agentGlyph(a.State) + " " + boldStyle.Render(clip(a.Name, inner-2)),
-		mutedStyle.Render(clip(fmt.Sprintf("%s · %s · %s", a.Role, a.Model, project(a)), inner)),
+		head,
+		mutedStyle.Render(clip(a.Role+" · "+project(a), inner)),
+		file,
 		clip(a.Step, inner),
-		mutedStyle.Render(elapsed(a)) + "  " + mutedStyle.Render(fmt.Sprintf("$%.2f", a.CostUSD)) + "  " +
+		mutedStyle.Render(elapsedAt(a, m.clock())+"  "+fmt.Sprintf("$%.2f", a.CostUSD)) + "  " +
 			greenStyle.Render(fmt.Sprintf("+%d", a.Added)) + " " + redStyle.Render(fmt.Sprintf("−%d", a.Removed)),
 	}
-	for _, line := range lastEdits(a, cardTail) {
-		lines = append(lines, mutedStyle.Render(clip(line, inner)))
+	for _, line := range paneNotes(sw, a, paneLines-len(lines)) {
+		lines = append(lines, clip(line, inner))
 	}
 	border := mutedStyle.GetForeground()
-	style := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Width(width - 2).Height(4 + cardTail)
+	style := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Width(width - 2).Height(paneLines)
 	if a.State == "working" || a.State == "testing" {
 		style = style.BorderForeground(amber)
 	} else {
@@ -179,7 +259,38 @@ func (m model) agentCard(a web.SwarmAgentView, width int) string {
 	return style.Render(strings.Join(lines, "\n"))
 }
 
-// project names the project in a card, when there is more than one to tell apart.
+// activeFile is the file an agent edited last, with the line counts of that edit.
+func activeFile(a web.SwarmAgentView) (path string, added, removed int, ok bool) {
+	for _, s := range slices.Backward(a.Stream) {
+		if s.Kind == "file" && s.Path != "" {
+			return s.Path, s.Added, s.Removed, true
+		}
+	}
+	return "", 0, 0, false
+}
+
+// paneNotes fills the rest of a pane: first the handoffs this agent sent or
+// got (newest first), then its latest edits and test runs.
+func paneNotes(sw web.SwarmView, a web.SwarmAgentView, room int) []string {
+	var notes []string
+	for _, c := range sw.Collab {
+		if len(notes) == min(room, 2) {
+			break
+		}
+		switch {
+		case c.Project == a.Project && c.From == a.Name:
+			notes = append(notes, amberStyle.Render("→ ")+c.To+mutedStyle.Render(": "+c.Text))
+		case c.Project == a.Project && c.To == a.Name:
+			notes = append(notes, amberStyle.Render("← ")+c.From+mutedStyle.Render(": "+c.Text))
+		}
+	}
+	for _, line := range lastEdits(a, room-len(notes)) {
+		notes = append(notes, mutedStyle.Render(line))
+	}
+	return notes
+}
+
+// project names the project in a pane, or the ticket when there is none.
 func project(a web.SwarmAgentView) string {
 	if a.Project == "" {
 		return a.Ticket
@@ -190,6 +301,9 @@ func project(a web.SwarmAgentView) string {
 // lastEdits are the newest n file edits and test runs of an agent, one line each.
 func lastEdits(a web.SwarmAgentView, n int) []string {
 	var lines []string
+	if n <= 0 {
+		return lines
+	}
 	for _, s := range slices.Backward(a.Stream) {
 		switch {
 		case s.Kind == "file" && s.Path != "":
@@ -206,9 +320,9 @@ func lastEdits(a web.SwarmAgentView, n int) []string {
 	return lines
 }
 
-// elapsed is how long an agent has been working (or worked).
-func elapsed(a web.SwarmAgentView) string {
-	end := time.Now()
+// elapsedAt is how long an agent had been working (or worked) at time now.
+func elapsedAt(a web.SwarmAgentView, now time.Time) string {
+	end := now
 	if !a.Ended.IsZero() {
 		end = a.Ended
 	}
@@ -233,16 +347,19 @@ func agentGlyph(state string) string {
 }
 
 // collabFeed lists what the agents said to each other, newest first.
-func (m model) collabFeed() string {
+func (m model) collabFeed(sw web.SwarmView) string {
 	var b strings.Builder
 	b.WriteString(mutedStyle.Render("Agents talking") + "\n")
 	shown := 0
-	for _, c := range m.status.Swarm.Collab {
+	for _, c := range sw.Collab {
 		if !m.shown(c.Project) {
 			continue
 		}
-		b.WriteString(mutedStyle.Render(c.At.Local().Format("15:04")) + " " +
-			clip(fmt.Sprintf("%s %s %s: %s", c.From, mutedStyle.Render("→"), c.To, c.Text), m.width-7) + "\n")
+		if shown == feedLines {
+			break
+		}
+		b.WriteString(mutedStyle.Render(c.At.Local().Format("15:04:05")) + " " +
+			clip(fmt.Sprintf("%s %s %s: %s", c.From, mutedStyle.Render("→"), c.To, c.Text), m.width-10) + "\n")
 		shown++
 	}
 	if shown == 0 {
