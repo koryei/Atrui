@@ -222,6 +222,38 @@
   .scope { display: flex; flex-wrap: wrap; gap: 6px; }
   .scope code { font-size: 12px; }
 
+  /* ---- replay build: a goal's build, played back ---- */
+  .goal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 2px 0 10px 29px; }
+  .act { background: none; border: 1px solid var(--line); border-radius: 999px; padding: 4px 14px; min-height: 36px; color: var(--muted); font-size: 13px; text-decoration: none; display: inline-flex; align-items: center; }
+  .act:hover { color: var(--text); border-color: var(--muted); }
+  .act.main { color: var(--amber); border-color: rgba(233, 184, 114, .5); }
+  @media (max-width: 800px) { .act { min-height: 44px; } }
+  #replay { width: min(1040px, calc(100vw - 24px)); }
+  .rp-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .rp-bar input[type=range] { flex: 1 1 200px; min-width: 120px; accent-color: var(--amber); }
+  .rp-time { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; min-width: 6.5em; }
+  .rp-speeds { display: flex; gap: 4px; }
+  .rp-stage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px 24px; padding: 16px; }
+  .rp-stage h3 { margin: 0 0 8px; font: 500 13px var(--sans); color: var(--muted); }
+  .rp-wide { grid-column: 1 / -1; }
+  @media (max-width: 640px) { .rp-stage { grid-template-columns: 1fr; } }
+  .rp-tasks, .rp-agents, .rp-talk { list-style: none; margin: 0; padding: 0; }
+  .rp-tasks li { display: flex; gap: 10px; padding: 4px 0; align-items: baseline; }
+  .rp-tasks .glyph { margin-top: 5px; }
+  .rp-tasks li.done .glyph { background: var(--green); border-color: var(--green); }
+  .rp-tasks li.stuck .glyph { background: var(--red); border-color: var(--red); }
+  .rp-agents { display: grid; gap: 8px; }
+  .rp-agent { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; background: var(--bg); }
+  .rp-agent.working { border-color: rgba(233, 184, 114, .5); }
+  .rp-agent.done { border-color: rgba(127, 199, 155, .5); }
+  .rp-agent.stopped { border-color: rgba(232, 135, 122, .6); }
+  .rp-agent b { font-weight: 600; margin-right: 8px; }
+  .rp-agent .mono { display: block; color: var(--muted); font: 12px var(--mono); margin-top: 2px; overflow-wrap: anywhere; }
+  .rp-talk li { padding: 4px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  .rp-term { background: #0b0d11; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; min-height: 150px; font: 12px/1.5 var(--mono); }
+  .rp-sum { color: var(--muted); font-size: 13px; }
+  .rp-sum b { color: var(--text); font-weight: 600; }
+
   @media (max-width: 800px) { .link { min-height: 44px; padding: 0 4px; } .task .link { margin: -10px 0; } .pill { min-height: 44px; } }
   @media (max-width: 520px) {
     .tab { padding: 10px 8px; }
@@ -326,6 +358,11 @@
   <div id="changesBody"></div>
 </dialog>
 
+<dialog id="replay" aria-labelledby="replayTitle">
+  <div class="dlg-head"><h2 id="replayTitle">Replay build</h2><button class="close" id="closeReplay" type="button">Close</button></div>
+  <div id="replayBody"></div>
+</dialog>
+
 <script>
 "use strict";
 (() => {
@@ -393,6 +430,7 @@
           glyph(t.state), h("span", null, saidState(t.state), h("span", { class: "goal-title", text: t.title }), h("span", { class: "goal-note", text: note })));
         btn.addEventListener("click", () => { state.open = isOpen ? "" : t.id; drawGoals(state.status); });
         const li = h("li", null, btn);
+        if (isOpen) li.append(goalActions(t));
         if (isOpen && t.tasks && t.tasks.length) li.append(h("ul", { class: "tasks" }, ...t.tasks.map((x) => {
           const row = h("li", { class: "task " + slug(x.state) }, glyph(x.state), h("span", { class: "task-text" }, saidState(x.state), x.title));
           if (x.commit) row.append(changesButton(x.commit, x.title));
@@ -401,6 +439,17 @@
         return li;
       }))];
     });
+  }
+
+  // The buttons under an open goal.
+  function goalActions(t) {
+    const row = h("div", { class: "goal-actions" });
+    if (t.frames > 0) {
+      const b = h("button", { class: "act main", type: "button", text: "Replay build", "aria-label": "Replay how " + t.title + " was built" });
+      b.addEventListener("click", () => openReplay(t));
+      row.append(b);
+    }
+    return row.childNodes.length ? row : document.createDocumentFragment();
   }
 
   function changesButton(sha, title) {
@@ -929,6 +978,141 @@
   }
   $("closeChanges").addEventListener("click", () => $("changes").close());
   $("changes").addEventListener("click", (e) => { if (e.target === $("changes")) $("changes").close(); });
+
+
+  // ---- replay build ----
+  // The saved moments of a goal, played on a clock: planning, agents
+  // starting, the messages between them, file edits, test runs and merges.
+  const replay = { data: null, t: 0, speed: 1, playing: false, last: 0, idx: -1, raf: 0 };
+  const SPEEDS = [1, 5, 20];
+
+  async function openReplay(goal) {
+    const dlg = $("replay"), body = $("replayBody");
+    $("replayTitle").textContent = goal.title;
+    stopReplay();
+    body.replaceChildren(h("p", { class: "dlg-msg", text: "Loading the replay…" }));
+    if (!dlg.open) dlg.showModal();
+    try {
+      const res = await fetch("api/goals/" + encodeURIComponent(goal.id) + "/replay", { cache: "no-store" });
+      if (!res.ok) throw new Error(res.status === 404 ? "No replay was saved for this goal." : "The replay cannot be shown right now.");
+      replay.data = await res.json();
+    } catch (err) {
+      body.replaceChildren(h("p", { class: "dlg-msg", text: err.message }));
+      return;
+    }
+    replay.t = 0; replay.idx = -1;
+    buildReplay(body);
+    drawReplay();
+    startReplay();
+  }
+
+  function buildReplay(body) {
+    const d = replay.data;
+    const play = h("button", { class: "act main", type: "button", id: "rpPlay", text: "Pause" });
+    play.addEventListener("click", () => { if (replay.playing) stopReplay(); else { if (replay.t >= d.duration_ms) { replay.t = 0; replay.idx = -1; } startReplay(); } });
+    const speeds = h("span", { class: "rp-speeds", role: "group", "aria-label": "Speed" }, ...SPEEDS.map((n) => {
+      const b = h("button", { class: "pill", type: "button", "data-speed": String(n), "aria-pressed": String(n === replay.speed), text: n + "x" });
+      b.addEventListener("click", () => { replay.speed = n; for (const x of speeds.children) x.setAttribute("aria-pressed", String(x.dataset.speed === String(n))); });
+      return b;
+    }));
+    const range = h("input", { type: "range", id: "rpRange", min: "0", max: String(Math.max(d.duration_ms, 1)), value: "0", step: "50", "aria-label": "Position in the replay" });
+    range.addEventListener("input", () => { replay.t = Number(range.value); drawReplay(); });
+    body.replaceChildren(
+      h("div", { class: "rp-bar" }, play, speeds, range, h("span", { class: "rp-time", id: "rpTime", "aria-hidden": "true" })),
+      h("div", { class: "rp-stage" },
+        h("div", null, h("h3", { text: "Tasks" }), h("ul", { class: "rp-tasks", id: "rpTasks" })),
+        h("div", null, h("h3", { text: "Agents" }), h("ul", { class: "rp-agents", id: "rpAgents" })),
+        h("div", null, h("h3", { text: "Talking" }), h("ul", { class: "rp-talk", id: "rpTalk" })),
+        h("div", null, h("h3", { text: "Live edits and tests" }), h("div", { class: "rp-term", id: "rpTerm" })),
+        h("p", { class: "rp-sum rp-wide", id: "rpSum", role: "status" })));
+  }
+
+  function startReplay() {
+    replay.playing = true; replay.last = performance.now();
+    cancelAnimationFrame(replay.raf);
+    replay.raf = requestAnimationFrame(stepReplay);
+    drawReplayButton();
+  }
+  function stopReplay() { replay.playing = false; cancelAnimationFrame(replay.raf); drawReplayButton(); }
+  function drawReplayButton() {
+    const b = $("rpPlay"); if (!b) return;
+    const end = replay.data && replay.t >= replay.data.duration_ms;
+    b.textContent = replay.playing ? "Pause" : end ? "Replay again" : "Play";
+  }
+  function stepReplay(now) {
+    if (!replay.playing) return;
+    replay.t = Math.min(replay.t + (now - replay.last) * replay.speed, replay.data.duration_ms);
+    replay.last = now;
+    drawReplay();
+    if (replay.t >= replay.data.duration_ms) { stopReplay(); return; }
+    replay.raf = requestAnimationFrame(stepReplay);
+  }
+
+  const mmss = (ms) => { const s = Math.floor(ms / 1000); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+
+  // What the build looked like at frame number upto.
+  function replayStateAt(d, upto) {
+    const st = { planning: false, planned: 0, tasks: {}, agents: {}, order: [], talk: [], lines: [], added: 0, removed: 0, failed: false, completed: false, merged: 0 };
+    for (let i = 0; i <= upto; i++) {
+      const f = d.frames[i], a = st.agents[f.ticket];
+      switch (f.kind) {
+        case "plan": st.planning = true; break;
+        case "planned": st.planned = f.count; break;
+        case "spawn": st.agents[f.ticket] = { name: f.agent, role: f.role, model: f.model, state: "working", file: "" }; if (!st.order.includes(f.ticket)) st.order.push(f.ticket); st.tasks[f.ticket] = "working"; break;
+        case "collab": st.talk.push(f); break;
+        case "file": if (a) a.file = f.path; st.added += f.added || 0; st.removed += f.removed || 0; st.lines.push({ cls: "file", f }); break;
+        case "test_start": st.lines.push({ cls: "", f: { ...f, text: "⟳ " + (f.text || "Running the tests") } }); break;
+        case "test": st.lines.push({ cls: f.ok ? "ok" : "bad", f: { ...f, text: (f.ok ? "✓ " : "✗ ") + (f.text || (f.ok ? "Tests passed" : "Tests failed")) } }); break;
+        case "finish": if (a && a.state === "working") a.state = f.ok ? "done" : "stopped"; break;
+        case "merged": st.tasks[f.ticket] = "done"; st.merged++; if (a) a.state = "done"; break;
+        case "failed": if (f.ticket) { st.tasks[f.ticket] = "stuck"; if (a) a.state = "stopped"; } else st.failed = true; break;
+        case "completed": st.completed = true; break;
+      }
+    }
+    return st;
+  }
+
+  function drawReplay() {
+    const d = replay.data; if (!d) return;
+    $("rpRange").value = String(replay.t);
+    $("rpTime").textContent = mmss(replay.t) + " / " + mmss(d.duration_ms);
+    drawReplayButton();
+    let idx = -1;
+    for (let i = 0; i < d.frames.length && d.frames[i].at_ms <= replay.t; i++) idx = i;
+    if (idx === replay.idx) return;
+    replay.idx = idx;
+    const st = idx < 0 ? replayStateAt({ frames: [] }, -1) : replayStateAt(d, idx);
+
+    const tasks = $("rpTasks"), titles = {};
+    for (const t of d.tasks || []) titles[t.id] = t.title;
+    tasks.replaceChildren(...(st.planned ? (d.tasks || []).map((t) => {
+      const s = st.tasks[t.id] || "waiting";
+      return h("li", { class: s }, glyph(s), h("span", null, saidState(s), t.title));
+    }) : [h("li", { class: "rp-sum", text: st.planning ? "Planning the tasks…" : "Waiting to start" })]));
+
+    $("rpAgents").replaceChildren(...st.order.map((id) => {
+      const a = st.agents[id];
+      return h("li", { class: "rp-agent " + a.state },
+        h("b", { text: a.name }), h("span", { class: "badge model", text: a.model || a.role }),
+        h("span", { class: "mono", text: (a.state === "working" ? "working on " : a.state + " · ") + (a.file || titles[id] || id) }));
+    }));
+    $("rpTalk").replaceChildren(...st.talk.slice(-6).reverse().map((f) => h("li", null, h("span", { class: "who", text: f.from }), h("span", { class: "who" }, h("i", { text: "→" })), h("span", { class: "who", text: f.to }), " " + f.text)));
+    $("rpTerm").replaceChildren(...st.lines.slice(-12).map(({ cls, f }) => {
+      const line = h("div", { class: "tl " + cls });
+      if (f.kind === "file") line.append("▸ " + f.path + " ", h("span", { class: "plus", text: "+" + f.added }), " ", h("span", { class: "minus", text: "−" + f.removed }));
+      else line.append(f.text);
+      return line;
+    }));
+    const done = Object.values(st.tasks).filter((s) => s === "done").length;
+    $("rpSum").replaceChildren(
+      st.completed ? h("b", { text: "Done. " }) : st.failed ? h("b", { text: "Stopped. " }) : "",
+      (st.planned ? "Planned " + st.planned + " tasks · " : "") + st.order.length + " agents · " + done + " committed · ",
+      h("span", { class: "plus", text: "+" + st.added }), " ", h("span", { class: "minus", text: "−" + st.removed }));
+  }
+
+  $("closeReplay").addEventListener("click", () => $("replay").close());
+  $("replay").addEventListener("close", stopReplay);
+  $("replay").addEventListener("click", (e) => { if (e.target === $("replay")) $("replay").close(); });
 
   // ---- start ----
   for (const id of VIEWS) {
