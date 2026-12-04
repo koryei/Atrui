@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/koryei/atrui/internal/bus"
+	"github.com/koryei/atrui/internal/pool"
 )
 
 func spawnEvent(project, ticket string, at time.Time) bus.Event {
@@ -221,5 +222,72 @@ func TestAgentCommandsLeaveMessagesBetweenAgents(t *testing.T) {
 	}
 	if !sawLock || !sawHandoff || !sawProblem {
 		t.Errorf("lock %v, handoff %v, QA reply %v in %+v", sawLock, sawHandoff, sawProblem, tr.Swarm().Collab)
+	}
+}
+
+func TestFinishedAgentsMoveToTheReplayHistory(t *testing.T) {
+	tr := newSwarmTracker()
+	now := time.Now()
+	tr.now = func() time.Time { return now }
+	tr.apply(spawnEvent("shop", "T-1", now))
+	for i := range historyStream + 10 {
+		tr.apply(streamEvent("shop", "T-1", now, map[string]any{"kind": "file", "path": "a.go", "added": i}, "Wrote a.go"))
+	}
+	tr.apply(bus.Event{Type: bus.EventAgentFinished, Project: "shop", Ticket: "T-1", At: now})
+
+	now = now.Add(swarmLinger + time.Second)
+	live := tr.Swarm()
+	if len(live.Agents) != 0 || len(live.History) != 0 {
+		t.Fatalf("the plain view must stay small: %d agents, %d history", len(live.Agents), len(live.History))
+	}
+	full := tr.SwarmWithHistory()
+	if len(full.History) != 1 || len(full.History[0].Stream) != historyStream {
+		t.Fatalf("history = %+v", full.History)
+	}
+}
+
+func TestHistoryKeepsOnlyTheLatestAgents(t *testing.T) {
+	tr := newSwarmTracker()
+	now := time.Now()
+	tr.now = func() time.Time { return now }
+	for i := range maxHistory + 3 {
+		id := string(rune('A' + i))
+		tr.apply(spawnEvent("shop", id, now))
+		tr.apply(bus.Event{Type: bus.EventAgentFinished, Project: "shop", Ticket: id, At: now})
+	}
+	now = now.Add(swarmLinger + time.Second)
+	if n := len(tr.SwarmWithHistory().History); n != maxHistory {
+		t.Errorf("history length = %d, want %d", n, maxHistory)
+	}
+}
+
+func TestTheOrchestratorLooksBusyOnlyWhileSomethingHappens(t *testing.T) {
+	tr := newSwarmTracker()
+	now := time.Now()
+	tr.now = func() time.Time { return now }
+	if o := tr.Swarm().Orchestrator; o.Name != orchestratorName || o.Model != defaultOrchestratorModel || o.Busy {
+		t.Fatalf("idle orchestrator: %+v", o)
+	}
+	tr.apply(bus.Event{Type: bus.EventAgentCollab, At: now, Project: "shop", Ticket: "T-1", Message: "Assigned", Data: map[string]any{"from": orchestratorName, "to": "Worker T-1"}})
+	if !tr.Swarm().Orchestrator.Busy {
+		t.Error("it just spoke, so it is busy")
+	}
+	now = now.Add(orchestratorBusyFor + time.Second)
+	if tr.Swarm().Orchestrator.Busy {
+		t.Error("it has been quiet a while")
+	}
+}
+
+func TestTheOrchestratorModelComesFromTheRoster(t *testing.T) {
+	t.Setenv("ORCH_MODEL", "particle-2")
+	accounts := []pool.Account{
+		{ID: "a", Tiers: map[pool.Tier]pool.TierModel{pool.TierBrain: {Model: "gpt-6.2-sol"}}},
+		{ID: "b", Tiers: map[pool.Tier]pool.TierModel{pool.TierVolume: {Model: "${ORCH_MODEL}"}}},
+	}
+	if got := orchestratorModelOf(accounts); got != "Particle-2" {
+		t.Errorf("model = %q, want Particle-2", got)
+	}
+	if got := orchestratorModelOf(nil); got != defaultOrchestratorModel {
+		t.Errorf("no roster: %q", got)
 	}
 }
