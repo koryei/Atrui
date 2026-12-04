@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/koryei/atrui/internal/projects"
+	"github.com/koryei/atrui/internal/share"
 	"github.com/koryei/atrui/internal/web"
 )
 
@@ -21,21 +23,29 @@ func (f *fleet) Submit(ctx context.Context, command string) (string, error) {
 	switch verb {
 	case "goal":
 		return f.goal(ctx, rest)
+	case "share":
+		return f.invite(rest)
 	case "budget":
 		return f.budget(rest)
 	case "project":
 		return f.projectCommand(rest)
 	}
-	return "", fmt.Errorf("unknown command %q; try :goal, :budget or :project", verb)
+	return "", fmt.Errorf("unknown command %q; try goal, share, budget or project", verb)
 }
 
 // goal hands a typed goal to the planner. It answers at once; the tasks
 // appear in the workspace as the planner finishes.
+//
+// A goal may start with @project to choose which project it belongs to.
 func (f *fleet) goal(_ context.Context, text string) (string, error) {
+	project := ""
+	if first, rest, _ := strings.Cut(text, " "); strings.HasPrefix(first, "@") {
+		project, text = strings.TrimPrefix(first, "@"), strings.TrimSpace(rest)
+	}
 	if text == "" {
 		return "", errors.New("write what you want built")
 	}
-	if err := f.startGoal("", text, "owner"); err != nil {
+	if err := f.startGoal(project, text, "owner"); err != nil {
 		return "", err
 	}
 	return "Planning your goal. The tasks will appear in a moment.", nil
@@ -93,4 +103,33 @@ func (f *fleet) projectCommand(args string) (string, error) {
 		return "removed " + rest + "; it stops after the next restart", reg.Remove(strings.TrimSpace(rest))
 	}
 	return "", errors.New("usage: :project list | add <path> | remove <name>")
+}
+
+// invite makes a link that lets someone open the dashboard. The role is
+// "viewer" (look only) or "collaborator" (may also add goals). The answer is
+// the link itself, ready to copy.
+func (f *fleet) invite(role string) (string, error) {
+	var r share.Role
+	switch strings.TrimSpace(role) {
+	case "viewer", "":
+		r = share.Viewer
+	case "collaborator":
+		r = share.Collaborator
+	default:
+		return "", errors.New("an invite is either viewer or collaborator")
+	}
+	dir := f.dir
+	if dir == "" {
+		dir = "."
+	}
+	book, err := share.Open(filepath.Join(dir, stateDirName, invitesFile))
+	if err != nil {
+		return "", err
+	}
+	_, token, err := book.Create(r, "", defaultInvite)
+	if err != nil {
+		return "", err
+	}
+	address, _ := dashboardAddress(dir, "")
+	return "http://" + address + "/?token=" + token, nil
 }

@@ -34,6 +34,9 @@ type fleet struct {
 	server  bus.Server
 	// ctx is the daemon's lifetime: goals being planned stop with it.
 	ctx context.Context
+	// dir is the folder the daemon was started in; invite links and the
+	// dashboard address are kept under it.
+	dir string
 }
 
 // projectsToRun lists the projects of this daemon: the registered ones, or

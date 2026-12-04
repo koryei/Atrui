@@ -46,6 +46,7 @@ func serveFleet(ctx context.Context, a *app, dir string, opts fleetOptions, cfg 
 	if err != nil {
 		return err
 	}
+	f.dir = dir
 	dashboard, err := dashboardOptions(dir, f)
 	if err != nil {
 		return err
