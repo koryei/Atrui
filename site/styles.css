@@ -2516,3 +2516,162 @@ svg {
     display: none;
   }
 }
+
+/* The stacked layout gives the preview a fixed 520px, which is not enough for
+   the diff, the test run, the check list, the review line and the pull request
+   at once. The check list and the review line repeat what the test block and
+   the PR footer already say, so they are the first to go. The PR meta row is
+   next: the branch is in the window footer, the test count is in the test
+   block, the diffstat is in the diff header. */
+@media (max-width: 900px) {
+  .checks,
+  .review,
+  .pr-meta {
+    display: none;
+  }
+
+  .diff {
+    font-size: 8px;
+    line-height: 1.5;
+  }
+
+  .test {
+    margin-top: 8px;
+    padding: 6px 8px;
+  }
+
+  .pr {
+    margin-top: 8px;
+    padding: 8px 10px;
+  }
+
+  .pr-title {
+    font-size: 10px;
+  }
+}
+
+@container win (max-width: 560px) {
+  .ws {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .ws-rail {
+    padding-right: 0;
+    padding-bottom: 8px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line-soft);
+  }
+
+  .ws-feed {
+    padding-top: 8px;
+    padding-left: 0;
+  }
+
+  .goal {
+    padding: 8px 10px;
+  }
+
+  .goal-bar {
+    display: none;
+  }
+
+  .rail-today,
+  .rail-foot {
+    display: none;
+  }
+
+  /* The task list becomes a five-segment progress strip so the feed keeps
+     the height it needs on a phone. */
+  .tasks {
+    flex-direction: row;
+    gap: 4px;
+    margin-top: 8px;
+  }
+
+  .task {
+    flex: 1 1 0;
+    height: 3px;
+    padding: 0;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.07);
+  }
+
+  .task .t-ico,
+  .task .t-name,
+  .task .t-tag {
+    display: none;
+  }
+
+  .task[data-state="done"] {
+    background: var(--emerald);
+  }
+
+  .task[data-state="running"] {
+    background: var(--amber);
+    box-shadow: 0 0 8px rgba(245, 165, 36, 0.5);
+  }
+
+  .feed li {
+    padding: 4px 0;
+  }
+
+  .prompt-foot {
+    display: none;
+  }
+
+  .agents {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .agent {
+    padding: 6px 9px;
+  }
+
+  .a-log {
+    display: none;
+  }
+
+  .a-act {
+    min-height: 0;
+    margin-top: 4px;
+  }
+
+  .a-foot {
+    display: none;
+  }
+
+  /* The worktree cards are the first thing to go: the agent states and the
+     message feed tell the same story in less height. */
+  .worktrees {
+    display: none;
+  }
+
+  .sw-feed {
+    margin-top: 8px;
+  }
+
+  .msg {
+    flex-wrap: wrap;
+    padding: 5px 0;
+  }
+
+  .m-time {
+    display: none;
+  }
+
+  .dline {
+    grid-template-columns: 24px 12px minmax(0, 1fr);
+  }
+
+  .test {
+    margin-top: 6px;
+    padding: 6px 8px;
+  }
+
+  .pr {
+    margin-top: 6px;
+    padding: 8px 10px;
+  }
+}
