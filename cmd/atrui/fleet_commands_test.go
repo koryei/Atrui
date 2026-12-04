@@ -55,3 +55,17 @@ func TestAGoalNamingAnUnknownProjectIsRefusedInPlainWords(t *testing.T) {
 		t.Fatalf("err = %v, want one that names the project", err)
 	}
 }
+
+func TestAGoalMayNameItsProjectWithAnAtSign(t *testing.T) {
+	cases := []struct{ in, project, text string }{
+		{"@shop add a cart", "shop", "add a cart"},
+		{"add a cart", "", "add a cart"},
+		{"  @blog   write more ", "blog", "write more"},
+		{"email me@home about it", "", "email me@home about it"},
+	}
+	for _, c := range cases {
+		if project, text := splitProject(c.in); project != c.project || text != c.text {
+			t.Errorf("splitProject(%q) = %q, %q; want %q, %q", c.in, project, text, c.project, c.text)
+		}
+	}
+}
