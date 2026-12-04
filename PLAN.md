@@ -176,3 +176,10 @@ Findings from the second live run (1 account, real key; AgentRun's billing page 
 4. Verified with `CGO_ENABLED=0 go test -race ./...`, `go vet ./...`, gofmt, cross-builds (linux/amd64, darwin/arm64, windows/amd64) and a pty smoke run.
 
 Left for later: provider on/off switch, live runs against real providers, planning with subscription seats only.
+
+## Screenshots and docs round (done on `docs/screenshots-and-readme`)
+
+- `docs/images/` holds ten pictures used by the README: four of the terminal workspace (workspace, providers, projects, connect guide) and six of the web dashboard (workspace, providers, projects, change viewer, details, phone width).
+- They show **sample data**, not a live run. The terminal pictures are drawn by the real `internal/tui` model fed by a throwaway demo data source; the web pictures are the real `internal/web/index.html` served with sample JSON and captured in Chrome. The throwaway helper programs are not kept in the repo; redo them when the look changes.
+- Small fixes found while looking: the invite flash text in the terminal now says the link is above, and "See changes" no longer misaligns task rows on a phone.
+- `docs/ADVANCED.md` no longer calls the dashboard read-only or localhost-only, drops the "v0.1" and "Pass 7" wording, and describes invite access.
