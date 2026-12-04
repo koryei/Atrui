@@ -32,6 +32,8 @@ type fleet struct {
 	runs    []*projectRun
 	bus     bus.Bus
 	server  bus.Server
+	// ctx is the daemon's lifetime: goals being planned stop with it.
+	ctx context.Context
 }
 
 // projectsToRun lists the projects of this daemon: the registered ones, or
@@ -123,6 +125,7 @@ func projectSettings(p projects.Project, a *app, cache contract.Cache, accounts,
 // run starts the command socket and every project's work loop, and returns
 // when all loops have ended (when ctx ends, or they ran out of work).
 func (sw *fleet) run(ctx context.Context, sock string) error {
+	sw.ctx = ctx
 	d := newDaemon(sw.bus)
 	for _, r := range sw.runs {
 		d.add(r)

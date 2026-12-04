@@ -1,0 +1,179 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/koryei/atrui/internal/bus"
+	"github.com/koryei/atrui/internal/web"
+)
+
+// What the workspace needs from the fleet beyond plain status: goals typed by a
+// person, threads built from them, a feed of what happened, and the change a
+// commit made. The terminal view and the web page both use these.
+
+const (
+	// activityLimit is how many lines of the feed are sent to a screen.
+	activityLimit = 40
+	// planTimeout bounds how long the planner may take to cut a goal up.
+	planTimeout = 3 * time.Minute
+)
+
+// workspaceStatus adds threads, the feed and providers to a status.
+func (sw *fleet) workspaceStatus(status *web.Status) {
+	titles := map[string]map[string]string{} // project -> ticket id -> title
+	commits := map[string]map[string]string{}
+	for _, r := range sw.runs {
+		tickets := r.orch.ticketList()
+		titles[r.name] = map[string]string{}
+		for _, t := range tickets {
+			titles[r.name][t.ID] = t.Title
+		}
+		commits[r.name] = sw.mergedCommits(r.name)
+		goals, _ := newGoalLog(r.dir).list()
+		status.Threads = append(status.Threads, buildThreads(r.name, goals, tickets, commits[r.name])...)
+	}
+	status.Activity = sw.activity(titles)
+	status.Providers = providerViews(sw.primary.pool.ListAccounts(), sw.primary.pool.ListSeats())
+}
+
+// mergedCommits maps each finished task of a project to its commit.
+func (sw *fleet) mergedCommits(project string) map[string]string {
+	events, err := sw.bus.Query(bus.Filter{Types: []string{bus.EventTicketMerged}, Project: project, Limit: 1000})
+	if err != nil {
+		return nil
+	}
+	out := map[string]string{}
+	for _, ev := range events { // newest first, so the newest commit of a task wins
+		if _, seen := out[ev.Ticket]; !seen {
+			out[ev.Ticket] = shortSHA(dataString(ev, "sha"))
+		}
+	}
+	return out
+}
+
+func (sw *fleet) activity(titles map[string]map[string]string) []web.ActivityView {
+	events, err := sw.bus.Query(bus.Filter{Limit: activityLimit * 3})
+	if err != nil {
+		return nil
+	}
+	var feed []web.ActivityView
+	for _, ev := range events {
+		line, ok := describeEvent(ev, func(ticket string) string { return titles[ev.Project][ticket] })
+		if !ok {
+			continue
+		}
+		feed = append(feed, line)
+		if len(feed) == activityLimit {
+			break
+		}
+	}
+	return feed
+}
+
+// SubmitGoal makes the fleet a web.Actions: it accepts a goal typed in the
+// browser and returns at once; planning goes on in the background.
+func (sw *fleet) SubmitGoal(_ context.Context, text, by string) error {
+	return sw.startGoal("", text, by)
+}
+
+// startGoal records a goal for a project (the first one when project is empty)
+// and has the planner cut it into tasks in the background.
+func (sw *fleet) startGoal(project, text, by string) error {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return errors.New("write what you want built")
+	}
+	run, err := sw.projectFor(project)
+	if err != nil {
+		return err
+	}
+	if len(sw.primary.pool.ListAccounts()) == 0 {
+		return errors.New("planning a goal needs a pay-per-use provider (AgentRun, an API key or a gateway). Connect one with: atrui connect")
+	}
+
+	rec := goalRecord{ID: newGoalID(time.Now()), Title: goalTitle(text), By: by, Created: time.Now(), State: goalPlanning}
+	log := newGoalLog(run.dir)
+	if err := log.append(rec); err != nil {
+		return fmt.Errorf("could not save your goal: %w", err)
+	}
+	run.orch.publish(eventGoalPlanning, "", rec.Title, map[string]any{"thread": rec.ID})
+
+	go sw.plan(run, log, rec, text)
+	return nil
+}
+
+// plan cuts one goal into tasks and records how it went.
+func (sw *fleet) plan(run *projectRun, log *goalLog, rec goalRecord, text string) {
+	parent := sw.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, planTimeout)
+	defer cancel()
+
+	_, ids, err := run.orch.sliceGoal(ctx, rec.ID, text)
+	switch {
+	case err != nil:
+		rec.State, rec.Error = goalFailed, plainPlanError(err)
+		run.orch.publish(eventGoalFailed, "", rec.Error, map[string]any{"thread": rec.ID})
+	case len(ids) == 0:
+		rec.State, rec.Error = goalFailed, "The planner did not suggest any tasks. Try describing the goal in a little more detail."
+		run.orch.publish(eventGoalFailed, "", rec.Error, map[string]any{"thread": rec.ID})
+	default:
+		rec.State, rec.Tasks = goalPlanned, len(ids)
+		run.orch.publish(eventGoalPlanned, "", rec.Title, map[string]any{"thread": rec.ID, "tasks": len(ids)})
+	}
+	if err := log.append(rec); err != nil {
+		run.orch.logf("could not save the plan for goal %s: %v", rec.ID, err)
+	}
+}
+
+// plainPlanError turns a planning failure into one sentence a person can act
+// on, without the technical wrapper.
+func plainPlanError(err error) string {
+	switch msg := err.Error(); {
+	case strings.Contains(msg, "no orchestrator account is free"):
+		return "Every provider is busy or resting right now. Try again in a minute."
+	case strings.Contains(msg, "resting"):
+		return "The provider is resting after a rate limit. Try again in a minute."
+	case errors.Is(err, context.DeadlineExceeded):
+		return "Planning took too long. Try again."
+	}
+	return "The planner could not answer. Check your provider with `atrui connect`."
+}
+
+func (sw *fleet) projectFor(name string) (*projectRun, error) {
+	if len(sw.runs) == 0 {
+		return nil, errors.New("no project is running")
+	}
+	if name == "" {
+		return sw.runs[0], nil
+	}
+	return sw.runByName(name)
+}
+
+var diffCommit = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
+
+// Diff shows what a commit changed. The commit may be in any project.
+func (sw *fleet) Diff(ctx context.Context, sha string) (string, error) {
+	if !diffCommit.MatchString(sha) {
+		return "", errors.New("not a commit id")
+	}
+	var lastErr error
+	for _, r := range sw.runs {
+		out, err := execRunner(ctx, r.dir, "git", "show", "--no-color", "--stat", "--patch", "--format=%s%n%an, %ar%n", sha)
+		if err == nil {
+			return out, nil
+		}
+		lastErr = err
+	}
+	if lastErr == nil {
+		lastErr = errors.New("no project is running")
+	}
+	return "", lastErr
+}

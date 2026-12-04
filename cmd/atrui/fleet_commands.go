@@ -29,19 +29,16 @@ func (f *fleet) Submit(ctx context.Context, command string) (string, error) {
 	return "", fmt.Errorf("unknown command %q; try :goal, :budget or :project", verb)
 }
 
-// goal has the orchestrator slice a goal into tickets for the first project.
-func (f *fleet) goal(ctx context.Context, text string) (string, error) {
+// goal hands a typed goal to the planner. It answers at once; the tasks
+// appear in the workspace as the planner finishes.
+func (f *fleet) goal(_ context.Context, text string) (string, error) {
 	if text == "" {
-		return "", errors.New("usage: :goal <what you want built>")
+		return "", errors.New("write what you want built")
 	}
-	if len(f.runs) == 0 {
-		return "", errors.New("no project is running")
-	}
-	answer, err := f.runs[0].orch.sliceGoal(ctx, text)
-	if err != nil {
+	if err := f.startGoal("", text, "owner"); err != nil {
 		return "", err
 	}
-	return firstLine(answer) + " ...", nil
+	return "Planning your goal. The tasks will appear in a moment.", nil
 }
 
 // budget changes a project's daily limit now and in the registry.

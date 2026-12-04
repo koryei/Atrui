@@ -17,6 +17,7 @@ func (sw *fleet) Status(ctx context.Context) (web.Status, error) {
 	if err != nil {
 		return status, err
 	}
+	sw.workspaceStatus(&status)
 	status.Projects = sw.projectViews()
 	status.KPIs = sw.kpiView(time.Now())
 	return status, nil
