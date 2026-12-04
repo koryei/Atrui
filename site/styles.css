@@ -2098,6 +2098,41 @@ svg {
   color: var(--emerald);
 }
 
+/* Window footer ----------------------------------------------------------- */
+
+.win-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 0 0 auto;
+  height: 26px;
+  padding: 0 12px;
+  border-top: 1px solid var(--line-soft);
+  font-family: var(--mono);
+  font-size: 8px;
+  color: var(--dim);
+}
+
+.wf-left,
+.wf-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wf-left svg {
+  width: 10px;
+  height: 10px;
+}
+
+.wf-kbd {
+  padding: 1px 4px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  font-size: 7.5px;
+}
+
 /* --------------------------------------------------------------------------
    Motion
    -------------------------------------------------------------------------- */
