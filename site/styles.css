@@ -2134,6 +2134,55 @@ svg {
 }
 
 /* --------------------------------------------------------------------------
+   Footer
+   -------------------------------------------------------------------------- */
+
+.foot {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 clamp(16px, 2.2vw, 32px);
+  border-top: 1px solid var(--line);
+  background: rgba(10, 10, 11, 0.72);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  font-family: var(--mono);
+  font-size: 9px;
+  color: #7a7a83;
+}
+
+.foot p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.foot .sep {
+  color: #2e2e35;
+}
+
+.foot .slash {
+  color: #2e2e35;
+}
+
+.foot a {
+  color: var(--muted);
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  transition: color 0.18s, border-color 0.18s;
+}
+
+.foot a:hover {
+  color: var(--text);
+  border-bottom-color: var(--line-strong);
+}
+
+/* --------------------------------------------------------------------------
    Motion
    -------------------------------------------------------------------------- */
 
