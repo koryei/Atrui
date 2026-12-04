@@ -114,3 +114,28 @@ func Save(dir string, c Connection) (Saved, error) { return save(dir, c) }
 // Configured reports whether dir already has at least one provider that can
 // work: an account whose key is really filled in, or a seat that has signed in.
 func Configured(dir string) bool { return configured(dir) }
+
+// Found is a provider whose key is already in the project's .env, so it can
+// be connected without asking the person anything.
+type Found struct {
+	Kind Kind
+	// Name is the provider's name as the person knows it.
+	Name string
+	// Vars are the .env variables that hold the keys, in order.
+	Vars []string
+	// Keys are the keys themselves, in the same order. Never print them.
+	Keys []string
+	// Address and Model are the provider's usual values (see Provider).
+	Address string
+	Model   string
+}
+
+// Detect looks in dir's .env for keys of the well-known providers
+// (AGENTRUN_KEY_1, OPENAI_API_KEY, ANTHROPIC_API_KEY, OPENROUTER_API_KEY,
+// DEEPSEEK_API_KEY). Placeholder values such as REPLACE_WITH_... are ignored.
+func Detect(dir string) []Found { return detect(dir) }
+
+// Adopt connects a provider found by Detect. The keys stay in .env under the
+// names they already have; only swarm/seats.yaml gains an account that points
+// at them. Running it twice adds nothing the second time.
+func Adopt(dir string, f Found) (Saved, error) { return adopt(dir, f) }
