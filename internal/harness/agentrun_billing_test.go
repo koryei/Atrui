@@ -2,6 +2,7 @@ package harness
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -192,6 +193,35 @@ func TestAgentRunsOwnCopiesOfTheInputsAreNotReportedAsIgnored(t *testing.T) {
 	must(t, err)
 	if !slices.Equal(report.ignored, []string{"elsewhere/other.go"}) {
 		t.Errorf("ignored = %v, want only the file the agent really wrote outside its scope", report.ignored)
+	}
+}
+
+// An agent that edits AgentRun's mirrored copy under inputs/ instead of the
+// file itself still did the work: the change must come back as the real file,
+// and an untouched copy must not be counted as anything.
+func TestAnEditMadeToAnInputsCopyComesBackAsTheRealFile(t *testing.T) {
+	f := newFakeAgentRun(t)
+	f.outFiles = map[string]string{
+		"inputs/pkg/edited.go":    "package pkg // edited by the agent\n",
+		"inputs/pkg/untouched.go": "package pkg // same\n",
+		"inputs/ATRUI_CONTEXT.md": "context\n",
+		"inputs/other/outside.go": "package other\n",
+	}
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{
+		"pkg/edited.go":    "package pkg // old\n",
+		"pkg/untouched.go": "package pkg // same\n",
+	})
+
+	report, err := fetchChanges(t.Context(), fetchClient(t, f), "run_1", dir, []string{"pkg/"}, 0, 0)
+
+	must(t, err)
+	if !slices.Equal(report.written, []string{"pkg/edited.go"}) || report.unchanged != 0 || len(report.ignored) != 0 {
+		t.Errorf("report = %s, want only pkg/edited.go written", report)
+	}
+	got, _ := os.ReadFile(filepath.Join(dir, "pkg/edited.go"))
+	if string(got) != "package pkg // edited by the agent\n" {
+		t.Errorf("pkg/edited.go = %q, want the agent's edit", got)
 	}
 }
 
