@@ -60,6 +60,13 @@ type model struct {
 	invite  string // the newest invite link made on the Projects view
 	// swarmProject limits the Swarm view to one project ("" shows them all).
 	swarmProject string
+	// The replay on the Swarm view: its speed (0 is live, else 1, 5 or 20),
+	// the moment of the past it shows, the real time of its last tick, and a
+	// number that lets an old replay's ticks be told from the current one's.
+	replaySpeed int
+	replayAt    time.Time
+	replayLast  time.Time
+	replayGen   int
 	// details shows the raw text behind feed lines (such as error messages),
 	// which is hidden by default.
 	details bool
@@ -97,6 +104,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tickMsg:
 		return m, tea.Batch(m.fetch(), tick())
+	case replayTickMsg:
+		return m.onReplayTick(msg)
 	case snapshotMsg:
 		m.status, m.loadErr, m.loaded = msg.status, msg.err, true
 		m = m.clamp()
