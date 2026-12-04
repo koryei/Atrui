@@ -133,3 +133,37 @@ func TestStatusJSONCarriesWorktreeAge(t *testing.T) {
 		t.Errorf("worktrees = %+v", got.Worktrees)
 	}
 }
+
+// The dashboard must use the Obsidian Forge tokens from BRAND_KIT.md, so the
+// browser, the terminal and atrui.tech read as one product.
+func TestIndexPageUsesTheBrandTokens(t *testing.T) {
+	srv := startTestServer(t, fakeProvider{})
+	_, body := get(t, "http://"+srv.Addr()+"/")
+	for _, want := range []string{"#09090B", "#111114", "#222228", "#F59E0B", "#10B981", "#38BDF8", `<span>atrui</span>`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("index page is missing %q", want)
+		}
+	}
+	for _, old := range []string{"#0f1115", "#e9b872", "#7fc79b"} {
+		if strings.Contains(body, old) {
+			t.Errorf("index page still carries the old colour %q", old)
+		}
+	}
+	// Relative URLs keep the page working behind the relay's folder mode.
+	if strings.Contains(body, `"/api/`) || strings.Contains(body, `url("/fonts`) {
+		t.Error("index page uses an absolute path; use a relative one")
+	}
+}
+
+func TestBrandFontsAreServedFromTheBinary(t *testing.T) {
+	srv := startTestServer(t, fakeProvider{})
+	for _, name := range []string{"inter-latin.woff2", "jetbrains-mono-latin.woff2"} {
+		resp, body := get(t, "http://"+srv.Addr()+"/fonts/"+name)
+		if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "font/woff2" || len(body) < 10000 {
+			t.Errorf("%s: status %d, type %q, %d bytes", name, resp.StatusCode, resp.Header.Get("Content-Type"), len(body))
+		}
+	}
+	if resp, _ := get(t, "http://"+srv.Addr()+"/fonts/..%2Fimpl_server.go"); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("a path outside the font folder answered %d", resp.StatusCode)
+	}
+}
