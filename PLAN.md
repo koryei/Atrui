@@ -183,3 +183,13 @@ Left for later: provider on/off switch, live runs against real providers, planni
 - They show **sample data**, not a live run. The terminal pictures are drawn by the real `internal/tui` model fed by a throwaway demo data source; the web pictures are the real `internal/web/index.html` served with sample JSON and captured in Chrome. The throwaway helper programs are not kept in the repo; redo them when the look changes.
 - Small fixes found while looking: the invite flash text in the terminal now says the link is above, and "See changes" no longer misaligns task rows on a phone.
 - `docs/ADVANCED.md` no longer calls the dashboard read-only or localhost-only, drops the "v0.1" and "Pass 7" wording, and describes invite access.
+
+
+## Live swarm theater (branch `feat/live-swarm-theater`)
+
+- `bus`: event names `agent_spawned`, `agent_collab`, `agent_stream`, `agent_finished` (data keys documented in `interface.go`).
+- `harness`: `Request.OnProgress` (`Progress`: file with +/- lines, check start and verdict with the output tail, plain steps). Gateway `write_file` / `run_check` and AgentRun's write-back report through it; line counts compare lines as a bag, not in order.
+- `cmd/atrui`: `swarm_publish.go` (spawn, finish, progress, collab; a worktree watcher for Codex/Claude seats, every 2 s through `git diff --numstat` plus untracked files), `daemon.go` turns `contract`, `lock`, `ping` and `done` into messages (the `done` hand-off and QA verdict), `swarm.go` is the tracker fed from the bus. `fleet.Status` fills `Status.Swarm`.
+- `web`: `GET /api/swarm/stream` (SSE, whole view per change, 150 ms coalescing, 10 s heartbeat, ends on shutdown); `Options.Swarm`; Swarm tab with project filter, agent cards, collaboration feed and a live drawer. Also fixed: `Shutdown` called twice panicked once streams exist.
+- `tui`: `4 Swarm` (cards side by side up to 3 columns and 2 rows, collaboration feed, `p` cycles all/each project). Cards keep one column free: a line that fills the terminal edge to edge tore the boxes in a pty capture.
+- Not verified live: a real Codex/Claude seat through the worktree watcher, a long-running browser session on a real daemon, AgentRun file events (they arrive at the end of a run, because AgentRun hands files back only then).
