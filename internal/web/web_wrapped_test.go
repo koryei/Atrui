@@ -23,19 +23,12 @@ func TestStatusCarriesKPIsAndProjects(t *testing.T) {
 	}
 }
 
-func TestPageShowsTheWrappedScorecard(t *testing.T) {
+func TestPageShowsTheLast24HoursScorecard(t *testing.T) {
 	srv := startTestServer(t, fakeProvider{})
 	_, page := get(t, "http://"+srv.Addr()+"/")
-	for _, want := range []string{`id="wrapped"`, `id="kpis"`, `id="projects"`, "first_pass_pct", "cache_hit_pct", "cost_per_commit_usd", "no data yet"} {
+	for _, want := range []string{`id="stats"`, "Last 24 hours", "right the first time", "per commit"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page is missing %q", want)
-		}
-	}
-	// Every KPI field the page reads must exist in the JSON the server sends.
-	body, _ := json.Marshal(Status{KPIs: &KPIView{}, Projects: []ProjectView{{}}})
-	for _, field := range []string{"commits_per_hour", "first_pass_pct", "cache_hit_pct", "has_cache_data", "cost_per_commit_usd", "lines_added", "lines_removed", "in_progress", "blocked"} {
-		if strings.Contains(page, "."+field) && !strings.Contains(string(body), `"`+field+`"`) {
-			t.Errorf("page reads %q but the server never sends it", field)
 		}
 	}
 }

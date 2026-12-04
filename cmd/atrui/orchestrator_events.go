@@ -44,6 +44,7 @@ func (o *orchestrator) publishMerged(ctx context.Context, r *ticketRun, sha stri
 	o.publish(bus.EventTicketMerged, r.ticket.ID, r.ticket.Title, map[string]any{
 		"sha":        sha,
 		"first_pass": o.attemptsOf(r.ticket.ID) <= 1,
+		"tested":     r.ticket.AcceptanceCmd != "", // the task's own check ran and passed before it was merged
 		"added":      added,
 		"removed":    removed,
 	})

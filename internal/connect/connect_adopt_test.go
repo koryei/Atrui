@@ -1,0 +1,98 @@
+package connect
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func writeEnvFile(t *testing.T, dir, text string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDetectFindsEveryKnownKeyInDotEnv(t *testing.T) {
+	dir := t.TempDir()
+	writeEnvFile(t, dir, "AGENTRUN_KEY_2=ar_live_b\nAGENTRUN_KEY_1=ar_live_a\nAGENTRUN_KEY_3=REPLACE_WITH_AGENTRUN_KEY_3\n"+
+		"OPENAI_API_KEY=sk-test\nANTHROPIC_API_KEY=\nDEEPSEEK_API_KEY=ds-test\nUNRELATED=1\n")
+
+	found := Detect(dir)
+
+	names := map[Kind]Found{}
+	for _, f := range found {
+		names[f.Kind] = f
+	}
+	if len(found) != 3 {
+		t.Fatalf("found %d providers, want 3: %+v", len(found), found)
+	}
+	if got := names[AgentRun].Vars; len(got) != 2 || got[0] != "AGENTRUN_KEY_1" || got[1] != "AGENTRUN_KEY_2" {
+		t.Errorf("AgentRun vars = %v, want the two real keys in order", got)
+	}
+	if _, ok := names[ClaudeKey]; ok {
+		t.Error("an empty ANTHROPIC_API_KEY counted as a key")
+	}
+	if names[OpenAIKey].Keys[0] != "sk-test" {
+		t.Error("the key value was not carried along for validation")
+	}
+}
+
+func TestDetectFindsNothingWithoutAFileOrWithOnlyPlaceholders(t *testing.T) {
+	dir := t.TempDir()
+	if got := Detect(dir); len(got) != 0 {
+		t.Errorf("found %v in an empty folder", got)
+	}
+	writeEnvFile(t, dir, "AGENTRUN_KEY_1=REPLACE_WITH_AGENTRUN_KEY_1\n")
+	if got := Detect(dir); len(got) != 0 {
+		t.Errorf("a placeholder counted as a key: %v", got)
+	}
+}
+
+func TestAdoptingKeysMakesAccountsThatPointAtThem(t *testing.T) {
+	dir := t.TempDir()
+	writeEnvFile(t, dir, "AGENTRUN_KEY_1=ar_live_a\nAGENTRUN_KEY_2=ar_live_b\nOPENAI_API_KEY=sk-test\n")
+
+	for _, f := range Detect(dir) {
+		if _, err := Adopt(dir, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if got := len(loadRoster(t, dir).ListAccounts()); got != 3 {
+		t.Errorf("the roster has %d accounts, want 3", got)
+	}
+	env := read(t, filepath.Join(dir, ".env"))
+	if strings.Count(env, "ar_live_a") != 1 || strings.Count(env, "sk-test") != 1 {
+		t.Errorf("a key was copied instead of left where it is:\n%s", env)
+	}
+	if !strings.Contains(env, "AGENTRUN_BASE_URL=") {
+		t.Error("the AgentRun address was not filled in")
+	}
+	if !strings.Contains(read(t, filepath.Join(dir, ".gitignore")), ".env") {
+		t.Error(".env is not ignored by git")
+	}
+	if !Configured(dir) {
+		t.Error("the project does not count as set up after adopting its keys")
+	}
+}
+
+func TestAdoptingTwiceAddsNothingTheSecondTime(t *testing.T) {
+	dir := t.TempDir()
+	writeEnvFile(t, dir, "AGENTRUN_KEY_1=ar_live_a\nOPENAI_API_KEY=sk-test\n")
+	for round := 0; round < 2; round++ {
+		for _, f := range Detect(dir) {
+			saved, err := Adopt(dir, f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if round == 1 && len(saved.Accounts) != 0 {
+				t.Errorf("round 2 added %v", saved.Accounts)
+			}
+		}
+	}
+	if got := len(loadRoster(t, dir).ListAccounts()); got != 2 {
+		t.Errorf("the roster has %d accounts, want 2", got)
+	}
+}

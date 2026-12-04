@@ -1,7 +1,12 @@
-// Package web serves the read-only live status page on :3000: a single dark
-// page, embedded in the binary, that asks /api/status every two seconds. It
-// shows seat states with live cooldown timers, active worktrees, the ticket
-// board and recent commits. There are no logins and nothing on the page can
+// Package web serves the live dashboard on :3000: a single dark page, embedded
+// in the binary, that asks /api/status every couple of seconds. It shows the
+// goals people have set (threads), what the agents are doing in plain English,
+// the connected providers and what they cost, and the code each finished task
+// changed.
+//
+// Who may do what: the person at the machine (a request from the same
+// computer) is the owner. Anyone else needs an invite token. A viewer can only
+// look; a collaborator can also type new goals. Nothing else on the page can
 // change anything.
 //
 // The package knows nothing about the other packages. The caller supplies a
@@ -42,9 +47,66 @@ type Status struct {
 	// Projects lists every project this daemon works on (empty when the
 	// daemon runs a single unnamed project).
 	Projects []ProjectView `json:"projects"`
+	// Threads are the goals people have set, each with its tasks, newest first.
+	Threads []ThreadView `json:"threads"`
+	// Activity is what has happened lately, newest first, written for people.
+	Activity []ActivityView `json:"activity"`
+	// Providers are the connected AI services, each with what it has cost today.
+	Providers []ProviderView `json:"providers"`
+
 	// KPIs is the "Wrapped" scorecard for the last 24 hours, computed from
 	// recorded events. Nil when the daemon keeps no event log.
 	KPIs *KPIView `json:"kpis,omitempty"`
+}
+
+// ThreadView is one goal and the tasks it was split into.
+type ThreadView struct {
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Project string `json:"project,omitempty"`
+	// State is "planning", "working", "done" or "needs you".
+	State   string     `json:"state"`
+	Created time.Time  `json:"created,omitzero"`
+	Tasks   []TaskView `json:"tasks"`
+}
+
+// TaskView is one small piece of a goal.
+type TaskView struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// State is "waiting", "working", "done" or "stuck".
+	State string `json:"state"`
+	// Commit is the short id of the commit a finished task made.
+	Commit string `json:"commit,omitempty"`
+}
+
+// ActivityView is one line of the live feed.
+type ActivityView struct {
+	At   time.Time `json:"at"`
+	Text string    `json:"text"`
+	// Kind is "plan", "work", "done", "problem" or "info": it picks the symbol
+	// and colour the line gets.
+	Kind   string `json:"kind"`
+	Thread string `json:"thread,omitempty"`
+	// Detail is the raw text behind a line (an error message, for example). It
+	// is kept out of the sentence and shown only when the person asks.
+	Detail string `json:"detail,omitempty"`
+	// Commit lets the page offer the change this line is about.
+	Commit string `json:"commit,omitempty"`
+}
+
+// ProviderView is one connected AI service.
+type ProviderView struct {
+	Name string `json:"name"`
+	// Detail is a short plain-words line, for example "3 keys" or "2 seats".
+	Detail string `json:"detail"`
+	// State is "ready", "busy", "resting" or "out of budget".
+	State string `json:"state"`
+	// Active is how many tasks it is working on right now.
+	Active        int     `json:"active"`
+	SpentTodayUSD float64 `json:"spent_today_usd"`
+	// DailyCapUSD is zero for a subscription, which has no dollar cap.
+	DailyCapUSD float64 `json:"daily_cap_usd"`
 }
 
 // ProjectView is one project's line in the dashboard.
@@ -178,6 +240,29 @@ type CommitView struct {
 // called from many requests at once.
 type StatusProvider interface {
 	Status(ctx context.Context) (Status, error)
+}
+
+// Access decides what an invite token may do. Role returns "viewer" or
+// "collaborator", or "" for a token that is unknown, expired or revoked.
+type Access interface {
+	Role(token string) string
+}
+
+// Actions are the few things a person can do from the page. They are optional:
+// without them the page is read-only.
+type Actions interface {
+	// SubmitGoal starts work on a new goal. It returns as soon as the goal is
+	// accepted; planning happens in the background and shows up in the feed.
+	// by says who asked ("owner", or an invite's role).
+	SubmitGoal(ctx context.Context, text, by string) error
+	// Diff returns the change a commit made, as plain unified-diff text.
+	Diff(ctx context.Context, sha string) (string, error)
+}
+
+// Options are the optional parts of a dashboard.
+type Options struct {
+	Access  Access
+	Actions Actions
 }
 
 // Server is a running dashboard.

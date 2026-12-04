@@ -11,26 +11,32 @@ import (
 	"os"
 )
 
-const usage = `Atrui - run coding agents 24/7 on a pool of AI subscription seats.
+const usage = `Atrui - tell it what you want built; it plans, builds, tests and commits it.
 
 Usage:
-  atrui <command> [flags]
+  atrui              open the workspace and type your goal
+                     (the first time it helps you connect an AI service)
+  atrui <command>    one of the commands below
 
 Commands:
+  connect  connect or add an AI service (a key, a login, or a gateway)
+  share    make a link so a teammate can watch, or watch and add goals
+  status   a short summary, without the full screen
+  project  work on several projects at once
+
+More commands, for setting up by hand:
   init     create swarm/seats.yaml and swarm/TASKS.jsonl in this project
-  start    start the swarm and the live dashboard on :3000
-  status   print a summary of seats and tickets
-  seats    list every seat and what it is doing
-           (seats login <seat-id> signs a seat in)
-  project  add, list or remove the projects one daemon looks after
+  start    run the work loop and the dashboard (--headless for plain output)
+  seats    list the logins in use (seats login <seat-id> signs one in)
 
-Commands for agents (they talk to the running daemon):
+Used by the workers themselves (they talk to the running program):
   contract <package>        a package's public interface
-  lock <filepath>           is this file in use by another ticket?
+  lock <filepath>           is this file in use by another task?
   emit <event> "<message>"  record an event
-  ping --ask "<question>"   ask the orchestrator
-  done --msg "<summary>"    check finished work before it is merged
+  ping --ask "<question>"   ask the planner
+  done --msg "<summary>"    check finished work before it is saved
 
+In your goal you can mention @file paths and web links to attach them.
 Every command accepts --dir <folder> to point at another project.
 Run "atrui <command> -h" for a command's own flags.
 `
@@ -57,10 +63,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		"ping":     runPing,     // cmd:ping
 		"done":     runDone,     // cmd:done
 		"project":  runProject,  // cmd:project
+		"connect":  runConnect,  // cmd:connect
+		"share":    runShare,    // cmd:share
 	}
 
 	if len(args) == 0 && isTerminal(stdout) {
-		return exitCode("start", runStart(nil, stdout, stderr), stderr)
+		return exitCode("atrui", runHome(stdout, stderr), stderr)
 	}
 	if len(args) == 0 {
 		fmt.Fprint(stderr, usage)

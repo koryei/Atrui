@@ -107,12 +107,12 @@ func TestPageIsDarkPollsEveryTwoSecondsAndNeverUsesInnerHTML(t *testing.T) {
 	srv := startTestServer(t, fakeProvider{})
 	_, page := get(t, "http://"+srv.Addr()+"/")
 
-	for _, want := range []string{`content="dark"`, "const POLL_MS = 2000", `fetch("/api/status"`, "setInterval(tick, 1000)"} {
+	for _, want := range []string{`content="dark"`, `fetch("/api/status"`, "setInterval(poll, 2000)"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page is missing %q", want)
 		}
 	}
-	// Server data must only ever reach the page through textContent.
+	// Server data must only ever reach the page as text.
 	if strings.Contains(page, "innerHTML") {
 		t.Error("page uses innerHTML; server text could inject markup")
 	}

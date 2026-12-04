@@ -39,20 +39,33 @@ func TestStatusCarriesAccountBudgetsAndRouting(t *testing.T) {
 	}
 }
 
-func TestPageHasTheBudgetAndRoutingSectionsAndOnlyReadsFieldsTheServerSends(t *testing.T) {
+func TestPageHasTheThreeViewsAndOnlyReadsFieldsTheServerSends(t *testing.T) {
 	srv := startTestServer(t, fakeProvider{})
 	_, page := get(t, "http://"+srv.Addr()+"/")
 
-	for _, want := range []string{`id="accounts"`, `id="routing"`, `id="routes"`, `id="budget"`, "burn_per_day_usd", "remaining_today_usd", "days_left_at_burn", `id="api" hidden`} {
+	for _, want := range []string{`id="workspace"`, `id="providers"`, `id="projects"`, `id="goal"`, "What do you want to build?", "/api/goals", "/api/diff", "/api/me"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page is missing %q", want)
 		}
 	}
-	// Every account field the page reads must exist in the status JSON.
-	body, _ := json.Marshal(Status{Accounts: []AccountView{{}}, Routing: []RoutingView{{Steps: []RoutingStep{{}}}}, ActiveRoutes: []ActiveRouteView{{}}})
-	for _, field := range []string{"spent_today_usd", "daily_budget_usd", "total_budget_usd", "remaining_total_usd", "max_concurrent", "in_flight", "since", "account_id", "model", "priority"} {
-		if strings.Contains(page, "."+field) && !strings.Contains(string(body), `"`+field+`"`) {
-			t.Errorf("page reads %q but the server never sends it", field)
+	// Every status field the page reads must exist in the JSON the server sends.
+	// "commit" and "detail" are left out of the JSON when empty, so they get a value here.
+	body, _ := json.Marshal(Status{
+		Threads:  []ThreadView{{Tasks: []TaskView{{Commit: "abc1234"}}}},
+		Activity: []ActivityView{{Detail: "raw"}}, Providers: []ProviderView{{}},
+		Projects: []ProjectView{{}}, ActiveRoutes: []ActiveRouteView{{}}, KPIs: &KPIView{},
+	})
+	for _, field := range []string{
+		"threads", "tasks", "state", "title", "commit", "activity", "detail", "kind", "text", "providers", "daily_cap_usd",
+		"spent_today_usd", "active_routes", "ticket_id", "account_id", "since", "projects", "in_progress", "blocked", "done", "todo",
+		"budget", "daily_budget_usd", "kpis", "commits_per_hour", "first_pass_pct", "cache_hit_pct", "has_cache_data",
+		"cost_per_commit_usd", "lines_added", "lines_removed",
+	} {
+		if !strings.Contains(string(body), `"`+field+`"`) {
+			t.Errorf("the test list names %q but the server never sends it", field)
+		}
+		if !strings.Contains(page, field) {
+			t.Errorf("the page never reads %q", field)
 		}
 	}
 	if strings.Contains(page, "innerHTML") {

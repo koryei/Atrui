@@ -1,21 +1,21 @@
-// Package tui is Atrui's full-screen terminal view. It shows what the swarm is
-// doing right now and lets a person steer it with a few typed commands.
+// Package tui is Atrui's full-screen terminal workspace. It is where a person
+// says what they want built and watches it happen, in plain words.
 //
-// The screen has three tabs:
+// Three views, switched with 1, 2, 3 (or Tab):
 //
-//	1  Live Threads      the tickets running now, on which account and model
-//	2  Projects          the queue of every project, with spending today
-//	3  Accounts & Cache  how fast each account burns its budget, and the
-//	                     "Wrapped" scorecard (cache hit rate and friends)
+//	1  Workspace   goals on the left, each cut into tasks; a live feed of what
+//	               is happening on the right; a prompt at the bottom
+//	2  Providers   the connected AI services, today's spending against the cap,
+//	               and a key to connect another
+//	3  Projects    switch between projects, and make invite links for others
 //
-// Keys: 1, 2, 3 or Tab switch tabs; ":" opens the command bar (":goal ...",
-// ":budget <project> <usd>", ":project add|list|remove ..."); Esc closes it;
-// "q" quits.
+// In the workspace just type: the prompt is always ready, Enter sends it as a
+// new goal, the arrow keys pick a goal to look at. On the other views q quits.
 //
-// The package knows nothing about pools or tickets. The program that uses it
-// supplies a Source, and the screen draws whatever the Source reports. That is
-// also what makes it testable without a terminal: tests feed the model
-// messages and read its View.
+// The package knows nothing about pools, tickets or git. The program that uses
+// it supplies a Source and the screen draws whatever the Source reports, which
+// also makes it testable without a terminal: tests feed the model messages and
+// read its View.
 //
 // This file is the package's whole public surface. Start with Run.
 package tui
@@ -23,19 +23,30 @@ package tui
 import (
 	"context"
 	"io"
+	"os/exec"
 
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/koryei/atrui/internal/web"
 )
 
-// Source supplies the screen with data and carries out typed commands.
+// Source supplies the screen with data and carries out what the person types.
 type Source interface {
 	// Snapshot returns the current state; it uses the dashboard's status type.
 	Snapshot(ctx context.Context) (web.Status, error)
-	// Submit runs a command typed in the command bar (without the colon) and
-	// returns a one-line answer to show.
+	// Submit carries out a command from the screen and returns one plain line
+	// to show. The commands are:
+	//
+	//	goal [@project] <what to build>    start a new goal
+	//	share viewer|collaborator          make an invite link (the line is the link)
 	Submit(ctx context.Context, command string) (string, error)
+}
+
+// Connector is an optional extra for a Source: the program that connects a
+// new provider. When present, the Providers view offers a key for it. The
+// screen steps aside while it runs and comes back after.
+type Connector interface {
+	ConnectCommand() *exec.Cmd
 }
 
 // New returns the screen's model. Tests use it directly; Run wraps it.

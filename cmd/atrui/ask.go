@@ -28,33 +28,50 @@ If a missing interface must exist first, add one line per prerequisite: NEW_TICK
 // to the board. With no daemon account free it says so at once, so the worker
 // can carry on with its best guess instead of waiting.
 func (o *orchestrator) askOrchestrator(ctx context.Context, ticketID, question string) (string, error) {
-	return o.askParticle(ctx, ticketID, askInstructions, question)
+	answer, _, err := o.askParticle(ctx, ticketID, "", askInstructions, question, ticketDefaults{})
+	return answer, err
+}
+
+// ticketDefaults are fields every ticket planned from one goal starts with.
+type ticketDefaults struct {
+	// Description is the goal and its reference material.
+	Description string
+	// AcceptanceCmd is the project's own check, run before a task is merged.
+	AcceptanceCmd string
 }
 
 // sliceGoal asks the orchestrator to cut a goal into small tickets (one or
 // two files each) and adds them to the board.
-func (o *orchestrator) sliceGoal(ctx context.Context, goal string) (string, error) {
-	return o.askParticle(ctx, "goal", sliceInstructions, goal)
+//
+// question is what the orchestrator reads (the goal and anything attached to
+// it); defaults are copied onto every ticket so each worker sees the goal and
+// the attached material, and every task is checked by the project's own tests.
+func (o *orchestrator) sliceGoal(ctx context.Context, thread, question string, defaults ticketDefaults) (string, []string, error) {
+	return o.askParticle(ctx, thread, thread, sliceInstructions, question, defaults)
 }
 
 const sliceInstructions = `You are the orchestrator. Cut the goal into small tickets, each touching one or two files.
+Use the project's existing files and folders where they fit, and any attached reference material.
 Reply with one line per ticket and nothing else: NEW_TICKET: <title> | <file1,file2>
 Put interface files first, so workers can build on them.`
 
-func (o *orchestrator) askParticle(ctx context.Context, ticketID, instructions, question string) (string, error) {
+// askParticle puts a question to the orchestrator. Tickets it asks for are
+// added to the board under thread (empty for a worker's question) and their ids
+// are returned.
+func (o *orchestrator) askParticle(ctx context.Context, ticketID, thread, instructions, question string, defaults ticketDefaults) (string, []string, error) {
 	ctx, cancel := context.WithTimeout(ctx, askTimeout)
 	defer cancel()
 
 	route := pool.Route{TicketID: o.ledgerTicket("ask-" + ticketID), Role: pool.RoleOrchestrator, Force: pool.TierVolume, Model: "particle"}
 	lease, err := o.pool.AcquireAccount(route)
 	if err != nil {
-		return "", errors.New("no orchestrator account is free right now; carry on with your best guess")
+		return "", nil, errors.New("no orchestrator account is free right now; carry on with your best guess")
 	}
 	defer o.pool.ReleaseAccount(lease.Account.ID, route.TicketID)
 
 	creds, err := credentialsFor(lease.Account, lease.Tier)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	q := harness.Question{
 		Agent: harness.AgentGateway, Text: question, Context: instructions,
@@ -69,17 +86,18 @@ func (o *orchestrator) askParticle(ctx context.Context, ticketID, instructions, 
 	ans, err := o.agents.Ask(ctx, q)
 	switch {
 	case err != nil:
-		return "", fmt.Errorf("the orchestrator could not answer: %w", err)
+		return "", nil, fmt.Errorf("the orchestrator could not answer: %w", err)
 	case ans.RateLimited || ans.BudgetExhausted:
-		return "", errors.New("the orchestrator account is resting; carry on with your best guess")
+		return "", nil, errors.New("the orchestrator account is resting; carry on with your best guess")
 	}
-	return o.applyAnswer(ticketID, ans.Text), nil
+	text, queued := o.applyAnswer(ticketID, thread, defaults, ans.Text)
+	return text, queued, nil
 }
 
 // applyAnswer adds the prerequisite tickets named in an answer and returns
 // the answer with those lines replaced by a note.
-func (o *orchestrator) applyAnswer(asker, text string) string {
-	var kept []string
+func (o *orchestrator) applyAnswer(asker, thread string, defaults ticketDefaults, text string) (string, []string) {
+	var kept, queued []string
 	for i, line := range strings.Split(text, "\n") {
 		rest, found := strings.CutPrefix(strings.TrimSpace(line), newTicketMarker)
 		if !found {
@@ -89,15 +107,17 @@ func (o *orchestrator) applyAnswer(asker, text string) string {
 		title, files, _ := strings.Cut(rest, "|")
 		t := blackboard.Ticket{
 			ID: fmt.Sprintf("%s-%d-%d", asker, i+1, time.Now().Unix()), Title: strings.TrimSpace(title),
-			Role: "dev", FileScope: splitFiles(files),
+			Role: "dev", FileScope: splitFiles(files), Thread: thread,
+			Description: defaults.Description, AcceptanceCmd: defaults.AcceptanceCmd,
 		}
 		if err := o.board.AddTicket(t); err != nil {
 			kept = append(kept, "(could not queue a prerequisite ticket: "+err.Error()+")")
 			continue
 		}
+		queued = append(queued, t.ID)
 		kept = append(kept, "(queued prerequisite ticket "+t.ID+": "+t.Title+")")
 	}
-	return strings.TrimSpace(strings.Join(kept, "\n"))
+	return strings.TrimSpace(strings.Join(kept, "\n")), queued
 }
 
 func splitFiles(list string) []string {

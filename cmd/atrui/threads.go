@@ -1,0 +1,103 @@
+package main
+
+import (
+	"strings"
+
+	"github.com/koryei/atrui/internal/blackboard"
+	"github.com/koryei/atrui/internal/web"
+)
+
+// Thread states, in the words the screens show.
+const (
+	threadPlanning = "planning"
+	threadWorking  = "working"
+	threadDone     = "done"
+	threadNeedsYou = "needs you"
+)
+
+// boardThreadID is the thread for tasks that were written by hand and belong to
+// no goal.
+const boardThreadID = "board"
+
+// buildThreads groups a project's tasks under the goals they came from. commits
+// maps a task id to the short commit id its finished work made.
+func buildThreads(project string, goals []goalRecord, tickets []blackboard.Ticket, commits map[string]string) []web.ThreadView {
+	byThread := map[string][]web.TaskView{}
+	for _, t := range tickets {
+		id := t.Thread
+		if id == "" {
+			id = boardThreadID
+		}
+		byThread[id] = append(byThread[id], web.TaskView{
+			ID: t.ID, Title: t.Title, State: taskState(t.Status), Commit: commits[t.ID],
+		})
+	}
+
+	var out []web.ThreadView
+	for _, g := range goals {
+		tasks := byThread[g.ID]
+		delete(byThread, g.ID)
+		out = append(out, web.ThreadView{
+			ID: g.ID, Title: g.Title, Project: project, Created: g.Created,
+			State: threadState(g, tasks), Tasks: tasks,
+		})
+	}
+	if tasks := byThread[boardThreadID]; len(tasks) > 0 {
+		out = append(out, web.ThreadView{ID: boardThreadID, Title: "Tasks already on the board", Project: project, State: threadState(goalRecord{State: goalPlanned}, tasks), Tasks: tasks})
+	}
+	// Tasks whose goal is not in the log (the log was deleted) still show up.
+	for id, tasks := range byThread {
+		if id != boardThreadID {
+			out = append(out, web.ThreadView{ID: id, Title: "Earlier goal", Project: project, State: threadState(goalRecord{State: goalPlanned}, tasks), Tasks: tasks})
+		}
+	}
+	return out
+}
+
+func taskState(s blackboard.Status) string {
+	switch s {
+	case blackboard.StatusDone:
+		return "done"
+	case blackboard.StatusInProgress:
+		return "working"
+	case blackboard.StatusBlocked:
+		return "stuck"
+	}
+	return "waiting"
+}
+
+func threadState(g goalRecord, tasks []web.TaskView) string {
+	switch {
+	case g.State == goalPlanning:
+		return threadPlanning
+	case g.State == goalFailed:
+		return threadNeedsYou
+	}
+	done, working := 0, 0
+	for _, t := range tasks {
+		switch t.State {
+		case "stuck":
+			return threadNeedsYou
+		case "done":
+			done++
+		case "working":
+			working++
+		}
+	}
+	if len(tasks) > 0 && done == len(tasks) {
+		return threadDone
+	}
+	if len(tasks) == 0 {
+		return threadNeedsYou // planned, but the planner gave nothing to do
+	}
+	return threadWorking
+}
+
+// shortSHA is the 7-character form of a commit id.
+func shortSHA(sha string) string {
+	sha = strings.TrimSpace(sha)
+	if len(sha) > 7 {
+		return sha[:7]
+	}
+	return sha
+}

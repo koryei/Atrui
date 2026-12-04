@@ -166,3 +166,13 @@ Findings from the second live run (1 account, real key; AgentRun's billing page 
 ## Rules of the road
 - Pure Go, `CGO_ENABLED=0`; must cross-compile to linux/amd64, darwin/arm64, windows/amd64.
 - Atomic commits in the order: contract, implementation, wiring, tests (see CLAUDE.md).
+
+
+## V1.0 human UX round (done on `feat/v1-human-ux`)
+
+1. Zero-friction start: bare `atrui` opens the workspace; keys already in `.env` connect by themselves, otherwise a ten-second guide (`atrui connect`).
+2. One sentence in, work out: the prompt accepts `@file`, folders and links; the planner cuts the goal into tasks that carry the goal and attached text; workers build, the project's tests run, commits land.
+3. Plain-English progress in the terminal and the browser (threads, feed, spending, details on demand), shareable by invite link.
+4. Verified with `CGO_ENABLED=0 go test -race ./...`, `go vet ./...`, gofmt, cross-builds (linux/amd64, darwin/arm64, windows/amd64) and a pty smoke run.
+
+Left for later: provider on/off switch, live runs against real providers, planning with subscription seats only.

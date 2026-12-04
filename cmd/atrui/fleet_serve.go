@@ -46,10 +46,16 @@ func serveFleet(ctx context.Context, a *app, dir string, opts fleetOptions, cfg 
 	if err != nil {
 		return err
 	}
-	srv, err := web.StartServer(ctx, opts.addr, f)
+	f.dir = dir
+	dashboard, err := dashboardOptions(dir, f)
 	if err != nil {
 		return err
 	}
+	srv, err := web.StartServerWith(ctx, opts.addr, f, dashboard)
+	if err != nil {
+		return err
+	}
+	defer recordDashboardAddr(dir, srv.Addr())()
 
 	fmt.Fprintf(stdout, "Atrui is running (%d projects, %d seats, %d API accounts, workers: %d, tests at once: %d)\n",
 		len(f.runs), len(a.pool.ListSeats()), len(a.pool.ListAccounts()), cfg.Workers, cfg.withDefaults().MaxConcurrentTests)

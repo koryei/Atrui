@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/koryei/atrui/internal/blackboard"
+	"github.com/koryei/atrui/internal/bus"
 	"github.com/koryei/atrui/internal/harness"
 	"github.com/koryei/atrui/internal/notify"
 	"github.com/koryei/atrui/internal/pool"
@@ -60,6 +61,7 @@ func (o *orchestrator) claimOnAccount() (job, claimResult) {
 			o.logf("cannot start ticket %s: %v", ticket.ID, err)
 			return job{}, claimNothing
 		}
+		o.publish(bus.EventTicketStarted, ticket.ID, ticket.Title, nil)
 		return job{ticket: ticket, lease: &lease, route: route}, claimed
 	}
 	return job{}, claimNothing

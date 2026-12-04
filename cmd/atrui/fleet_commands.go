@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/koryei/atrui/internal/projects"
+	"github.com/koryei/atrui/internal/share"
 	"github.com/koryei/atrui/internal/web"
 )
 
@@ -21,27 +23,43 @@ func (f *fleet) Submit(ctx context.Context, command string) (string, error) {
 	switch verb {
 	case "goal":
 		return f.goal(ctx, rest)
+	case "share":
+		return f.invite(rest)
 	case "budget":
 		return f.budget(rest)
 	case "project":
 		return f.projectCommand(rest)
 	}
-	return "", fmt.Errorf("unknown command %q; try :goal, :budget or :project", verb)
+	return "", fmt.Errorf("unknown command %q; try goal, share, budget or project", verb)
 }
 
-// goal has the orchestrator slice a goal into tickets for the first project.
-func (f *fleet) goal(ctx context.Context, text string) (string, error) {
+// goal hands a typed goal to the planner. It answers at once; the tasks
+// appear in the workspace as the planner finishes.
+//
+// A goal may start with @project to choose which project it belongs to.
+func (f *fleet) goal(_ context.Context, text string) (string, error) {
+	project, text := f.splitProject(text)
 	if text == "" {
-		return "", errors.New("usage: :goal <what you want built>")
+		return "", errors.New("write what you want built")
 	}
-	if len(f.runs) == 0 {
-		return "", errors.New("no project is running")
-	}
-	answer, err := f.runs[0].orch.sliceGoal(ctx, text)
-	if err != nil {
+	if err := f.startGoal(project, text, "owner"); err != nil {
 		return "", err
 	}
-	return firstLine(answer) + " ...", nil
+	return "Planning your goal. The tasks will appear in a moment.", nil
+}
+
+// splitProject separates a leading "@project" from a goal's text, when the
+// name is one of this daemon's projects. Any other @name is left in the text:
+// it is a file the person is pointing at, such as @SPEC.md.
+func (f *fleet) splitProject(text string) (project, rest string) {
+	text = strings.TrimSpace(text)
+	first, after, _ := strings.Cut(text, " ")
+	if name, ok := strings.CutPrefix(first, "@"); ok {
+		if _, err := f.runByName(name); err == nil {
+			return name, strings.TrimSpace(after)
+		}
+	}
+	return "", text
 }
 
 // budget changes a project's daily limit now and in the registry.
@@ -96,4 +114,33 @@ func (f *fleet) projectCommand(args string) (string, error) {
 		return "removed " + rest + "; it stops after the next restart", reg.Remove(strings.TrimSpace(rest))
 	}
 	return "", errors.New("usage: :project list | add <path> | remove <name>")
+}
+
+// invite makes a link that lets someone open the dashboard. The role is
+// "viewer" (look only) or "collaborator" (may also add goals). The answer is
+// the link itself, ready to copy.
+func (f *fleet) invite(role string) (string, error) {
+	var r share.Role
+	switch strings.TrimSpace(role) {
+	case "viewer", "":
+		r = share.Viewer
+	case "collaborator":
+		r = share.Collaborator
+	default:
+		return "", errors.New("an invite is either viewer or collaborator")
+	}
+	dir := f.dir
+	if dir == "" {
+		dir = "."
+	}
+	book, err := share.Open(filepath.Join(dir, stateDirName, invitesFile))
+	if err != nil {
+		return "", err
+	}
+	_, token, err := book.Create(r, "", defaultInvite)
+	if err != nil {
+		return "", err
+	}
+	address, _ := dashboardAddress(dir, "")
+	return "http://" + address + "/?token=" + token, nil
 }

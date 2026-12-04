@@ -1,0 +1,154 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/koryei/atrui/internal/bus"
+	"github.com/koryei/atrui/internal/web"
+)
+
+// Events about goals. The bus accepts any name; these are the ones the
+// workspace turns into sentences.
+const (
+	eventGoalPlanning = "goal.planning"
+	eventGoalPlanned  = "goal.planned"
+	eventGoalFailed   = "goal.failed"
+	// eventGoalReference says which files and links were attached to a goal.
+	eventGoalReference = "goal.reference"
+)
+
+// maxAttempts is how many times a task is tried before a person is asked.
+const maxAttempts = 3
+
+// activityKinds pick the symbol and colour of a feed line.
+const (
+	kindPlan    = "plan"
+	kindWork    = "work"
+	kindDone    = "done"
+	kindProblem = "problem"
+)
+
+// describeEvent turns an internal event into one plain sentence for people.
+// Events that mean nothing to a reader (usage numbers, questions between
+// agents) return false and are left out. Nothing technical is shown: no ids, no
+// raw errors.
+func describeEvent(ev bus.Event, titleOf func(ticket string) string) (web.ActivityView, bool) {
+	title := taskTitle(ev, titleOf)
+	line := web.ActivityView{At: ev.At, Thread: dataString(ev, "thread")}
+	switch ev.Type {
+	case eventGoalPlanning:
+		line.Kind, line.Text = kindPlan, "Planning: "+quote(ev.Message)
+	case eventGoalPlanned:
+		line.Kind, line.Text = kindPlan, fmt.Sprintf("Planned %s", plural(dataInt(ev, "tasks"), "task"))
+	case eventGoalReference:
+		line.Kind, line.Text = kindPlan, ev.Message
+		if dataBool(ev, "problem") {
+			line.Kind = kindProblem
+		}
+	case eventGoalFailed:
+		line.Kind, line.Text = kindProblem, "Could not plan that goal. "+ev.Message
+	case bus.EventTicketStarted:
+		line.Kind, line.Text = kindWork, "Building "+quote(title)
+	case bus.EventTicketMerged:
+		line.Kind, line.Commit = kindDone, shortSHA(dataString(ev, "sha"))
+		line.Text = "Committed " + quote(title)
+		if dataBool(ev, "tested") {
+			line.Text = "Tests passed • " + line.Text
+		}
+	case bus.EventRunUsage:
+		cost, _ := ev.Data["cost_usd"].(float64)
+		if cost <= 0 {
+			return web.ActivityView{}, false
+		}
+		line.Kind, line.Text = kindWork, spentText(cost)+" on "+quote(title)
+	case bus.EventTicketFailed:
+		line.Kind, line.Detail = kindProblem, detailOf(ev.Message)
+		if dataInt(ev, "attempt") >= maxAttempts {
+			line.Text = quote(title) + " needs your help"
+		} else {
+			line.Text = "Hit a snag on " + quote(title) + ", trying again"
+		}
+	case bus.EventStagePushed:
+		line.Kind, line.Text = kindDone, "Sent the finished work to GitHub"
+	case bus.EventStagePromoted:
+		line.Kind, line.Text = kindDone, "Opened a pull request on GitHub for review"
+	case bus.EventMilestoneShipped:
+		line.Kind, line.Text = kindDone, "Everything on the list is done"
+	default:
+		return web.ActivityView{}, false
+	}
+	return line, true
+}
+
+// taskTitle is the name of the task an event is about. A failure's message is
+// the raw error text, so it is never used as a name; only a merged task's
+// message is, because that one is the task's own title.
+func taskTitle(ev bus.Event, titleOf func(ticket string) string) string {
+	if t := titleOf(ev.Ticket); t != "" {
+		return t
+	}
+	if ev.Type == bus.EventTicketMerged {
+		return ev.Message
+	}
+	return ""
+}
+
+// spentText is "$0.14 spent", or "under $0.01 spent" for a very small cost.
+func spentText(usd float64) string {
+	if usd < 0.005 {
+		return "Under $0.01 spent"
+	}
+	return fmt.Sprintf("$%.2f spent", usd)
+}
+
+// detailMax is the longest raw message kept for the "details" view.
+const detailMax = 400
+
+// detailOf prepares the raw text behind a line. It is hidden until the person
+// asks to see it.
+func detailOf(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if r := []rune(raw); len(r) > detailMax {
+		raw = string(r[:detailMax]) + "…"
+	}
+	return raw
+}
+
+func quote(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "a task"
+	}
+	return "“" + s + "”"
+}
+
+func plural(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+func dataString(ev bus.Event, key string) string {
+	s, _ := ev.Data[key].(string)
+	return s
+}
+
+func dataBool(ev bus.Event, key string) bool {
+	b, _ := ev.Data[key].(bool)
+	return b
+}
+
+// dataInt reads a number that may have come back from JSON as a float.
+func dataInt(ev bus.Event, key string) int {
+	switch v := ev.Data[key].(type) {
+	case int:
+		return v
+	case int64:
+		return int(v)
+	case float64:
+		return int(v)
+	}
+	return 0
+}

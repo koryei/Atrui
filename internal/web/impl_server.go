@@ -29,6 +29,11 @@ type server struct {
 // returns as soon as it is listening. The server stops when ctx ends or when
 // Shutdown is called, whichever comes first.
 func StartServer(ctx context.Context, addr string, provider StatusProvider) (Server, error) {
+	return StartServerWith(ctx, addr, provider, Options{})
+}
+
+// StartServerWith is StartServer with invites and actions switched on.
+func StartServerWith(ctx context.Context, addr string, provider StatusProvider, opts Options) (Server, error) {
 	if provider == nil {
 		return nil, errors.New("a status provider is required")
 	}
@@ -41,7 +46,7 @@ func StartServer(ctx context.Context, addr string, provider StatusProvider) (Ser
 	}
 
 	s := &server{
-		http:     &http.Server{Handler: newMux(provider), ReadHeaderTimeout: 5 * time.Second},
+		http:     &http.Server{Handler: newMux(provider, opts), ReadHeaderTimeout: 5 * time.Second},
 		listener: listener,
 		closed:   make(chan struct{}),
 	}
@@ -72,15 +77,23 @@ func (s *server) stopWhenDone(ctx context.Context) {
 	}
 }
 
-// newMux wires the two read-only routes. Any method other than GET (or HEAD)
-// is answered with 405 by the router itself.
-func newMux(provider StatusProvider) *http.ServeMux {
+// newMux wires the routes. Any method that a route does not list is answered
+// with 405 by the router itself.
+func newMux(provider StatusProvider, opts Options) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", serveIndex)
 	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) {
 		serveStatus(w, r, provider)
 	})
-	return mux
+	mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
+		role := roleOf(r.Context())
+		writeJSON(w, http.StatusOK, map[string]any{
+			"role": string(role), "can_submit": role.canSubmit() && opts.Actions != nil,
+		})
+	})
+	mux.HandleFunc("POST /api/goals", func(w http.ResponseWriter, r *http.Request) { submitGoal(w, r, opts.Actions) })
+	mux.HandleFunc("GET /api/diff", func(w http.ResponseWriter, r *http.Request) { serveDiff(w, r, opts.Actions) })
+	return guard(mux, opts.Access)
 }
 
 func serveIndex(w http.ResponseWriter, _ *http.Request) {

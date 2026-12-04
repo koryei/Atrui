@@ -9,15 +9,27 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-
-	"github.com/koryei/atrui/internal/web"
 )
 
+// The colours. Amber marks what is selected or in progress, green what went
+// well, red what needs a person. Everything else is the terminal's own text,
+// so the screen works on light and dark backgrounds, and with NO_COLOR the
+// symbols alone carry the meaning.
 var (
-	titleStyle  = lipgloss.NewStyle().Bold(true)
-	activeTab   = lipgloss.NewStyle().Bold(true).Underline(true)
-	mutedStyle  = lipgloss.NewStyle().Faint(true)
-	headerStyle = lipgloss.NewStyle().Bold(true).Faint(true)
+	amber = lipgloss.AdaptiveColor{Light: "#8a5a12", Dark: "#e9b872"}
+	green = lipgloss.AdaptiveColor{Light: "#2f7d4f", Dark: "#7fc79b"}
+	red   = lipgloss.AdaptiveColor{Light: "#b3402f", Dark: "#e8877a"}
+
+	boldStyle  = lipgloss.NewStyle().Bold(true)
+	mutedStyle = lipgloss.NewStyle().Faint(true)
+	amberStyle = lipgloss.NewStyle().Foreground(amber)
+	greenStyle = lipgloss.NewStyle().Foreground(green)
+	redStyle   = lipgloss.NewStyle().Foreground(red)
+)
+
+const (
+	wideFrom    = 96 // from this width the workspace shows two columns
+	threadsWide = 36
 )
 
 func run(ctx context.Context, src Source, in io.Reader, out io.Writer) error {
@@ -36,138 +48,357 @@ func run(ctx context.Context, src Source, in io.Reader, out io.Writer) error {
 }
 
 func (m model) View() string {
-	var b strings.Builder
-	b.WriteString(m.header())
-	b.WriteString("\n\n")
-	switch {
-	case !m.loaded:
-		b.WriteString(mutedStyle.Render("Loading..."))
-	case m.loadErr != nil:
-		b.WriteString("Could not read the status: " + m.loadErr.Error())
-	default:
-		b.WriteString(m.body())
+	body := m.body()
+	if !m.loaded {
+		body = mutedStyle.Render("Loading…")
+	} else if m.loadErr != nil {
+		body = redStyle.Render("✗ ") + "Could not read Atrui's status: " + m.loadErr.Error()
 	}
-	b.WriteString("\n\n" + m.footer())
-	return b.String()
+	// The body gets whatever height the header, prompt and footer leave.
+	bottom := m.bottom()
+	room := max(m.height-lipgloss.Height(m.header())-lipgloss.Height(bottom)-1, 3)
+	// Whatever is too wide or too tall is cut rather than wrapped, so a narrow
+	// terminal never scrolls sideways or pushes the prompt off the screen.
+	body = lipgloss.NewStyle().Height(room).MaxHeight(room).MaxWidth(m.width).Render(body)
+	return m.header() + "\n" + body + "\n" + bottom
 }
+
+// ---- header and footer ---------------------------------------------------
 
 func (m model) header() string {
-	names := make([]string, tabCount)
-	for i, n := range tabNames {
-		label := fmt.Sprintf("%d %s", i+1, n)
-		if tab(i) == m.tab {
-			label = activeTab.Render(label)
+	tabs := make([]string, viewCount)
+	for i, name := range viewNames {
+		label := fmt.Sprintf("%d %s", i+1, name)
+		if view(i) == m.view {
+			label = amberStyle.Bold(true).Render(label)
+		} else {
+			label = mutedStyle.Render(label)
 		}
-		names[i] = label
+		tabs[i] = label
 	}
-	return titleStyle.Render("Atrui") + "  " + strings.Join(names, "   ") + "\n" + m.scorecard()
+	left := boldStyle.Render("atrui") + "   " + strings.Join(tabs, "   ")
+	right := mutedStyle.Render(m.todayLine())
+	gap := m.width - lipgloss.Width(left) - lipgloss.Width(right)
+	if gap < 2 { // too narrow for the spending note: the tabs matter more
+		return left + "\n" + mutedStyle.Render(strings.Repeat("─", m.width))
+	}
+	return left + strings.Repeat(" ", gap) + right + "\n" + mutedStyle.Render(strings.Repeat("─", m.width))
 }
 
-// scorecard is the one-line "Wrapped" summary shown above every tab.
-func (m model) scorecard() string {
-	k := m.status.KPIs
-	if k == nil {
-		return mutedStyle.Render("Wrapped: no event log")
+// todayLine is the short "$1.20 today" at the top right.
+func (m model) todayLine() string {
+	spent, cap := m.spend()
+	switch {
+	case !m.loaded:
+		return ""
+	case cap > 0:
+		return fmt.Sprintf("$%.2f of $%.2f today", spent, cap)
 	}
-	cache := "cache hit: no data yet"
-	if k.HasCacheData {
-		cache = fmt.Sprintf("cache hit %.1f%%", k.CacheHitPct)
-	}
-	line := fmt.Sprintf("Wrapped (24h): %d commits | %.2f/hour | first-pass %.0f%% | %s | $%.3f per commit | +%d/-%d lines",
-		k.Commits, k.CommitsPerHour, k.FirstPassPct, cache, k.CostPerCommitUSD, k.LinesAdded, k.LinesRemoved)
-	return mutedStyle.Render(line)
+	return fmt.Sprintf("$%.2f today", spent)
 }
 
-func (m model) footer() string {
-	if m.typing {
-		return ":" + m.input + "_"
+// spend is today's total spending and the total daily cap (0 when uncapped).
+func (m model) spend() (spent, cap float64) {
+	if b := m.status.Budget; b.DailyBudgetUSD > 0 {
+		return b.SpentTodayUSD, b.DailyBudgetUSD
 	}
-	help := "1/2/3 or Tab: switch  :goal  :budget  :project  q: quit"
-	if m.message != "" {
-		return m.message + "\n" + mutedStyle.Render(help)
+	for _, p := range m.status.Providers {
+		spent += p.SpentTodayUSD
+		cap += p.DailyCapUSD
 	}
-	return mutedStyle.Render(help)
+	return spent, cap
 }
+
+// bottom is everything under the body: the prompt (workspace only), the
+// answer to the last action, and the keys that work right now.
+func (m model) bottom() string {
+	var lines []string
+	if m.view == viewWorkspace {
+		lines = append(lines, m.promptBox())
+	}
+	if m.flash != "" {
+		mark := greenStyle.Render("✓ ")
+		if !m.flashOK {
+			mark = redStyle.Render("✗ ")
+		}
+		lines = append(lines, clip(mark+m.flash, m.width))
+	}
+	lines = append(lines, mutedStyle.Width(m.width).Render(m.help()))
+	return strings.Join(lines, "\n")
+}
+
+func (m model) help() string {
+	switch m.view {
+	case viewWorkspace:
+		return "enter send   @file or a link attaches it   ↑↓ pick a goal   ctrl+d details   tab next view   ctrl+c quit"
+	case viewProviders:
+		return "+ connect a provider   1 2 3 or tab: switch   q quit"
+	}
+	return "↑↓ choose   enter work on it   s share (look only)   a share (can add goals)   q quit"
+}
+
+// promptBox is the big input at the bottom of the workspace.
+func (m model) promptBox() string {
+	inner := m.width - 4
+	text := amberStyle.Render("› ")
+	if m.prompt == "" {
+		text += mutedStyle.Render("What do you want to build?")
+	} else {
+		// Long text shows its end, where the cursor is.
+		r := []rune(m.prompt)
+		if len(r) > inner-3 {
+			r = append([]rune("…"), r[len(r)-(inner-4):]...)
+		}
+		text += string(r) + amberStyle.Render("▏")
+	}
+	return lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(amber).
+		Width(m.width - 2).
+		Render(text)
+}
+
+// ---- the three views -----------------------------------------------------
 
 func (m model) body() string {
-	switch m.tab {
-	case tabProjects:
-		return projectsView(m.status)
-	case tabAccounts:
-		return accountsView(m.status)
+	switch m.view {
+	case viewProviders:
+		return m.providersView()
+	case viewProjects:
+		return m.projectsView()
 	}
-	return threadsView(m.status)
+	return m.workspaceView()
 }
 
-func threadsView(s web.Status) string {
-	if len(s.ActiveRoutes) == 0 && len(s.Worktrees) == 0 {
-		return mutedStyle.Render("Nothing is running right now.")
+func (m model) workspaceView() string {
+	if m.width < wideFrom {
+		return m.threadsColumn(m.width) + "\n\n" + m.feedColumn(m.width)
 	}
-	var b strings.Builder
-	b.WriteString(headerStyle.Render(fmt.Sprintf("%-14s %-14s %-14s %s", "TICKET", "ACCOUNT", "MODEL", "RUNNING FOR")) + "\n")
-	for _, r := range s.ActiveRoutes {
-		age := time.Since(r.Since).Truncate(time.Second)
-		fmt.Fprintf(&b, "%-14s %-14s %-14s %s\n", clip(r.TicketID, 14), r.AccountID, clip(r.Model, 14), age)
-	}
-	for _, w := range s.Worktrees {
-		fmt.Fprintf(&b, "%s  %s\n", mutedStyle.Render("worktree"), clip(w.TicketID+" on "+w.Branch, 60))
-	}
-	return b.String()
+	left := lipgloss.NewStyle().Width(threadsWide).Render(m.threadsColumn(threadsWide))
+	right := m.feedColumn(m.width - threadsWide - 4)
+	return lipgloss.JoinHorizontal(lipgloss.Top, left, "    ", right)
 }
 
-func projectsView(s web.Status) string {
-	if len(s.Projects) == 0 {
-		return mutedStyle.Render("No projects. Add one with :project add <path>")
-	}
+// threadsColumn lists the goals, and under the selected goal its tasks. The
+// vertical line beside the tasks is the spine: each task hangs off it with a
+// symbol for how far along it is.
+func (m model) threadsColumn(width int) string {
 	var b strings.Builder
-	b.WriteString(headerStyle.Render(fmt.Sprintf("%-18s %-9s %5s %7s %5s %8s  %s", "PROJECT", "MODE", "TODO", "RUNNING", "DONE", "BLOCKED", "SPENT TODAY")) + "\n")
-	for _, p := range s.Projects {
-		spent := fmt.Sprintf("$%.2f", p.SpentTodayUSD)
-		if p.DailyBudgetUSD > 0 {
-			spent += fmt.Sprintf(" of $%.2f", p.DailyBudgetUSD)
+	b.WriteString(mutedStyle.Render("Goals") + "\n")
+	threads := m.threads()
+	if len(threads) == 0 {
+		b.WriteString("\nNothing here yet.\n")
+		b.WriteString(mutedStyle.Render("Type a goal below and press enter."))
+		return b.String()
+	}
+	for i, t := range threads {
+		marker := "  "
+		title := clip(t.Title, width-4)
+		if i == m.thread {
+			marker, title = amberStyle.Render("› "), boldStyle.Render(title)
 		}
-		fmt.Fprintf(&b, "%-18s %-9s %5d %7d %5d %8d  %s\n", clip(p.Name, 18), p.Mode, p.Todo, p.InProgress, p.Done, p.Blocked, spent)
+		b.WriteString(marker + threadGlyph(t.State) + " " + title + "\n")
+		if i != m.thread {
+			continue
+		}
+		for _, task := range t.Tasks {
+			b.WriteString("  " + mutedStyle.Render("│ ") + taskGlyph(task.State) + " " + clip(task.Title, width-8) + "\n")
+		}
+		if len(t.Tasks) == 0 {
+			b.WriteString("  " + mutedStyle.Render("│ "+stateWords(t.State)) + "\n")
+		}
 	}
 	return b.String()
 }
 
-func accountsView(s web.Status) string {
-	if len(s.Accounts) == 0 {
-		return mutedStyle.Render("No API accounts in the roster.")
-	}
+// feedColumn is the live feed: one plain sentence per line, newest first.
+func (m model) feedColumn(width int) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Today: $%.2f of $%.2f spent, $%.2f left. Burn $%.2f/day.\n\n",
-		s.Budget.SpentTodayUSD, s.Budget.DailyBudgetUSD, s.Budget.RemainingTodayUSD, s.Budget.BurnPerDayUSD)
-	b.WriteString(headerStyle.Render(fmt.Sprintf("%-14s %-9s %-7s %-22s %s", "ACCOUNT", "STATE", "RUNNING", "TODAY", "DAYS LEFT")) + "\n")
-	for _, a := range s.Accounts {
-		fmt.Fprintf(&b, "%-14s %-9s %3d/%-3d %-22s %s\n", clip(a.ID, 14), a.State, a.InFlight, a.MaxConcurrent,
-			bar(a.SpentTodayUSD, a.DailyBudgetUSD, 12)+fmt.Sprintf(" $%.2f", a.SpentTodayUSD), daysLeft(a.DaysLeftAtBurn))
+	b.WriteString(mutedStyle.Render("What is happening") + "\n")
+	if len(m.status.Activity) == 0 {
+		b.WriteString("\n" + mutedStyle.Render("Quiet for now."))
+		return b.String()
 	}
-	if k := s.KPIs; k != nil && k.HasCacheData {
-		fmt.Fprintf(&b, "\nPrompt cache: %s %.1f%% (target 92-97%%, measured from provider reports)\n", bar(k.CacheHitPct, 100, 20), k.CacheHitPct)
+	for _, a := range m.status.Activity {
+		b.WriteString(mutedStyle.Render(a.At.Local().Format("15:04")) + " " + activityGlyph(a.Kind) + " " + clip(a.Text, width-8) + "\n")
+		if m.details && a.Detail != "" {
+			b.WriteString("      " + mutedStyle.Render(clip(strings.Join(strings.Fields(a.Detail), " "), width-8)) + "\n")
+		}
 	}
 	return b.String()
 }
 
-func daysLeft(d float64) string {
-	if d <= 0 {
-		return "-"
+func (m model) providersView() string {
+	var b strings.Builder
+	spent, cap := m.spend()
+	b.WriteString(mutedStyle.Render("Today") + "\n")
+	b.WriteString(budgetLine(spent, cap, min(m.width-30, 40)) + "\n\n")
+
+	b.WriteString(mutedStyle.Render("Connected") + "\n")
+	if len(m.status.Providers) == 0 {
+		b.WriteString("Nothing connected yet.\n")
 	}
-	return fmt.Sprintf("%.1f", d)
+	for _, p := range m.status.Providers {
+		line := fmt.Sprintf("%s %-22s %s", providerGlyph(p.State), clip(p.Name, 22), mutedStyle.Render(p.Detail))
+		if p.DailyCapUSD > 0 {
+			line += mutedStyle.Render(fmt.Sprintf("   $%.2f of $%.2f", p.SpentTodayUSD, p.DailyCapUSD))
+		} else if p.SpentTodayUSD > 0 {
+			line += mutedStyle.Render(fmt.Sprintf("   $%.2f", p.SpentTodayUSD))
+		}
+		b.WriteString(clip(line, m.width) + "\n")
+	}
+	b.WriteString("\n" + amberStyle.Render("+") + " Connect provider\n")
+
+	b.WriteString("\n" + mutedStyle.Render("Working now") + "\n")
+	routes := m.status.ActiveRoutes
+	if len(routes) == 0 {
+		b.WriteString("No agents are running.\n")
+	}
+	for _, r := range routes {
+		b.WriteString(clip(fmt.Sprintf("%s %s %s",
+			amberStyle.Render("◐"), m.taskTitle(r.TicketID), mutedStyle.Render("on "+r.AccountID+", "+since(r.Since))), m.width) + "\n")
+	}
+	if k := m.status.KPIs; k != nil && k.Commits > 0 {
+		b.WriteString("\n" + mutedStyle.Render("Last 24 hours") + "\n")
+		b.WriteString(wrap(fmt.Sprintf("%d committed · %.0f%% right the first time · $%.2f per commit · +%d / −%d lines",
+			k.Commits, k.FirstPassPct, k.CostPerCommitUSD, k.LinesAdded, k.LinesRemoved), m.width) + "\n")
+	}
+	return b.String()
 }
 
-// bar draws a progress bar of the given width for used out of limit.
-func bar(used, limit float64, width int) string {
-	if limit <= 0 {
-		return strings.Repeat("-", width)
+func (m model) projectsView() string {
+	var b strings.Builder
+	b.WriteString(mutedStyle.Render("Projects") + "\n")
+	if len(m.status.Projects) == 0 {
+		b.WriteString("This is a single project. Add more with `atrui project add <folder>`.\n")
 	}
-	full := min(max(int(used/limit*float64(width)+0.5), 0), width)
-	return strings.Repeat("#", full) + strings.Repeat(".", width-full)
+	for i, p := range m.status.Projects {
+		marker := "  "
+		name := p.Name
+		if i == m.project {
+			marker, name = amberStyle.Render("› "), boldStyle.Render(p.Name)
+		}
+		note := fmt.Sprintf("%d waiting · %d working · %d done", p.Todo, p.InProgress, p.Done)
+		if p.Blocked > 0 {
+			note += fmt.Sprintf(" · %d need you", p.Blocked)
+		}
+		line := marker + name
+		if p.Name == m.active {
+			line += greenStyle.Render("  ● new goals go here")
+		}
+		b.WriteString(clip(line, m.width) + "\n")
+		b.WriteString("    " + mutedStyle.Render(clip(note, m.width-4)) + "\n")
+	}
+	b.WriteString("\n" + mutedStyle.Render("Share") + "\n")
+	b.WriteString(wrap("Make a link so someone can watch (s) or watch and add goals (a).", m.width) + "\n")
+	if m.invite != "" {
+		b.WriteString("\n" + amberStyle.Render(wrap(m.invite, m.width)) + "\n")
+		b.WriteString(mutedStyle.Render(wrap("Send it only to people you trust. See and stop links with: atrui share --list", m.width)) + "\n")
+	}
+	return b.String()
+}
+
+// ---- small pieces --------------------------------------------------------
+
+func threadGlyph(state string) string {
+	switch state {
+	case "done":
+		return greenStyle.Render("●")
+	case "needs you":
+		return redStyle.Render("✗")
+	case "working", "planning":
+		return amberStyle.Render("◐")
+	}
+	return "○"
+}
+
+func taskGlyph(state string) string {
+	switch state {
+	case "done":
+		return greenStyle.Render("●")
+	case "stuck":
+		return redStyle.Render("✗")
+	case "working":
+		return amberStyle.Render("◐")
+	}
+	return "○"
+}
+
+func activityGlyph(kind string) string {
+	switch kind {
+	case "done":
+		return greenStyle.Render("✓")
+	case "problem":
+		return redStyle.Render("✗")
+	case "plan":
+		return amberStyle.Render("›")
+	}
+	return mutedStyle.Render("•")
+}
+
+func providerGlyph(state string) string {
+	switch state {
+	case "ready":
+		return greenStyle.Render("●")
+	case "busy":
+		return amberStyle.Render("◐")
+	}
+	return redStyle.Render("○")
+}
+
+func stateWords(state string) string {
+	if state == "planning" {
+		return "planning the tasks…"
+	}
+	return state
+}
+
+// taskTitle finds a task's plain title from its id, falling back to the id.
+func (m model) taskTitle(id string) string {
+	for _, t := range m.status.Threads {
+		for _, task := range t.Tasks {
+			if task.ID == id {
+				return task.Title
+			}
+		}
+	}
+	return id
+}
+
+// wrap breaks text into lines no wider than width.
+func wrap(s string, width int) string { return lipgloss.NewStyle().Width(width).Render(s) }
+
+func since(t time.Time) string {
+	d := time.Since(t).Truncate(time.Second)
+	if d < time.Minute {
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	}
+	return fmt.Sprintf("%dm", int(d.Minutes()))
+}
+
+// budgetLine draws "$ spent / $ cap" with a bar. The bar turns red near the
+// cap. With no cap there is nothing to measure against, so only the amount shows.
+func budgetLine(spent, cap float64, width int) string {
+	if cap <= 0 {
+		return fmt.Sprintf("$%.2f spent, no daily limit set", spent)
+	}
+	width = max(width, 10)
+	full := min(max(int(spent/cap*float64(width)+0.5), 0), width)
+	style := amberStyle
+	if spent >= cap*0.9 {
+		style = redStyle
+	}
+	return style.Render(strings.Repeat("█", full)) + mutedStyle.Render(strings.Repeat("░", width-full)) +
+		fmt.Sprintf("  $%.2f / $%.2f", spent, cap)
 }
 
 func clip(s string, n int) string {
-	if r := []rune(s); len(r) > n {
-		return string(r[:n-1]) + "~"
+	if n < 2 {
+		return ""
 	}
-	return s
+	if lipgloss.Width(s) <= n {
+		return s
+	}
+	// Styled text is cut by display width, which keeps the colour codes intact.
+	return lipgloss.NewStyle().MaxWidth(n-1).Render(s) + "…"
 }
