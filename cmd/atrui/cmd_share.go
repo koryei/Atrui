@@ -71,6 +71,9 @@ func runShare(args []string, stdout, stderr io.Writer) error {
 	}
 	address, listening := dashboardAddress(*dir, *host)
 	printInvite(stdout, invite, "http://"+address+"/?token="+token, listening)
+	if remote, ok := loadRelayConfig(*dir); ok && remote.Address != "" {
+		printRemoteLink(stdout, remote.Address+"?token="+token)
+	}
 	return nil
 }
 
@@ -125,6 +128,12 @@ func printInvite(stdout io.Writer, inv share.Invite, link string, listening bool
 		fmt.Fprintln(stdout, "\n  Note: Atrui is not running right now, or it is only listening on this computer.")
 		fmt.Fprintln(stdout, "  Start it with `atrui` (or `atrui start --addr :3000`) so the link can be opened from elsewhere.")
 	}
+}
+
+// printRemoteLink shows the same invite as an address that works away from
+// home, through the relay.
+func printRemoteLink(stdout io.Writer, link string) {
+	fmt.Fprintf(stdout, "\n  From anywhere (works while `atrui relay` is running):\n\n  %s\n", link)
 }
 
 // dashboardAddress works out the host:port others should use. The running
