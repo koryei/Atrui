@@ -95,3 +95,16 @@ Same tokens as truecolor: `◈ Atrui` header in bold text with the diamond in
 amber; selected tab amber; ✓ emerald; handoff lines cyan; ✗ ember. On light
 terminals the colours darken to keep 4.5:1, and with `NO_COLOR` the symbols and
 words alone carry the meaning.
+
+## Credit line
+
+Every surface that has a footer, a help screen or a closing section carries the
+same two sentences, in this order and these words:
+
+- **Star this on GitHub** (links to `github.com/koryei/atrui`)
+- **Made by Aarav Banshiwala / Koryei** · `koryei.tech` · `aarav.wtf`
+
+Set it in the muted text colour, one quiet line, never a banner or a pop-up.
+Keep it when you rebuild a footer. On a narrow screen the domains may drop
+first, then the second sentence; "Star this on GitHub" stays.
+
