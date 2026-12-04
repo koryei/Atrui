@@ -11,6 +11,7 @@ import (
 
 	"github.com/koryei/atrui/internal/bus"
 	"github.com/koryei/atrui/internal/harness"
+	"github.com/koryei/atrui/internal/pool"
 )
 
 // The live swarm view is fed by events on the bus. This file is where the work
@@ -21,6 +22,12 @@ import (
 const (
 	orchestratorName = "Orchestrator"
 	qaName           = "QA"
+	// stageName is where a passing task lands; the swarm map draws it as the
+	// last stop of a hand-off.
+	stageName = "Stage"
+	// defaultOrchestratorModel is shown when the roster does not say which
+	// model plans the work.
+	defaultOrchestratorModel = "Particle-1"
 )
 
 // agentName is how a worker is called on screen.
@@ -207,4 +214,17 @@ func (r *ticketRun) watchWorktree(ctx context.Context, dir string) {
 			report(ctx)
 		}
 	}
+}
+
+// orchestratorModelOf names the model that plans the work: the one the roster
+// gives to the cheap (volume) tier, which is what the orchestrator uses.
+func orchestratorModelOf(accounts []pool.Account) string {
+	for _, a := range accounts {
+		if tier, ok := a.Tiers[pool.TierVolume]; ok {
+			if name, err := expandEnv(tier.Model); err == nil && strings.TrimSpace(name) != "" {
+				return modelLabel(name)
+			}
+		}
+	}
+	return defaultOrchestratorModel
 }

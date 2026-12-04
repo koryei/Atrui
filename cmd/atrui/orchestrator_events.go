@@ -52,7 +52,7 @@ func (o *orchestrator) publishMerged(ctx context.Context, r *ticketRun, sha stri
 	if r.ticket.AcceptanceCmd != "" {
 		verdict = "Tests passed. " + verdict
 	}
-	o.collab(r.ticket.ID, qaName, orchestratorName, verdict)
+	o.collab(r.ticket.ID, qaName, stageName, verdict)
 }
 
 // linesChanged counts the lines a commit added and removed. It returns zeros

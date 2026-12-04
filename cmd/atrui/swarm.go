@@ -16,11 +16,18 @@ import (
 // The terminal view and the browser both read it.
 type swarmTracker struct {
 	now func() time.Time
+	// orchestratorModel is the friendly name of the model that plans the work.
+	orchestratorModel string
+	// lastSpoke is when the orchestrator last sent or received a message.
+	lastSpoke time.Time
 
 	mu     sync.Mutex
 	agents map[string]*swarmAgent
 	collab []web.SwarmCollabView // newest first
-	subs   map[chan struct{}]struct{}
+	// history keeps agents that finished a while ago, newest first, so the
+	// terminal can replay a wave after the cards have left the screen.
+	history []web.SwarmAgentView
+	subs    map[chan struct{}]struct{}
 }
 
 // swarmAgent is one worker as the tracker sees it.
@@ -37,10 +44,17 @@ const (
 	maxStreamLines = 60
 	maxCollabLines = 80
 	maxSwarmAgents = 100
+	// maxHistory and historyStream bound what the replay remembers: the last
+	// dozen finished agents, each with its last twenty edits.
+	maxHistory    = 12
+	historyStream = 20
+	// orchestratorBusyFor is how long after a message the orchestrator still
+	// counts as busy.
+	orchestratorBusyFor = 10 * time.Second
 )
 
 func newSwarmTracker() *swarmTracker {
-	return &swarmTracker{now: time.Now, agents: map[string]*swarmAgent{}, subs: map[chan struct{}]struct{}{}}
+	return &swarmTracker{now: time.Now, orchestratorModel: defaultOrchestratorModel, agents: map[string]*swarmAgent{}, subs: map[chan struct{}]struct{}{}}
 }
 
 // swarmEventTypes are the events the tracker reads.
@@ -191,6 +205,9 @@ func (a *swarmAgent) stream(ev bus.Event) {
 }
 
 func (t *swarmTracker) addCollab(ev bus.Event) {
+	if dataString(ev, "from") == orchestratorName || dataString(ev, "to") == orchestratorName {
+		t.lastSpoke = ev.At
+	}
 	t.collab = slices.Insert(t.collab, 0, web.SwarmCollabView{
 		At: ev.At, Project: ev.Project, From: dataString(ev, "from"), To: dataString(ev, "to"), Text: ev.Message,
 	})
@@ -226,7 +243,7 @@ func (t *swarmTracker) Swarm() web.SwarmView {
 	view := web.SwarmView{Agents: []web.SwarmAgentView{}, Collab: slices.Clone(t.collab), Projects: []string{}}
 	for key, a := range t.agents {
 		if !a.view.Ended.IsZero() && now.Sub(a.view.Ended) > swarmLinger {
-			delete(t.agents, key)
+			t.retire(key, a)
 			continue
 		}
 		copied := a.view
@@ -241,6 +258,40 @@ func (t *swarmTracker) Swarm() web.SwarmView {
 	if view.Collab == nil {
 		view.Collab = []web.SwarmCollabView{}
 	}
+	view.Orchestrator = web.SwarmOrchestrator{Name: orchestratorName, Model: t.orchestratorModel, Busy: t.busy(view.Agents, now)}
+	return view
+}
+
+// busy says whether the orchestrator should look alive: an agent is working,
+// or it spoke a moment ago. The caller holds the lock.
+func (t *swarmTracker) busy(agents []web.SwarmAgentView, now time.Time) bool {
+	for _, a := range agents {
+		if a.State == "working" || a.State == "testing" {
+			return true
+		}
+	}
+	return !t.lastSpoke.IsZero() && now.Sub(t.lastSpoke) < orchestratorBusyFor
+}
+
+// retire moves a finished agent from the live set into the replay history,
+// keeping only its last few edits. The caller holds the lock.
+func (t *swarmTracker) retire(key string, a *swarmAgent) {
+	delete(t.agents, key)
+	kept := a.view
+	kept.Stream = slices.Clone(kept.Stream[max(len(kept.Stream)-historyStream, 0):])
+	t.history = slices.Insert(t.history, 0, kept)
+	if len(t.history) > maxHistory {
+		t.history = t.history[:maxHistory]
+	}
+}
+
+// SwarmWithHistory is Swarm plus the agents the replay may show. The live
+// stream sends plain Swarm, which is smaller.
+func (t *swarmTracker) SwarmWithHistory() web.SwarmView {
+	view := t.Swarm()
+	t.mu.Lock()
+	view.History = slices.Clone(t.history)
+	t.mu.Unlock()
 	return view
 }
 

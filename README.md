@@ -88,14 +88,23 @@ share link.
 
 ![The Projects view: your projects and the share-link keys](docs/images/terminal-projects.png)
 
-**Swarm** is the theater: one card for every worker that is running, in every
-project, showing its job, the model it uses, how long it has worked, what it
-has spent, and how many lines it added and removed. Under the cards you can read
-the workers talking: the orchestrator handing out a task, a worker asking for
-another part's interface, a hand-off to the tester and the tester's verdict.
-Press `p` to look at one project at a time, or all of them.
+**Swarm** is a live control room. A bar across the top shows the orchestrator,
+the planner that hands out the work, and whether the screen is live. Under it
+every running worker, in every project, has its own pane, side by side: the file
+it is editing right now with the lines added and removed, what it is doing, its
+time and spending, and the hand-offs it has sent and received. Under the panes
+you can read the workers talking: the orchestrator handing out a task, a worker
+asking for another part's interface, a hand-off to the tester and the tester's
+verdict. Press `p` to look at one project at a time, or all of them.
 
-![The Swarm view: three worker cards and the messages between the workers](docs/images/terminal-swarm.png)
+![The Swarm view: the orchestrator bar, four worker panes side by side and the messages between the workers](docs/images/terminal-swarm.png)
+
+Press `r` to **replay** the recent past: it steps through 1x, 5x and 20x and then
+back to live. The bar shows `REPLAY` and the moment being shown, and the panes
+fill up again as the workers started, edited, tested and handed off. Replay
+covers the workers that finished lately (the last dozen), not the whole history.
+
+![The same view in replay at 5x: only what had happened by that moment is shown](docs/images/terminal-swarm-replay.png)
 
 The first time you run `atrui` without any keys, a short guide connects a
 service for you.
@@ -131,12 +140,20 @@ what changed.
 
 ![The change viewer showing what one task added and removed](docs/images/web-changes.png)
 
-The **Swarm** tab updates live, without waiting for a refresh. Click a worker to
-open a side panel with the files it is writing and the test output, as it
-happens.
+The **Swarm** tab is a live map, and it updates without waiting for a refresh.
+At the top the orchestrator sits in the middle with a pulse ring while it works.
+Under it, the workers are grouped by project, each showing the file it is on, the
+model it uses, its time and its spending. Dashed lines light up between two boxes
+whenever one sends a message to the other, such as "Assigned", "Ready for
+review" or "Merged", with the message floating on the line.
 
-![The web Swarm tab with worker cards and the agent-to-agent feed](docs/images/web-swarm.png)
-![A worker's live edits and test output in the side panel](docs/images/web-swarm-drawer.png)
+Below the map is a grid of small live terminals, one for each worker, scrolling
+its edits (with lines added and removed) and test results as they happen. Click
+one to open it full screen. The page only shows counts and test output, never
+the code itself.
+
+![The web Swarm tab: the topology map above a grid of live worker terminals](docs/images/web-swarm.png)
+![One worker's live terminal, opened full screen](docs/images/web-swarm-drawer.png)
 
 The **Providers** and **Projects** views match the terminal, and the page
 works on a phone. Raw technical text stays behind a **Details** button.
@@ -145,6 +162,7 @@ works on a phone. Raw technical text stays behind a **Details** button.
 ![The web Projects view with share links](docs/images/web-projects.png)
 
 <img src="docs/images/web-mobile.png" alt="The dashboard on a phone" width="300">
+<img src="docs/images/web-swarm-mobile.png" alt="The Swarm map on a phone" width="300">
 
 ![A task's technical details, opened from the feed](docs/images/web-details.png)
 

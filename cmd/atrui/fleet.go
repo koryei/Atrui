@@ -65,6 +65,7 @@ func projectsToRun(dir string) ([]projects.Project, error) {
 // newFleet builds a work loop for every project over the primary app's pool.
 func newFleet(primary *app, list []projects.Project, cfg orchestratorConfig, b bus.Bus, sock string, stage bool) (*fleet, error) {
 	sw := &fleet{primary: primary, bus: b, swarm: newSwarmTracker()}
+	sw.swarm.orchestratorModel = orchestratorModelOf(primary.pool.ListAccounts())
 	accounts := len(primary.pool.ListAccounts()) > 0
 
 	for _, p := range list {

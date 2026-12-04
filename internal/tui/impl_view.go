@@ -134,7 +134,7 @@ func (m model) help() string {
 	case viewProviders:
 		return "+ connect a provider   1 2 3 4 or tab: switch   q quit"
 	case viewSwarm:
-		return "p all projects or one   1 2 3 4 or tab: switch   q quit"
+		return "r replay 1x 5x 20x   p all projects or one   1 2 3 4 or tab: switch   q quit"
 	}
 	return "↑↓ choose   enter work on it   s share (look only)   a share (can add goals)   q quit"
 }

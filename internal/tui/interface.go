@@ -8,8 +8,10 @@
 //	2  Providers   the connected AI services, today's spending against the cap,
 //	               and a key to connect another
 //	3  Projects    switch between projects, and make invite links for others
-//	4  Swarm       every agent at work side by side, with the messages the
-//	               agents pass to each other; p picks one project or all
+//	4  Swarm       the orchestrator's bar over every agent at work in its own
+//	               pane, side by side, with the messages the agents pass to
+//	               each other; p picks one project or all, r replays the
+//	               recent past at 1x, 5x or 20x
 //
 // In the workspace just type: the prompt is always ready, Enter sends it as a
 // new goal, the arrow keys pick a goal to look at. On the other views q quits.

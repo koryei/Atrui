@@ -20,7 +20,7 @@ func (sw *fleet) Status(ctx context.Context) (web.Status, error) {
 	sw.workspaceStatus(&status)
 	status.Projects = sw.projectViews()
 	if sw.swarm != nil {
-		status.Swarm = sw.swarm.Swarm()
+		status.Swarm = sw.swarm.SwarmWithHistory()
 	}
 	status.KPIs = sw.kpiView(time.Now())
 	return status, nil
