@@ -80,7 +80,7 @@ func (m model) header() string {
 		}
 		tabs[i] = label
 	}
-	left := amberStyle.Render("◈") + " " + boldStyle.Render("atrui") + "   " + strings.Join(tabs, "   ")
+	left := amberStyle.Render("◈") + " " + boldStyle.Render("Atrui") + "   " + strings.Join(tabs, "   ")
 	right := mutedStyle.Render(m.todayLine())
 	gap := m.width - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 2 { // too narrow for the spending note: the tabs matter more

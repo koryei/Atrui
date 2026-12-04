@@ -345,11 +345,11 @@ func TestNothingOverflowsAtNarrowAndWideWidths(t *testing.T) {
 	}
 }
 
-// The terminal header is the brand's mark: a diamond and the lowercase name,
-// the same wordmark the dashboard and atrui.tech show.
+// The terminal header is the brand's mark: a diamond and the name, the
+// same wordmark the dashboard and atrui.tech show.
 func TestHeaderCarriesTheBrandMark(t *testing.T) {
 	m := loaded(t, &fakeSource{status: sample()})
-	if first := strings.SplitN(m.View(), "\n", 2)[0]; !strings.Contains(first, "◈ atrui") {
+	if first := strings.SplitN(m.View(), "\n", 2)[0]; !strings.Contains(first, "◈ Atrui") {
 		t.Errorf("header lacks the brand mark: %q", first)
 	}
 }
