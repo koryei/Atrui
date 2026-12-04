@@ -61,6 +61,8 @@ Atrui opens a full-screen workspace with three views. Press `1`, `2` or `3`
 | **2 Providers** | Which AI services are connected, how much you have spent today against your daily limit, what is working right now, and `+` to connect another. |
 | **3 Projects** | Switch between projects, and make a link so a teammate can watch. |
 
+![The Atrui workspace in the terminal: goals and their tasks on the left, a plain-English feed on the right, the prompt at the bottom](docs/images/terminal-workspace.png)
+
 The feed reads like this:
 
 ```text
@@ -72,6 +74,26 @@ The feed reads like this:
 
 Errors and other technical text stay hidden so the feed stays calm. Press
 `ctrl+d` to show the details behind a line when you want them.
+
+### The other two views
+
+**Providers** shows what is connected, today's spending against the limit, and
+what each connection is doing right now. Press `+` to connect another.
+
+![The Providers view: connected services, a spending bar and what each one is doing](docs/images/terminal-providers.png)
+
+**Projects** lists every project Atrui is working on, and is where you make a
+share link.
+
+![The Projects view: your projects and the share-link keys](docs/images/terminal-projects.png)
+
+The first time you run `atrui` without any keys, a short guide connects a
+service for you.
+
+![The connect guide asking which service you use](docs/images/terminal-connect.png)
+
+> These pictures show sample goals and sample spending, so you can see the
+> layout without a real run. They are drawn by the real screen code.
 
 ## Attach files and links
 
@@ -90,8 +112,24 @@ If a file name does not exist, Atrui tells you right away instead of guessing.
 
 While Atrui runs, open <http://localhost:3000>. It shows the same three views
 as the terminal, and you can type goals into it from your phone or another
-computer. For every finished task there is a **See changes** button that shows
-exactly what changed.
+computer.
+
+![The web dashboard's workspace: goals and tasks, a live feed and a prompt box](docs/images/web-workspace.png)
+
+For every finished task there is a **See changes** button that shows exactly
+what changed.
+
+![The change viewer showing what one task added and removed](docs/images/web-changes.png)
+
+The **Providers** and **Projects** views match the terminal, and the page
+works on a phone. Raw technical text stays behind a **Details** button.
+
+![The web Providers view with a spending bar and a card for each service](docs/images/web-providers.png)
+![The web Projects view with share links](docs/images/web-projects.png)
+
+<img src="docs/images/web-mobile.png" alt="The dashboard on a phone" width="300">
+
+![A task's technical details, opened from the feed](docs/images/web-details.png)
 
 ### Share it with someone
 
@@ -103,9 +141,10 @@ atrui share --revoke <id>         # stop a link working
 ```
 
 You can also make a link from the Projects view (`s` for look-only, `a` for a
-collaborator). Links expire after a week unless you choose otherwise. Anyone
-without a link is refused, and anyone with one can see your project, so send it
-only to people you trust.
+collaborator). Links expire after a week unless you choose otherwise. Opening
+the dashboard on the same computer needs no link. From any other computer,
+anyone without a link is refused, and anyone with one can see your project, so
+send it only to people you trust.
 
 ## Connecting more services
 

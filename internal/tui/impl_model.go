@@ -118,7 +118,7 @@ func (m model) onCommandDone(msg commandDoneMsg) model {
 	case msg.err != nil:
 		m.flash, m.flashOK = msg.err.Error(), false
 	case msg.share:
-		m.invite, m.flash, m.flashOK = msg.text, "Invite ready. It is shown below.", true
+		m.invite, m.flash, m.flashOK = msg.text, "Invite ready. Copy the link above.", true
 	default:
 		m.flash, m.flashOK = msg.text, true
 	}
