@@ -38,7 +38,7 @@ func (f *fleet) Submit(ctx context.Context, command string) (string, error) {
 //
 // A goal may start with @project to choose which project it belongs to.
 func (f *fleet) goal(_ context.Context, text string) (string, error) {
-	project, text := splitProject(text)
+	project, text := f.splitProject(text)
 	if text == "" {
 		return "", errors.New("write what you want built")
 	}
@@ -48,12 +48,16 @@ func (f *fleet) goal(_ context.Context, text string) (string, error) {
 	return "Planning your goal. The tasks will appear in a moment.", nil
 }
 
-// splitProject separates an optional leading "@project" from a goal's text.
-func splitProject(text string) (project, rest string) {
+// splitProject separates a leading "@project" from a goal's text, when the
+// name is one of this daemon's projects. Any other @name is left in the text:
+// it is a file the person is pointing at, such as @SPEC.md.
+func (f *fleet) splitProject(text string) (project, rest string) {
 	text = strings.TrimSpace(text)
 	first, after, _ := strings.Cut(text, " ")
-	if strings.HasPrefix(first, "@") {
-		return strings.TrimPrefix(first, "@"), strings.TrimSpace(after)
+	if name, ok := strings.CutPrefix(first, "@"); ok {
+		if _, err := f.runByName(name); err == nil {
+			return name, strings.TrimSpace(after)
+		}
 	}
 	return "", text
 }

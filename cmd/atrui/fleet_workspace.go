@@ -79,7 +79,7 @@ func (sw *fleet) activity(titles map[string]map[string]string) []web.ActivityVie
 // browser and returns at once; planning goes on in the background.
 // The text may begin with @project to pick the project, as on the terminal.
 func (sw *fleet) SubmitGoal(_ context.Context, text, by string) error {
-	project, text := splitProject(text)
+	project, text := sw.splitProject(text)
 	return sw.startGoal(project, text, by)
 }
 
@@ -94,6 +94,13 @@ func (sw *fleet) startGoal(project, text, by string) error {
 	if err != nil {
 		return err
 	}
+	// Files named with @ are read now, so a typo is reported straight away.
+	// Web links are read in the background while the goal is planned.
+	reader := newReferenceReader(run.dir)
+	files, err := reader.files(text)
+	if err != nil {
+		return err
+	}
 	if len(sw.primary.pool.ListAccounts()) == 0 {
 		return errors.New("planning a goal needs a pay-per-use provider (AgentRun, an API key or a gateway). Connect one with: atrui connect")
 	}
@@ -105,12 +112,12 @@ func (sw *fleet) startGoal(project, text, by string) error {
 	}
 	run.orch.publish(eventGoalPlanning, "", rec.Title, map[string]any{"thread": rec.ID})
 
-	go sw.plan(run, log, rec, text)
+	go sw.plan(run, log, rec, text, reader, files)
 	return nil
 }
 
 // plan cuts one goal into tasks and records how it went.
-func (sw *fleet) plan(run *projectRun, log *goalLog, rec goalRecord, text string) {
+func (sw *fleet) plan(run *projectRun, log *goalLog, rec goalRecord, text string, reader *referenceReader, files []reference) {
 	parent := sw.ctx
 	if parent == nil {
 		parent = context.Background()
@@ -118,7 +125,11 @@ func (sw *fleet) plan(run *projectRun, log *goalLog, rec goalRecord, text string
 	ctx, cancel := context.WithTimeout(parent, planTimeout)
 	defer cancel()
 
-	_, ids, err := run.orch.sliceGoal(ctx, rec.ID, text)
+	refs := append(files, reader.links(ctx, text)...)
+	sw.announceReferences(run, rec.ID, refs)
+	question, defaults := planningInput(ctx, run, text, refs)
+
+	_, ids, err := run.orch.sliceGoal(ctx, rec.ID, question, defaults)
 	switch {
 	case err != nil:
 		rec.State, rec.Error = goalFailed, plainPlanError(err)
@@ -178,4 +189,51 @@ func (sw *fleet) Diff(ctx context.Context, sha string) (string, error) {
 		lastErr = errors.New("no project is running")
 	}
 	return "", lastErr
+}
+
+// announceReferences tells the feed what was attached, so the person can see
+// their @files and links were picked up (or that a link could not be opened).
+func (sw *fleet) announceReferences(run *projectRun, thread string, refs []reference) {
+	var read []string
+	for _, ref := range refs {
+		if ref.Problem != "" {
+			run.orch.publish(eventGoalReference, "", ref.Label+" could not be opened ("+ref.Problem+"), so it was left out", map[string]any{"thread": thread, "problem": true})
+			continue
+		}
+		read = append(read, ref.Label)
+	}
+	if len(read) > 0 {
+		run.orch.publish(eventGoalReference, "", "Read "+strings.Join(read, ", "), map[string]any{"thread": thread})
+	}
+}
+
+// Room for attached material: in what the planner reads, and in what each
+// task carries along.
+const (
+	planReferenceBytes = 40 << 10
+	taskReferenceBytes = 8 << 10
+	projectFilesShown  = 80
+)
+
+// planningInput builds what the planner reads (the goal, the project's files,
+// the attached material) and what every planned task starts with.
+func planningInput(ctx context.Context, run *projectRun, goal string, refs []reference) (string, ticketDefaults) {
+	var b strings.Builder
+	b.WriteString("Goal: " + goal + "\n")
+	if listing, err := run.orch.run(ctx, "git", "ls-files"); err == nil && strings.TrimSpace(listing) != "" {
+		lines := strings.Split(strings.TrimSpace(listing), "\n")
+		if len(lines) > projectFilesShown {
+			lines = append(lines[:projectFilesShown], "… and more")
+		}
+		b.WriteString("\nFiles already in the project:\n" + strings.Join(lines, "\n") + "\n")
+	}
+	if len(refs) > 0 {
+		b.WriteString("\nAttached reference material:\n" + describeReferences(refs, planReferenceBytes))
+	}
+
+	description := "The goal this task belongs to: " + goal
+	if len(refs) > 0 {
+		description += "\n\nReference material the person attached:\n" + describeReferences(refs, taskReferenceBytes)
+	}
+	return b.String(), ticketDefaults{Description: description, AcceptanceCmd: projectCheck(run.dir)}
 }
