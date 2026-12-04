@@ -33,6 +33,9 @@ Never bundle multiple files, layers, or features into a single commit. After EVE
    - Commit D: Unit tests (`*_test.go`)
 5. Target **25–40+ granular atomic commits** across Pass 1 and Pass 2 rather than large monolithic commits.
 
+## Merge Authorization (standing, from the owner)
+The owner has given standing permission: Claude may merge Atrui pull requests into `main` on its own once `go vet ./...` and `CGO_ENABLED=0 go test -race ./...` are clean, without asking each time. Everything else in the global rules still applies (never push or commit directly to `main`, never force-push, ask before destructive commands).
+
 ## Current Status
 - **Pass 1 (contracts & wiring): done.** Module `github.com/koryei/atrui`. Every `internal/` package has an `interface.go`; `atrui init|start|status|seats` work.
 - **Pass 2 (real implementations): done** (merged to `main`). `CGO_ENABLED=0 go test ./...`, `go vet` and gofmt are clean; the binary cross-compiles to linux/amd64, darwin/arm64 and windows/amd64. Private files are named `impl_*.go`.
