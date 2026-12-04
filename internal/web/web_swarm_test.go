@@ -138,7 +138,7 @@ func TestShuttingDownEndsOpenStreams(t *testing.T) {
 func TestThePageHasASwarmTabThatListensToTheStream(t *testing.T) {
 	srv := startTestServer(t, fakeProvider{})
 	_, page := get(t, "http://"+srv.Addr()+"/")
-	for _, want := range []string{`id="tab-swarm"`, `id="swarm"`, `id="agents"`, `id="drawer"`, `id="topo"`, `id="topoWrap"`, "Orchestrator", "/api/swarm/stream", "Agents talking"} {
+	for _, want := range []string{`id="tab-swarm"`, `id="swarm"`, `id="agents"`, `id="drawer"`, `id="topo"`, `id="topoWrap"`, "Orchestrator", `"api/swarm/stream"`, "Agents talking"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page is missing %q", want)
 		}

@@ -107,7 +107,7 @@ func TestPageIsDarkPollsEveryTwoSecondsAndNeverUsesInnerHTML(t *testing.T) {
 	srv := startTestServer(t, fakeProvider{})
 	_, page := get(t, "http://"+srv.Addr()+"/")
 
-	for _, want := range []string{`content="dark"`, `fetch("/api/status"`, "setInterval(poll, 2000)"} {
+	for _, want := range []string{`content="dark"`, `fetch("api/status"`, "setInterval(poll, 2000)"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page is missing %q", want)
 		}
