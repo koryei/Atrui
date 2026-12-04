@@ -2319,3 +2319,77 @@ svg {
   .test { margin-top: 7px; padding: 6px 8px; }
   .pr { margin-top: 7px; padding: 8px 10px; }
 }
+
+/* --------------------------------------------------------------------------
+   Mobile: the page is allowed to scroll, the composition stacks.
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 900px) {
+  html,
+  body {
+    height: auto;
+  }
+
+  body {
+    display: block;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .topbar {
+    position: sticky;
+    top: 0;
+    height: 56px;
+  }
+
+  .stage {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .stage::before {
+    display: none;
+  }
+
+  .pitch {
+    max-width: none;
+    padding: 44px 20px 30px;
+  }
+
+  .headline {
+    max-width: 18ch;
+    font-size: clamp(32px, 8.6vw, 44px);
+  }
+
+  .sub {
+    max-width: 60ch;
+    font-size: 15px;
+  }
+
+  .install {
+    max-width: none;
+  }
+
+  .demo {
+    flex: none;
+    height: 520px;
+    padding: 0 16px 36px;
+  }
+
+  .window {
+    max-height: none;
+  }
+
+  .foot {
+    height: auto;
+    padding: 16px 20px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .foot p {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+}
