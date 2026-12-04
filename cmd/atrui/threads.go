@@ -40,6 +40,8 @@ func buildThreads(project string, goals []goalRecord, tickets []blackboard.Ticke
 		out = append(out, web.ThreadView{
 			ID: g.ID, Title: g.Title, Project: project, Created: g.Created, Author: authorOf(g.By),
 			State: threadState(g, tasks), Tasks: tasks,
+			PreviewURL: g.Preview, RolledBack: !g.RolledBack.IsZero(),
+			Shipped: !g.Shipped.IsZero(), ShipURL: g.ShipURL,
 		})
 	}
 	if tasks := byThread[boardThreadID]; len(tasks) > 0 {
@@ -52,6 +54,18 @@ func buildThreads(project string, goals []goalRecord, tickets []blackboard.Ticke
 		}
 	}
 	return out
+}
+
+// markControls says which one-tap controls make sense for each finished goal.
+// Undoing needs the goal to be finished and not already undone or sent on.
+// Shipping needs a stage branch (without one, work already lands on main).
+func markControls(threads []web.ThreadView, stage bool) {
+	for i := range threads {
+		t := &threads[i]
+		open := t.State == threadDone && !t.RolledBack && !t.Shipped && t.ID != boardThreadID
+		t.CanRollback = open
+		t.CanShip = open && stage
+	}
 }
 
 func taskState(s blackboard.Status) string {

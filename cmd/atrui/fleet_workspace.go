@@ -35,7 +35,9 @@ func (sw *fleet) workspaceStatus(status *web.Status) {
 		}
 		commits[r.name] = sw.mergedCommits(r.name)
 		goals, _ := newGoalLog(r.dir).list()
-		status.Threads = append(status.Threads, buildThreads(r.name, goals, tickets, commits[r.name])...)
+		threads := buildThreads(r.name, goals, tickets, commits[r.name])
+		markControls(threads, r.orch.cfg.Stage != "")
+		status.Threads = append(status.Threads, threads...)
 	}
 	sw.markReplayable(status.Threads)
 	status.Activity = sw.activity(titles)
