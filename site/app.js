@@ -145,4 +145,33 @@
 
   loadStars();
 
+  /* ---------------------------------------------------------------------
+     The preview player
+     --------------------------------------------------------------------- */
+
+  const tabs = $$("[data-tab]");
+  const panels = $$("[data-panel]");
+  const tablist = $(".tabs");
+  const windowEl = $("[data-window]");
+  const replay = $("[data-replay]");
+
+  const DURATIONS = { 1: 9500, 2: 10000, 3: 9000 };
+
+  let current = 1;
+  let auto = !reduceMotion;
+  let timers = [];
+  let hovering = false;
+  let pendingAdvance = false;
+
+  function at(delay, fn) {
+    const id = window.setTimeout(fn, delay);
+    timers.push(id);
+    return id;
+  }
+
+  function clearTimers() {
+    timers.forEach((id) => window.clearTimeout(id));
+    timers = [];
+  }
+
 })();
