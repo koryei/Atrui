@@ -454,6 +454,18 @@ picture is sent on every change, so a missed message heals itself); the same
 data is also in `/api/status` under `swarm`. A finished agent stays on screen
 for 45 seconds. The viewer role can watch; nothing on this view changes anything.
 
+The web map is drawn from the same data. The orchestrator's name and model come
+from the first project's roster (the cheap tier's model, or "Particle-1" when
+there is none), and it pulses while any agent works or it spoke in the last ten
+seconds. A line between two boxes lights up for eight seconds after each
+`agent_collab` message between them; the QA step and the Stage branch are drawn
+as their own boxes, and a merge verdict is a message from QA to Stage. The
+terminal's `r` key replays from `SwarmView.History`, which holds the last twelve
+finished agents with twenty stream lines each. The history is sent only in
+`/api/status` for the terminal, not in the browser's live stream. Replay is
+read-only and runs on the screen's own clock, so it changes nothing in the
+daemon.
+
 ### The terminal view and the Wrapped scorecard
 
 Typing `atrui` on its own in a terminal starts the daemon with a full-screen
