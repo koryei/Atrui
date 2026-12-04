@@ -11,20 +11,24 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// The colours. Amber marks what is selected or in progress, green what went
-// well, red what needs a person. Everything else is the terminal's own text,
-// so the screen works on light and dark backgrounds, and with NO_COLOR the
-// symbols alone carry the meaning.
+// The colours are the Obsidian Forge tokens from BRAND_KIT.md. Amber marks what
+// is selected or in progress, emerald what passed, cyan agents working
+// together, and ember what needs a person. The light-background values are
+// darker versions of the same hues so text stays readable there. Everything
+// else is the terminal's own text, and with NO_COLOR the symbols alone carry
+// the meaning.
 var (
-	amber = lipgloss.AdaptiveColor{Light: "#8a5a12", Dark: "#e9b872"}
-	green = lipgloss.AdaptiveColor{Light: "#2f7d4f", Dark: "#7fc79b"}
-	red   = lipgloss.AdaptiveColor{Light: "#b3402f", Dark: "#e8877a"}
+	amber   = lipgloss.AdaptiveColor{Light: "#b45309", Dark: "#F59E0B"}
+	emerald = lipgloss.AdaptiveColor{Light: "#047857", Dark: "#10B981"}
+	cyan    = lipgloss.AdaptiveColor{Light: "#0369a1", Dark: "#38BDF8"}
+	ember   = lipgloss.AdaptiveColor{Light: "#b91c1c", Dark: "#F87171"}
 
-	boldStyle  = lipgloss.NewStyle().Bold(true)
-	mutedStyle = lipgloss.NewStyle().Faint(true)
-	amberStyle = lipgloss.NewStyle().Foreground(amber)
-	greenStyle = lipgloss.NewStyle().Foreground(green)
-	redStyle   = lipgloss.NewStyle().Foreground(red)
+	boldStyle    = lipgloss.NewStyle().Bold(true)
+	mutedStyle   = lipgloss.NewStyle().Faint(true)
+	amberStyle   = lipgloss.NewStyle().Foreground(amber)
+	emeraldStyle = lipgloss.NewStyle().Foreground(emerald)
+	cyanStyle    = lipgloss.NewStyle().Foreground(cyan)
+	emberStyle   = lipgloss.NewStyle().Foreground(ember)
 )
 
 const (
@@ -52,7 +56,7 @@ func (m model) View() string {
 	if !m.loaded {
 		body = mutedStyle.Render("Loading…")
 	} else if m.loadErr != nil {
-		body = redStyle.Render("✗ ") + "Could not read Atrui's status: " + m.loadErr.Error()
+		body = emberStyle.Render("✗ ") + "Could not read Atrui's status: " + m.loadErr.Error()
 	}
 	// The body gets whatever height the header, prompt and footer leave.
 	bottom := m.bottom()
@@ -76,7 +80,7 @@ func (m model) header() string {
 		}
 		tabs[i] = label
 	}
-	left := boldStyle.Render("atrui") + "   " + strings.Join(tabs, "   ")
+	left := amberStyle.Render("◈") + " " + boldStyle.Render("atrui") + "   " + strings.Join(tabs, "   ")
 	right := mutedStyle.Render(m.todayLine())
 	gap := m.width - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 2 { // too narrow for the spending note: the tabs matter more
@@ -117,9 +121,9 @@ func (m model) bottom() string {
 		lines = append(lines, m.promptBox())
 	}
 	if m.flash != "" {
-		mark := greenStyle.Render("✓ ")
+		mark := emeraldStyle.Render("✓ ")
 		if !m.flashOK {
-			mark = redStyle.Render("✗ ")
+			mark = emberStyle.Render("✗ ")
 		}
 		lines = append(lines, clip(mark+m.flash, m.width))
 	}
@@ -288,7 +292,7 @@ func (m model) projectsView() string {
 		}
 		line := marker + name
 		if p.Name == m.active {
-			line += greenStyle.Render("  ● new goals go here")
+			line += emeraldStyle.Render("  ● new goals go here")
 		}
 		b.WriteString(clip(line, m.width) + "\n")
 		b.WriteString("    " + mutedStyle.Render(clip(note, m.width-4)) + "\n")
@@ -307,9 +311,9 @@ func (m model) projectsView() string {
 func threadGlyph(state string) string {
 	switch state {
 	case "done":
-		return greenStyle.Render("●")
+		return emeraldStyle.Render("●")
 	case "needs you":
-		return redStyle.Render("✗")
+		return emberStyle.Render("✗")
 	case "working", "planning":
 		return amberStyle.Render("◐")
 	}
@@ -319,9 +323,9 @@ func threadGlyph(state string) string {
 func taskGlyph(state string) string {
 	switch state {
 	case "done":
-		return greenStyle.Render("●")
+		return emeraldStyle.Render("●")
 	case "stuck":
-		return redStyle.Render("✗")
+		return emberStyle.Render("✗")
 	case "working":
 		return amberStyle.Render("◐")
 	}
@@ -331,9 +335,9 @@ func taskGlyph(state string) string {
 func activityGlyph(kind string) string {
 	switch kind {
 	case "done":
-		return greenStyle.Render("✓")
+		return emeraldStyle.Render("✓")
 	case "problem":
-		return redStyle.Render("✗")
+		return emberStyle.Render("✗")
 	case "plan":
 		return amberStyle.Render("›")
 	}
@@ -343,11 +347,11 @@ func activityGlyph(kind string) string {
 func providerGlyph(state string) string {
 	switch state {
 	case "ready":
-		return greenStyle.Render("●")
+		return emeraldStyle.Render("●")
 	case "busy":
 		return amberStyle.Render("◐")
 	}
-	return redStyle.Render("○")
+	return emberStyle.Render("○")
 }
 
 func stateWords(state string) string {
@@ -390,7 +394,7 @@ func budgetLine(spent, cap float64, width int) string {
 	full := min(max(int(spent/cap*float64(width)+0.5), 0), width)
 	style := amberStyle
 	if spent >= cap*0.9 {
-		style = redStyle
+		style = emberStyle
 	}
 	return style.Render(strings.Repeat("█", full)) + mutedStyle.Render(strings.Repeat("░", width-full)) +
 		fmt.Sprintf("  $%.2f / $%.2f", spent, cap)
