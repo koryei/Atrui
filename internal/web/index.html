@@ -114,6 +114,9 @@
   .card .fig { margin-top: 8px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .hint { color: var(--muted); font-size: 14px; max-width: 60ch; }
   code { font-family: var(--mono); font-size: .9em; background: var(--raised); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px 24px; margin-bottom: 32px; max-width: 720px; }
+  .stat b { display: block; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+  .stat span { color: var(--muted); font-size: 13px; }
   .now { list-style: none; margin: 0 0 32px; padding: 0; }
   .now li { display: flex; gap: 10px; padding: 6px 0; }
   .now small { color: var(--muted); }
@@ -191,6 +194,8 @@
       <div class="cards" id="cards"></div>
       <h2>Working now</h2>
       <ul class="now" id="now"></ul>
+      <h2>Last 24 hours</h2>
+      <div class="stats" id="stats"></div>
       <p class="hint">To connect another provider, run <code>atrui connect</code> on the computer Atrui runs on. Your keys never travel through this page.</p>
     </section>
 
@@ -343,6 +348,19 @@
         else if (p.spent_today_usd) card.append(h("div", { class: "fig", text: money(p.spent_today_usd) + " today" }));
         return card;
       });
+    });
+    const k = s.kpis;
+    paint("stats", k || null, () => {
+      if (!k || !k.commits) return [h("p", { class: "empty", text: "Nothing has been committed in the last 24 hours." })];
+      const tiles = [
+        [String(k.commits), "committed"],
+        [k.commits_per_hour.toFixed(1) + " an hour", "pace"],
+        [Math.round(k.first_pass_pct) + "%", "right the first time"],
+        [money(k.cost_per_commit_usd), "per commit"],
+        ["+" + k.lines_added + " / −" + k.lines_removed, "lines"],
+      ];
+      if (k.has_cache_data) tiles.push([k.cache_hit_pct.toFixed(0) + "%", "of prompts reused (cheaper)"]);
+      return tiles.map(([n, label]) => h("div", { class: "stat" }, h("b", { text: n }), h("span", { text: label })));
     });
     const titles = {};
     for (const t of s.threads || []) for (const x of t.tasks || []) titles[x.id] = x.title;
