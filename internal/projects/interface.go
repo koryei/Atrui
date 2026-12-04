@@ -45,6 +45,16 @@ type Project struct {
 	Promote string `yaml:"promote,omitempty"`
 	// RulesPath is a local file of rules put at the front of every prompt.
 	RulesPath string `yaml:"rules_path,omitempty"`
+	// PreviewCmd is a command that publishes a preview of finished work (for
+	// example "vercel deploy --yes"). It runs in a fresh checkout of the
+	// finished goal's code, and the last web address it prints becomes the
+	// goal's preview link. Leave it empty to show no preview.
+	PreviewCmd string `yaml:"preview_cmd,omitempty"`
+	// PreviewURL is a fixed address to show on finished goals instead, for a
+	// staging site that always shows the newest work. "{goal}" and "{commit}"
+	// are replaced with the goal's id and its last commit. PreviewCmd wins
+	// when both are set.
+	PreviewURL string `yaml:"preview_url,omitempty"`
 	// Groundbox switches QA routing to Groundbox sandboxes. It is accepted
 	// but not used yet: Groundbox is not built, so it stays off.
 	Groundbox bool `yaml:"groundbox,omitempty"`
