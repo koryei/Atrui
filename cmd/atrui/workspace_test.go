@@ -65,9 +65,12 @@ func TestEventsBecomePlainSentences(t *testing.T) {
 		{"planning", bus.Event{Type: eventGoalPlanning, Message: "Add login"}, "Planning: “Add login”"},
 		{"planned", bus.Event{Type: eventGoalPlanned, Data: map[string]any{"tasks": 6}}, "Planned 6 tasks"},
 		{"one task", bus.Event{Type: eventGoalPlanned, Data: map[string]any{"tasks": float64(1)}}, "Planned 1 task"},
-		{"started", bus.Event{Type: bus.EventTicketStarted, Ticket: "T-1"}, "Working on “Add the login form”"},
+		{"started", bus.Event{Type: bus.EventTicketStarted, Ticket: "T-1"}, "Building “Add the login form”"},
 		{"tested", bus.Event{Type: bus.EventTicketMerged, Ticket: "T-1", Message: "Add the login form", Data: map[string]any{"tested": true, "sha": "0123456789abcdef"}}, "Tests passed • Committed “Add the login form”"},
 		{"untested", bus.Event{Type: bus.EventTicketMerged, Message: "Fix typo", Data: map[string]any{"sha": "abcdef1234"}}, "Committed “Fix typo”"},
+		{"spent", bus.Event{Type: bus.EventRunUsage, Ticket: "T-1", Data: map[string]any{"cost_usd": 0.1432}}, "$0.14 spent on “Add the login form”"},
+		{"spent tiny", bus.Event{Type: bus.EventRunUsage, Ticket: "T-1", Data: map[string]any{"cost_usd": 0.0004}}, "Under $0.01 spent on “Add the login form”"},
+		{"attached", bus.Event{Type: eventGoalReference, Message: "Read SPEC.md, BRAND_KIT.md"}, "Read SPEC.md, BRAND_KIT.md"},
 		{"retry", bus.Event{Type: bus.EventTicketFailed, Ticket: "T-1", Data: map[string]any{"attempt": 1}}, "Hit a snag on “Add the login form”, trying again"},
 		{"help", bus.Event{Type: bus.EventTicketFailed, Ticket: "T-1", Data: map[string]any{"attempt": 3}}, "“Add the login form” needs your help"},
 	}
@@ -90,6 +93,21 @@ func TestAFailureShowsNoTechnicalDetail(t *testing.T) {
 		if strings.Contains(got.Text, bad) {
 			t.Errorf("the line %q shows %q", got.Text, bad)
 		}
+	}
+}
+
+// The raw text is not thrown away: it sits behind the line, for the person who
+// wants to expand it.
+func TestTheRawFailureTextIsKeptAsDetailOnly(t *testing.T) {
+	ev := bus.Event{Type: bus.EventTicketFailed, Ticket: "T-1", Message: "exit status 1: ./login.go:42: undefined: Check", Data: map[string]any{"attempt": 1}}
+
+	got, _ := describeEvent(ev, func(string) string { return "Add login" })
+
+	if got.Detail != ev.Message {
+		t.Errorf("detail = %q, want the raw message", got.Detail)
+	}
+	if strings.Contains(got.Text, "undefined") {
+		t.Errorf("the sentence shows the raw text: %q", got.Text)
 	}
 }
 

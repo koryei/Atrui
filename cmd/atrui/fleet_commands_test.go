@@ -56,15 +56,18 @@ func TestAGoalNamingAnUnknownProjectIsRefusedInPlainWords(t *testing.T) {
 	}
 }
 
-func TestAGoalMayNameItsProjectWithAnAtSign(t *testing.T) {
+func TestOnlyARealProjectNameIsTakenAsTheProject(t *testing.T) {
+	f := &fleet{runs: []*projectRun{{name: "shop"}, {name: "blog"}}}
 	cases := []struct{ in, project, text string }{
 		{"@shop add a cart", "shop", "add a cart"},
 		{"add a cart", "", "add a cart"},
 		{"  @blog   write more ", "blog", "write more"},
 		{"email me@home about it", "", "email me@home about it"},
+		// A file is not a project: it stays in the text for the reader to attach.
+		{"@SPEC.md build the cart", "", "@SPEC.md build the cart"},
 	}
 	for _, c := range cases {
-		if project, text := splitProject(c.in); project != c.project || text != c.text {
+		if project, text := f.splitProject(c.in); project != c.project || text != c.text {
 			t.Errorf("splitProject(%q) = %q, %q; want %q, %q", c.in, project, text, c.project, c.text)
 		}
 	}
