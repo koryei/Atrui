@@ -54,6 +54,11 @@ type pass7 struct {
 	// WorkerCompletionTokens caps each answer of a worker (2048 in Pass 7).
 	WorkerCompletionTokens int
 
+	// PreviewCmd and PreviewURL show a finished goal's work somewhere a person
+	// can try it (see orchestrator_goal.go). Both empty: no preview.
+	PreviewCmd string
+	PreviewURL string
+
 	// Groundbox is the hook for sending QA tickets to Groundbox sandboxes.
 	// Groundbox (ticket T-010) is not built, so this is read but not acted
 	// on: QA tickets run like any other ticket. When it exists, routeFor is

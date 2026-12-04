@@ -222,6 +222,7 @@ func (r *ticketRun) merge(ctx context.Context) {
 	o.logf("ticket %s: done, merged as %s", t.ID, sha)
 	o.publishMerged(ctx, r, merged.CommitSHA)
 	o.afterStageMerge(r.cleanup)
+	o.checkGoal(t)
 	o.checkMilestone()
 }
 
