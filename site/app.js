@@ -62,4 +62,87 @@
     });
   }
 
+  /* ---------------------------------------------------------------------
+     Live star count, cached for half an hour so the API is not hammered
+     --------------------------------------------------------------------- */
+
+  const REPO = "koryei/atrui";
+  const STAR_CACHE = "atrui:stars:v1";
+  const starWrap = $("[data-stars]");
+  const starCount = $("[data-star-count]");
+
+  function formatStars(value) {
+    if (value >= 10000) return Math.round(value / 1000) + "k";
+    if (value >= 1000) return (value / 1000).toFixed(1).replace(/\.0$/, "") + "k";
+    return String(value);
+  }
+
+  function paintStars(value) {
+    if (!starWrap || !starCount) return;
+    starWrap.hidden = false;
+
+    if (value === 0) {
+      starWrap.classList.add("is-zero");
+      starCount.textContent = "";
+      return;
+    }
+
+    if (reduceMotion) {
+      starCount.textContent = formatStars(value);
+      return;
+    }
+
+    const started = performance.now();
+    const duration = 700;
+
+    function tick(now) {
+      const progress = Math.min(1, (now - started) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      starCount.textContent = formatStars(Math.round(value * eased));
+      if (progress < 1) window.requestAnimationFrame(tick);
+    }
+
+    window.requestAnimationFrame(tick);
+  }
+
+  async function loadStars() {
+    try {
+      const cached = JSON.parse(window.localStorage.getItem(STAR_CACHE) || "null");
+      if (cached && Date.now() - cached.at < 30 * 60 * 1000) {
+        paintStars(cached.value);
+        return;
+      }
+    } catch (error) {
+      /* Private mode or a full quota: just fetch. */
+    }
+
+    try {
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 4000);
+      const response = await fetch("https://api.github.com/repos/" + REPO, {
+        headers: { Accept: "application/vnd.github+json" },
+        signal: controller.signal,
+      });
+      window.clearTimeout(timeout);
+      if (!response.ok) return;
+
+      const data = await response.json();
+      if (typeof data.stargazers_count !== "number") return;
+
+      paintStars(data.stargazers_count);
+      try {
+        window.localStorage.setItem(
+          STAR_CACHE,
+          JSON.stringify({ value: data.stargazers_count, at: Date.now() })
+        );
+      } catch (error) {
+        /* Not being able to cache is fine. */
+      }
+    } catch (error) {
+      /* Offline or rate limited: leave the count hidden rather than guess. */
+    }
+  }
+
+  loadStars();
+
 })();
