@@ -25,6 +25,7 @@ func openWithClock(rosterPath string, opts OpenOptions, now func() time.Time) (*
 	if err != nil {
 		return nil, err
 	}
+	file = withoutSkipped(file, opts.SkipAccount)
 	store, err := openStore(opts.DBPath)
 	if err != nil {
 		return nil, err
@@ -58,4 +59,19 @@ func restoreFromStore(r *registry, roster []Seat, resetBusy bool) error {
 	}
 	r.restore(saved)
 	return nil
+}
+
+// withoutSkipped drops the accounts the caller asked to leave out.
+func withoutSkipped(file roster, skip func(Account) bool) roster {
+	if skip == nil {
+		return file
+	}
+	kept := file.Accounts[:0:0]
+	for _, entry := range file.Accounts {
+		if !skip(entry) {
+			kept = append(kept, entry)
+		}
+	}
+	file.Accounts = kept
+	return file
 }

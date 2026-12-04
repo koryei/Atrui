@@ -115,6 +115,10 @@ type OpenOptions struct {
 	// commands such as `atrui seats` must not, or they would wipe the flags of
 	// a daemon that is running right now.
 	ResetBusy bool
+	// SkipAccount, when set, leaves out every API account it returns true
+	// for: the account is not listed, not routed to and not budgeted. Used for
+	// accounts whose key is still a placeholder.
+	SkipAccount func(Account) bool
 }
 
 // Errors returned by a Pool. Test for them with errors.Is.
