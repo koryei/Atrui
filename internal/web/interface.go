@@ -346,12 +346,38 @@ type Access interface {
 	Role(token string) string
 }
 
+// Identifier is an optional extra for an Access: it says who holds a token, so
+// the page can show who is online and goals can name their author. Identify
+// returns a stable id for the person (the same for every visit) and the name
+// to show; both are empty for an unknown token.
+type Identifier interface {
+	Identify(token string) (id, name string)
+}
+
+// PersonView is one person who has the dashboard open right now.
+type PersonView struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Role is "owner", "collaborator" or "viewer".
+	Role string `json:"role"`
+	// Focus is the id of the goal they have open, if any.
+	Focus string `json:"focus,omitempty"`
+	// You is true for the person asking.
+	You bool `json:"you,omitempty"`
+}
+
+// PresenceView is who is online, as one person sees it.
+type PresenceView struct {
+	People []PersonView `json:"people"`
+}
+
 // Actions are the few things a person can do from the page. They are optional:
 // without them the page is read-only.
 type Actions interface {
 	// SubmitGoal starts work on a new goal. It returns as soon as the goal is
 	// accepted; planning happens in the background and shows up in the feed.
-	// by says who asked ("owner", or an invite's role).
+	// by says who asked: the person's name when the dashboard knows it,
+	// otherwise their role ("owner", "collaborator").
 	SubmitGoal(ctx context.Context, text, by string) error
 	// Diff returns the change a commit made, as plain unified-diff text.
 	Diff(ctx context.Context, sha string) (string, error)
@@ -415,6 +441,9 @@ type Options struct {
 	Swarm SwarmFeed
 	// Replay, when set, turns on /api/goals/{id}/replay.
 	Replay ReplayFeed
+	// OwnerName is how the person running Atrui is shown to others ("Owner"
+	// when empty).
+	OwnerName string
 }
 
 // Server is a running dashboard.
