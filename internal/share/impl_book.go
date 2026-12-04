@@ -117,24 +117,32 @@ func (b *book) Create(role Role, label string, ttl time.Duration) (Invite, strin
 }
 
 func (b *book) Role(token string) Role {
+	if inv, ok := b.Lookup(token); ok {
+		return inv.Role
+	}
+	return None
+}
+
+func (b *book) Lookup(token string) (Invite, bool) {
 	if token == "" {
-		return None
+		return Invite{}, false
 	}
 	want := fingerprint(token)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.reloadLocked() != nil {
-		return None // an unreadable invite file lets nobody in
+		return Invite{}, false // an unreadable invite file lets nobody in
 	}
-	role := None
+	var found Invite
+	ok := false
 	for _, e := range b.entries {
 		// Every entry is compared, so the time taken does not reveal how
 		// close a guess came.
 		if subtle.ConstantTimeCompare([]byte(e.Fingerprint), []byte(want)) == 1 && b.validLocked(e) {
-			role = e.Role
+			found, ok = e.Invite, true
 		}
 	}
-	return role
+	return found, ok
 }
 
 func (b *book) validLocked(e entry) bool {

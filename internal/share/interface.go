@@ -45,6 +45,9 @@ type Book interface {
 	Create(role Role, label string, ttl time.Duration) (Invite, string, error)
 	// Role says what the token may do right now (None if it may do nothing).
 	Role(token string) Role
+	// Lookup says whose invite a token is: the invite it belongs to, and true,
+	// when the token is valid right now. The token itself is never returned.
+	Lookup(token string) (Invite, bool)
 	// List returns the invites that are still valid, oldest first.
 	List() ([]Invite, error)
 	// Revoke removes an invite by its ID.
