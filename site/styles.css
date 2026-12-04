@@ -2675,3 +2675,26 @@ svg {
     padding: 8px 10px;
   }
 }
+
+/* --------------------------------------------------------------------------
+   Reduced motion: show the finished picture, keep every control usable.
+   -------------------------------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .hl {
+    background-size: 100% 1px;
+  }
+
+  .tab-progress {
+    display: none;
+  }
+}
