@@ -168,6 +168,19 @@ type ThreadView struct {
 	Frames int `json:"frames,omitempty"`
 	// Author is the name of the person who asked for the goal, when known.
 	Author string `json:"author,omitempty"`
+
+	// PreviewURL is a link to try the finished work, when the project has a
+	// preview set up and the goal is done.
+	PreviewURL string `json:"preview_url,omitempty"`
+	// RolledBack is true once the goal's commits were undone.
+	RolledBack bool `json:"rolled_back,omitempty"`
+	// Shipped is true once the goal was sent to main; ShipURL is where (a
+	// pull request), when there is one.
+	Shipped bool   `json:"shipped,omitempty"`
+	ShipURL string `json:"ship_url,omitempty"`
+	// CanRollback and CanShip say which one-tap controls make sense now.
+	CanRollback bool `json:"can_rollback,omitempty"`
+	CanShip     bool `json:"can_ship,omitempty"`
 }
 
 // TaskView is one small piece of a goal.
@@ -443,9 +456,24 @@ type Options struct {
 	Swarm SwarmFeed
 	// Replay, when set, turns on /api/goals/{id}/replay.
 	Replay ReplayFeed
+	// Safety, when set, turns on the one-tap controls: undoing a goal and
+	// sending it to main.
+	Safety Safety
 	// OwnerName is how the person running Atrui is shown to others ("Owner"
 	// when empty).
 	OwnerName string
+}
+
+// Safety is what the one-tap controls ask of the program that runs the work.
+// Each call returns one plain sentence saying what happened, or an error whose
+// text is safe to show to the person. ErrNotFound means there is no such goal.
+// Only the owner and collaborators may call these; the dashboard checks that.
+type Safety interface {
+	// RollbackGoal undoes every commit the goal made, in one new commit. It
+	// either undoes all of them or none.
+	RollbackGoal(ctx context.Context, goalID, by string) (string, error)
+	// ShipGoal sends the goal's commits to main through a pull request.
+	ShipGoal(ctx context.Context, goalID, by string) (string, error)
 }
 
 // Server is a running dashboard.
