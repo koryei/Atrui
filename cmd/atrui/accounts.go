@@ -175,6 +175,10 @@ func (m ledgerRunMeter) ReserveRun(wantUSD, leastUSD float64) (harness.RunReserv
 // runReservation translates between the two packages' reservation types.
 type runReservation struct{ pool.Reservation }
 
+func (r runReservation) Park(ref string, u harness.Usage) error {
+	return r.Reservation.Park(ref, pool.Usage{PromptTokens: u.PromptTokens, CompletionTokens: u.CompletionTokens, CachedTokens: u.CachedTokens})
+}
+
 func (r runReservation) SettleRun(costUSD float64, u harness.Usage) (float64, error) {
 	return r.Reservation.SettleUSD(costUSD, pool.Usage{PromptTokens: u.PromptTokens, CompletionTokens: u.CompletionTokens, CachedTokens: u.CachedTokens})
 }
