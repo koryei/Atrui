@@ -174,4 +174,139 @@
     timers = [];
   }
 
+  /* ---- Workspace ------------------------------------------------------ */
+
+  const feed = $("[data-feed]");
+  const tasks = $$("[data-task]");
+  const goalMeta = $("[data-goal-meta]");
+  const goalBar = $("[data-goal-bar]");
+  const goal = $(".goal");
+  const typed = $("[data-typed]");
+  const prompt = $(".prompt");
+
+  const FEED_LINES = [
+    { time: "14:02", glyph: "›", tone: "run", text: "Planned 5 tasks" },
+    { time: "14:02", glyph: "•", tone: "run", text: "Building “Add the query layer”" },
+    { time: "14:03", glyph: "✓", tone: "ok", text: "Tests passed · Committed “Add the query layer”" },
+    { time: "14:03", glyph: "•", tone: "run", text: "Building “Dashboard view with CSV export”" },
+    { time: "14:04", glyph: "$", tone: "dim", text: "$0.14 spent on “Dashboard view”" },
+    { time: "14:04", glyph: "•", tone: "run", text: "Dev-01 editing src/usage/dashboard.tsx" },
+    { time: "14:05", glyph: "✓", tone: "ok", text: "PR #128 opened · 41 tests green" },
+  ];
+
+  function addFeedLine(line) {
+    if (!feed) return;
+    const item = document.createElement("li");
+    item.dataset.tone = line.tone;
+
+    const time = document.createElement("span");
+    time.className = "f-time";
+    time.textContent = line.time;
+
+    const glyph = document.createElement("span");
+    glyph.className = "f-glyph";
+    glyph.textContent = line.glyph;
+
+    const text = document.createElement("span");
+    text.className = "f-text";
+    text.textContent = line.text;
+
+    item.append(time, glyph, text);
+    feed.append(item);
+
+    while (feed.children.length > FEED_LINES.length) {
+      feed.firstElementChild.remove();
+    }
+  }
+
+  function setTask(index, state) {
+    if (tasks[index]) tasks[index].dataset.state = state;
+  }
+
+  function typeInto(element, text, speed, done) {
+    if (!element) return;
+    element.textContent = "";
+    for (let i = 0; i < text.length; i += 1) {
+      at(i * speed, () => {
+        element.textContent = text.slice(0, i + 1);
+      });
+    }
+    if (done) at(text.length * speed + 40, done);
+  }
+
+  function resetScene1() {
+    if (feed) feed.replaceChildren();
+    tasks.forEach((task) => {
+      task.dataset.state = "queued";
+    });
+    if (goalMeta) goalMeta.textContent = "planning";
+    if (goalBar) goalBar.style.width = "0%";
+    if (goal) goal.dataset.state = "planning";
+    if (typed) typed.textContent = "";
+    if (prompt) prompt.classList.remove("is-sending");
+  }
+
+  function finishScene1() {
+    if (typed) typed.textContent = "add a usage dashboard with CSV export";
+    FEED_LINES.forEach(addFeedLine);
+    tasks.forEach((task) => {
+      task.dataset.state = "done";
+    });
+    if (goalMeta) goalMeta.textContent = "shipped";
+    if (goalBar) goalBar.style.width = "100%";
+    if (goal) goal.dataset.state = "done";
+  }
+
+  function playScene1() {
+    resetScene1();
+    if (reduceMotion) {
+      finishScene1();
+      return;
+    }
+
+    typeInto(typed, "add a usage dashboard with CSV export", 26);
+
+    at(1350, () => prompt && prompt.classList.add("is-sending"));
+    at(1550, () => {
+      if (prompt) prompt.classList.remove("is-sending");
+      if (goalMeta) goalMeta.textContent = "running";
+      if (goal) goal.dataset.state = "running";
+      addFeedLine(FEED_LINES[0]);
+      setTask(0, "done");
+      if (goalBar) goalBar.style.width = "18%";
+    });
+    at(1850, () => {
+      setTask(1, "done");
+      if (goalBar) goalBar.style.width = "34%";
+    });
+    at(2150, () => {
+      setTask(2, "running");
+      addFeedLine(FEED_LINES[1]);
+    });
+    at(3200, () => {
+      addFeedLine(FEED_LINES[2]);
+      setTask(2, "done");
+      setTask(3, "running");
+      if (goalBar) goalBar.style.width = "58%";
+    });
+    at(4000, () => addFeedLine(FEED_LINES[3]));
+    at(4700, () => addFeedLine(FEED_LINES[4]));
+    at(5300, () => addFeedLine(FEED_LINES[5]));
+    at(6200, () => {
+      addFeedLine(FEED_LINES[6]);
+      setTask(3, "done");
+      setTask(4, "running");
+      if (goalBar) goalBar.style.width = "82%";
+    });
+    at(7100, () => {
+      setTask(4, "done");
+      if (goalBar) goalBar.style.width = "100%";
+      if (goalMeta) goalMeta.textContent = "done";
+      if (goal) goal.dataset.state = "done";
+    });
+    at(7700, () => {
+      if (goalMeta) goalMeta.textContent = "shipped";
+    });
+  }
+
 })();
