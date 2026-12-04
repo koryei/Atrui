@@ -1704,6 +1704,125 @@ svg {
   font-variant-numeric: tabular-nums;
 }
 
+/* Diff & PR --------------------------------------------------------------- */
+
+.dp {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.diff-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+  height: 22px;
+  font-family: var(--mono);
+  font-size: 8.5px;
+  color: var(--muted);
+}
+
+.file {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file svg {
+  width: 11px;
+  height: 11px;
+  color: var(--dim);
+}
+
+.diff-stat {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.diff-stat .add { color: var(--emerald); font-weight: 400; }
+.diff-stat .del { color: var(--red); font-weight: 400; }
+
+.diff-mode {
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  font-size: 7.5px;
+  color: var(--dim);
+}
+
+.diff {
+  /* The diff is the one block that may give up height: on a short window it
+     clips its own last lines instead of pushing the pull request card out of
+     the panel. */
+  flex: 0 1 auto;
+  min-height: 0;
+  margin-top: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.25);
+  overflow: hidden;
+  font-family: var(--mono);
+  font-size: 8.5px;
+  line-height: 1.55;
+}
+
+.dline {
+  display: grid;
+  grid-template-columns: 30px 14px minmax(0, 1fr);
+  align-items: baseline;
+  padding: 1px 0;
+  opacity: 0;
+  transform: translateY(2px);
+}
+
+.dline.is-in {
+  opacity: 1;
+  transform: none;
+  transition: opacity 0.18s, transform 0.18s;
+}
+
+.ln {
+  padding-right: 8px;
+  text-align: right;
+  font-size: 7.5px;
+  color: var(--dim);
+  user-select: none;
+}
+
+.sign {
+  text-align: center;
+  color: var(--dim);
+}
+
+.dline code {
+  min-width: 0;
+  padding-right: 8px;
+  color: var(--text-2);
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dline[data-kind="add"] { background: rgba(61, 220, 151, 0.055); }
+.dline[data-kind="add"] .sign { color: var(--emerald); }
+.dline[data-kind="del"] { background: rgba(242, 109, 109, 0.05); }
+.dline[data-kind="del"] .sign { color: var(--red); }
+.dline[data-kind="del"] code { color: var(--muted); }
+
+.k { color: var(--violet); }
+.s { color: #e8c08a; }
+.f { color: var(--blue); }
+.p { color: var(--muted); }
+
 /* --------------------------------------------------------------------------
    Motion
    -------------------------------------------------------------------------- */
