@@ -15,11 +15,12 @@ You write the tickets. Atrui hands each ticket to an agent in its own isolated
 copy of your project, checks the result with your test command, and merges only
 the work that passes.
 
-> **Status: v0.1, early.** Everything below is built and covered by automated
+> **Status: v1.0, young.** Everything below is built and covered by automated
 > tests that use stand-in agents, stand-in AI services and stand-in chat
-> servers. It has not yet been run against a live Codex, Claude or API account,
-> or a live Discord/Telegram chat, so expect rough edges. See
-> [Status and limits](#status-and-limits).
+> servers. Parts have been tried against a live AgentRun key, but it has not
+> been run against a live Codex or Claude login, or a live Discord/Telegram
+> chat, so expect rough edges. See [Status and limits](#status-and-limits).
+> For the everyday guide, with pictures, read the [README](../README.md).
 
 - **Pure Go, one binary.** No CGO, no runtime to install, no database server.
   Builds for Linux, macOS and Windows.
@@ -33,8 +34,10 @@ the work that passes.
 - **Cannot run away with your money.** Every request is paid through a ledger
   that refuses to pass a daily or total limit, and a single run is stopped after
   15 turns or $1.00.
-- **Live dashboard** on `http://localhost:3000`: seats, accounts, money left
-  today, cooldown timers, tickets, active worktrees and recent commits.
+- **Live dashboard** on `http://localhost:3000`: the same three views as the
+  terminal (workspace, providers, projects), a prompt box, a diff viewer for
+  each task and a 24-hour scorecard. Other computers need an invite link
+  (`atrui share`).
 
 ## How it works
 
@@ -73,7 +76,7 @@ the work that passes.
                                                | Telegram |
                                                +----------+
 
-   web: read-only dashboard on :3000, refreshed every 2 seconds
+   web: dashboard on :3000 (invite links for other computers), refreshed every 2 seconds
 ```
 
 Each box is a Go package under `internal/` that exposes one small
@@ -351,7 +354,7 @@ The dashboard shows each account's money left today, its average spend per day,
 how many days the total budget lasts at that pace, and which tier each running
 ticket is using.
 
-## Pass 7: the agent commands, stage branch, many projects, terminal view
+## Agent commands, stage branch, many projects, terminal view
 
 This part is about what happens while `atrui start` is running.
 
@@ -495,9 +498,12 @@ small VPS), run Atrui as a background service instead of in a terminal.
 4. Install the service file `deploy/atrui.service` (the comments at its top
    list the commands), after changing the user and the two paths in it.
 
-The dashboard listens on `127.0.0.1:3000` so it is not open to your network. To
-look at it from another computer, use an SSH tunnel
-(`ssh -L 3000:127.0.0.1:3000 you@server`) and open `http://localhost:3000`.
+The dashboard listens on all interfaces (`:3000`) by default. The computer it
+runs on is always the owner; anyone else needs an invite link made with
+`atrui share` (look-only, or `--collaborator` to let them add goals). To keep it
+off your network entirely, start with `--addr 127.0.0.1:3000` and use an SSH
+tunnel (`ssh -L 3000:127.0.0.1:3000 you@server`), then open
+`http://localhost:3000`.
 
 Money is tracked in `.atrui/pool.db`. When a run ends, AgentRun may take a few
 minutes to say what it really cost; until then the run's spending cap counts
@@ -531,7 +537,7 @@ go vet ./... && gofmt -l .      # should print nothing
 | `internal/harness`   | Runs Codex, Claude, OpenCode, an OpenAI-compatible API account or AgentRun Cloud; detects rate limits and enforces run limits |
 | `internal/blackboard`| Ticket queue, acceptance gate, fast-forward merge, revert         |
 | `internal/notify`    | Discord and Telegram alerts with two-way replies                  |
-| `internal/web`       | The read-only dashboard                                           |
+| `internal/web`       | The dashboard (three views, prompt, diff viewer) with invite access |
 | `cmd/atrui`          | The command line and the loop that connects everything            |
 
 The tickets in this repository's own `swarm/TASKS.jsonl` are Atrui's v1.0 plan
@@ -549,8 +555,12 @@ talking to each other only through their `interface.go`.
   git-ignored, as are `*.db` files, `worktrees/`, `profiles/` and `.env`.
 - Webhook URLs and bot tokens are read from the environment and scrubbed from
   error messages.
-- The dashboard is read-only and has no login. It listens on all interfaces by
-  default; use `atrui start --addr 127.0.0.1:3000` on a shared network.
+- The dashboard listens on all interfaces by default. The local computer is the
+  owner; every other visitor needs an invite token (viewer: look only,
+  collaborator: can also add goals), which expires and can be revoked
+  (`atrui share --revoke`). Anyone with a link can read your project's feed and
+  diffs, so share it only with people you trust, or use
+  `atrui start --addr 127.0.0.1:3000` on a shared network.
 
 ## Status and limits
 
@@ -570,10 +580,9 @@ talking to each other only through their `interface.go`.
 - While running, `swarm/TASKS.jsonl` is updated in place, so git shows it as
   modified.
 
-- Pass 7 has only been tested with stand-in services and local test repositories:
-  no live `gh` pull request, no live push, no real AgentRun reasoning field, and
-  the terminal view has been tested by driving it without a terminal, not on a
-  real screen. `atrui done` checks the work and records the commit message; the
+- The stage branch, many-project mode and terminal view have mostly been tested
+  with stand-in services and local test repositories: no live `gh` pull
+  request, no live push, no real AgentRun reasoning field. `atrui done` checks the work and records the commit message; the
   merge itself follows when the agent's run ends. With several projects, each
   project gets its own set of workers; the shared accounts decide how many run
   at once.
