@@ -154,6 +154,15 @@ func TestIndexPageUsesTheBrandTokens(t *testing.T) {
 			t.Errorf("index page still carries the old colour %q", old)
 		}
 	}
+	// Principle 2: live numbers never jitter. The page uses the "font"
+	// shorthand in many rules, which resets tabular figures, so one important
+	// rule must cover everything.
+	if !strings.Contains(body, "font-variant-numeric: tabular-nums !important") {
+		t.Error("index page lacks the page-wide tabular-nums rule")
+	}
+	if strings.Contains(body, "box-shadow") || strings.Contains(body, "drop-shadow") || strings.Contains(body, "text-shadow") {
+		t.Error("index page uses a shadow; use a 1px hairline")
+	}
 	// Relative URLs keep the page working behind the relay's folder mode.
 	if strings.Contains(body, `"/api/`) || strings.Contains(body, `url("/fonts`) {
 		t.Error("index page uses an absolute path; use a relative one")
