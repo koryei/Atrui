@@ -258,6 +258,11 @@ func (m model) providersView() string {
 		b.WriteString(clip(fmt.Sprintf("%s %s %s",
 			amberStyle.Render("◐"), m.taskTitle(r.TicketID), mutedStyle.Render("on "+r.AccountID+", "+since(r.Since))), m.width) + "\n")
 	}
+	if k := m.status.KPIs; k != nil && k.Commits > 0 {
+		b.WriteString("\n" + mutedStyle.Render("Last 24 hours") + "\n")
+		b.WriteString(wrap(fmt.Sprintf("%d committed · %.0f%% right the first time · $%.2f per commit · +%d / −%d lines",
+			k.Commits, k.FirstPassPct, k.CostPerCommitUSD, k.LinesAdded, k.LinesRemoved), m.width) + "\n")
+	}
 	return b.String()
 }
 
