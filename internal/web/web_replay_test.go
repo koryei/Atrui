@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -58,5 +59,15 @@ func TestAnUnknownGoalHasNoReplayAndAServerWithoutOneSaysSo(t *testing.T) {
 	off := startReplayServer(t, nil)
 	if resp, _ := do(t, "GET", off+"/api/goals/g1/replay", "view-token", "", true, nil); resp.StatusCode != http.StatusNotImplemented {
 		t.Errorf("no feed: status %d, want 501", resp.StatusCode)
+	}
+}
+
+func TestThePageHasAReplayPlayerWithThreeSpeeds(t *testing.T) {
+	srv := startTestServer(t, fakeProvider{})
+	_, body := get(t, "http://"+srv.Addr()+"/")
+	for _, want := range []string{`id="replay"`, `id="replayBody"`, "Replay build", "api/goals/", "/replay", "SPEEDS = [1, 5, 20]"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page is missing %q", want)
+		}
 	}
 }
