@@ -118,9 +118,12 @@ func (m model) swarmTitle(agents []web.SwarmAgentView) string {
 
 // agentCards lays the agents out side by side, in rows of up to three.
 func (m model) agentCards(agents []web.SwarmAgentView) string {
-	cols := min(max(m.width/cardMinWidth, 1), cardMaxCols)
+	// One column is kept free: a line that fills the terminal edge to edge
+	// can wrap in some terminals and tear the box.
+	room := m.width - 1
+	cols := min(max(room/cardMinWidth, 1), cardMaxCols)
 	gap := 1
-	width := (m.width - gap*(cols-1)) / cols
+	width := (room - gap*(cols-1)) / cols
 
 	limit := cols * cardRows
 	extra := max(len(agents)-limit, 0)
