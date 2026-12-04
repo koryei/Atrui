@@ -210,3 +210,11 @@ Left for later: provider on/off switch, live runs against real providers, planni
 6. **Remy.plus:** `POST /api/v1/remy/dispatch` (collaborator, Bearer only, `request_id` makes retries safe) and `GET /api/v1/remy/digest` (any invite; deterministic plain-English `summary` and `speech`).
 
 Not verified live: a real relay host (app.atrui.tech, Heroku), a real GitHub pull request from Ship, a real preview deploy, the live Remy.plus service, a long browser session. The relay operator can read relayed traffic (no end-to-end encryption). Spending is not broken down per goal in the digest.
+
+## Brand pass - Obsidian Forge (branch `feat/obsidian-forge-brand`)
+
+- `BRAND_KIT.md` at the root: palette, type, shape, status pills, voice, terminal rules. Short on purpose, because agents read it.
+- Logo: an amber orchestrator node branching into three parallel workers (`docs/images/logo.svg`, `site/assets/`).
+- Terminal, dashboard and `atrui.tech` share the tokens; state is always a symbol or word next to the colour.
+- `BRAND_KIT.md` reaches every agent: gateway runs through the frozen prefix, AgentRun runs through the first slot of `ATRUI_CONTEXT.md`.
+- Open: retake the six terminal screenshots with the new palette.
