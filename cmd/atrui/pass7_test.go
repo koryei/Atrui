@@ -311,9 +311,9 @@ func TestPingWithoutAnAccountSaysSoAtOnce(t *testing.T) {
 
 func TestAnswerLinesAskingForTicketsAreQueued(t *testing.T) {
 	f := newSwarm(t, devTicket("T-1", "a.txt"))
-	out := f.o.applyAnswer("T-1", "Use the shared type.\nNEW_TICKET: Define Store | internal/x/interface.go, internal/x/types.go")
-	if !strings.Contains(out, "queued prerequisite ticket") || strings.Contains(out, "NEW_TICKET") {
-		t.Errorf("answer = %q", out)
+	out, queued := f.o.applyAnswer("T-1", "", "Use the shared type.\nNEW_TICKET: Define Store | internal/x/interface.go, internal/x/types.go")
+	if !strings.Contains(out, "queued prerequisite ticket") || strings.Contains(out, "NEW_TICKET") || len(queued) != 1 {
+		t.Errorf("answer = %q, queued = %v", out, queued)
 	}
 	var added *blackboard.Ticket
 	for _, tk := range f.o.ticketList() {
