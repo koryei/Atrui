@@ -317,6 +317,24 @@ type arCost struct {
 	ChargeState *string   `json:"charge_state"`
 	CapUSD      *float64  `json:"cap_usd"`
 	Tokens      *arTokens `json:"tokens"`
+	// BillableUSD is only read, to show it in the log when a charge does not
+	// settle; it is not booked.
+	BillableUSD *float64 `json:"billable_usd"`
+}
+
+// describe is the cost as AgentRun showed it, for a log line.
+func (c arCost) describe() string {
+	show := func(v *float64) string {
+		if v == nil {
+			return "null"
+		}
+		return fmt.Sprintf("%.6f", *v)
+	}
+	state := "null"
+	if c.ChargeState != nil {
+		state = *c.ChargeState
+	}
+	return fmt.Sprintf("usd=%s charge_state=%s billable_usd=%s cap_usd=%s", show(c.USD), state, show(c.BillableUSD), show(c.CapUSD))
 }
 
 // final says whether the cost can be booked as it stands. On the hosted

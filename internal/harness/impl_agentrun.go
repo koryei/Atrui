@@ -278,6 +278,7 @@ func (j *agentRunJob) apiFailure(doing string, err error) Result {
 		res.BudgetExhausted = true
 		res.Summary = "AgentRun says the account is out of credit or at a spending cap: " + api.Message
 	case api.Status == http.StatusUnauthorized || api.Status == http.StatusForbidden:
+		res.KeyRefused = true
 		res.Summary += " (check the account's key)"
 	case j.def.Model != "" && (api.Status == http.StatusBadRequest || api.Status == http.StatusUnprocessableEntity || api.Code == "agent_not_runnable"):
 		res.Summary += fmt.Sprintf(" (the agent asks for the model %q; if the answer names the model, this AgentRun server may not accept a model on an agent)", j.def.Model)
@@ -431,16 +432,12 @@ func (j *agentRunJob) settleAnd(ctx context.Context, res Result, err error) (Res
 		cost = 0 // AgentRun says nothing was charged
 	case run.Cost.USD != nil && run.Cost.final():
 		cost = *run.Cost.USD
-	case run.Cost.USD != nil:
-		// Still only the hold. Counting it means the whole cap, which is what
-		// the hold is, so nothing is lost by saying so.
-		state := "no state"
-		if run.Cost.ChargeState != nil {
-			state = *run.Cost.ChargeState
-		}
-		// First in the summary, so it is the part of a long line that is read.
-		res.Summary = fmt.Sprintf("[charge not settled after %d reads over %s: AgentRun still showed $%.4f, %s; the full cap was booked] ",
-			j.settleReads, j.settleWaited.Round(time.Second), *run.Cost.USD, state) + res.Summary
+	case run.RunID != "":
+		// The cost never became final (still held, or unknown), so the whole
+		// cap is booked. Said first in the summary, so it is the part of a long
+		// line that is read, with exactly what AgentRun showed.
+		res.Summary = fmt.Sprintf("[charge not settled after %d reads over %s: AgentRun showed %s; the full cap was booked] ",
+			j.settleReads, j.settleWaited.Round(time.Second), run.Cost.describe()) + res.Summary
 	}
 	booked, settleErr := j.cap.SettleRun(cost, usage)
 	if settleErr != nil {
