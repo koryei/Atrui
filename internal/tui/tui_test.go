@@ -3,11 +3,13 @@ package tui
 import (
 	"context"
 	"errors"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"github.com/koryei/atrui/internal/web"
 )
@@ -20,24 +22,51 @@ type fakeSource struct {
 func (f *fakeSource) Snapshot(context.Context) (web.Status, error) { return f.status, nil }
 func (f *fakeSource) Submit(_ context.Context, c string) (string, error) {
 	f.submitted = append(f.submitted, c)
-	if c == "boom" {
+	if strings.HasSuffix(c, " boom") {
 		return "", errors.New("it broke")
 	}
-	return "ok: " + c, nil
+	if strings.HasPrefix(c, "share") {
+		return "http://localhost:3000/?token=abc", nil
+	}
+	return "ok", nil
 }
 
+// connectingSource is a Source that can also connect providers.
+type connectingSource struct{ fakeSource }
+
+func (connectingSource) ConnectCommand() *exec.Cmd { return exec.Command("true") }
+
 func sample() web.Status {
+	now := time.Now()
 	return web.Status{
-		ActiveRoutes: []web.ActiveRouteView{{TicketID: "T-1", AccountID: "agentrun_1", Model: "sol", Since: time.Now().Add(-90 * time.Second)}},
-		Projects:     []web.ProjectView{{Name: "demo", Mode: "moonshot", Todo: 2, Done: 5, SpentTodayUSD: 1.5, DailyBudgetUSD: 20}},
-		Accounts:     []web.AccountView{{ID: "agentrun_1", State: "ready", InFlight: 1, MaxConcurrent: 3, SpentTodayUSD: 3, DailyBudgetUSD: 6}},
-		Budget:       web.BudgetView{SpentTodayUSD: 3, DailyBudgetUSD: 60, RemainingTodayUSD: 57},
-		KPIs:         &web.KPIView{Commits: 7, CacheHitPct: 94.2, HasCacheData: true, FirstPassPct: 71},
+		Threads: []web.ThreadView{
+			{ID: "g1", Title: "Add sign-in", Project: "shop", State: "working", Tasks: []web.TaskView{
+				{ID: "T-1", Title: "Write the login form", State: "done"},
+				{ID: "T-2", Title: "Check passwords", State: "working"},
+				{ID: "T-3", Title: "Add a logout button", State: "waiting"},
+			}},
+			{ID: "g2", Title: "Speed up search", Project: "shop", State: "done"},
+		},
+		Activity: []web.ActivityView{
+			{At: now, Kind: "work", Text: "Writing internal/auth"},
+			{At: now.Add(-time.Minute), Kind: "done", Text: "Tests passed • Committed"},
+			{At: now.Add(-2 * time.Minute), Kind: "plan", Text: "Planning 6 tasks"},
+		},
+		Providers: []web.ProviderView{
+			{Name: "AgentRun Cloud", Detail: "3 keys", State: "busy", Active: 2, SpentTodayUSD: 1.5, DailyCapUSD: 6},
+			{Name: "Claude Code", Detail: "1 seat", State: "ready"},
+		},
+		Budget:       web.BudgetView{SpentTodayUSD: 1.5, DailyBudgetUSD: 6},
+		ActiveRoutes: []web.ActiveRouteView{{TicketID: "T-2", AccountID: "agentrun_1", Since: now.Add(-90 * time.Second)}},
+		Projects: []web.ProjectView{
+			{Name: "shop", Todo: 1, InProgress: 1, Done: 4},
+			{Name: "blog", Done: 2, Blocked: 1},
+		},
 	}
 }
 
 // loaded builds a model that has already received a snapshot, without a terminal.
-func loaded(t *testing.T, src *fakeSource) tea.Model {
+func loaded(t *testing.T, src Source) tea.Model {
 	t.Helper()
 	var m tea.Model = New(src)
 	m, _ = m.Update(m.Init()().(tea.BatchMsg)[0]())
@@ -52,98 +81,242 @@ func key(m tea.Model, s string) (tea.Model, tea.Cmd) {
 		return m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	case "tab":
 		return m.Update(tea.KeyMsg{Type: tea.KeyTab})
-	case " ":
+	case "up":
+		return m.Update(tea.KeyMsg{Type: tea.KeyUp})
+	case "down":
+		return m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	case "space":
 		return m.Update(tea.KeyMsg{Type: tea.KeySpace})
+	case "ctrl+c":
+		return m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
 	}
 	return m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)})
 }
 
 func typeText(m tea.Model, text string) tea.Model {
 	for _, r := range text {
+		if r == ' ' {
+			m, _ = key(m, "space")
+			continue
+		}
 		m, _ = key(m, string(r))
 	}
 	return m
 }
 
-func TestTabsShowTheirContent(t *testing.T) {
-	m := loaded(t, &fakeSource{status: sample()})
-	checks := []struct{ key, want string }{
-		{"1", "agentrun_1"}, {"2", "moonshot"}, {"3", "Prompt cache"},
-	}
-	for _, c := range checks {
-		m, _ = key(m, c.key)
-		if view := m.View(); !strings.Contains(view, c.want) {
-			t.Errorf("tab %s: view lacks %q:\n%s", c.key, c.want, view)
-		}
-	}
-	m, _ = key(m, "tab") // wraps around to the first tab
-	if !strings.Contains(m.View(), "T-1") {
-		t.Error("Tab from the last tab should return to Live Threads")
-	}
-}
-
-func TestScorecardIsAlwaysShown(t *testing.T) {
-	view := loaded(t, &fakeSource{status: sample()}).View()
-	for _, want := range []string{"7 commits", "cache hit 94.2%", "first-pass 71%"} {
-		if !strings.Contains(view, want) {
-			t.Errorf("scorecard lacks %q", want)
-		}
-	}
-}
-
-func TestCommandBarSubmitsACommand(t *testing.T) {
-	src := &fakeSource{status: sample()}
-	m := loaded(t, src)
-	m, _ = key(m, ":")
-	m = typeText(m, "goal add login")
-	if !strings.Contains(m.View(), ":goal add login_") {
-		t.Fatalf("command bar not shown:\n%s", m.View())
-	}
-	m, cmd := key(m, "enter")
+// answer runs a command the model returned and feeds its result back in.
+func answer(t *testing.T, m tea.Model, cmd tea.Cmd) tea.Model {
+	t.Helper()
 	if cmd == nil {
-		t.Fatal("enter should start the command")
+		t.Fatal("expected a command to run")
 	}
 	m, _ = m.Update(cmd())
-	if len(src.submitted) != 1 || src.submitted[0] != "goal add login" {
-		t.Fatalf("submitted = %v", src.submitted)
-	}
-	if !strings.Contains(m.View(), "ok: goal add login") {
-		t.Errorf("answer not shown:\n%s", m.View())
+	return m
+}
+
+func TestWorkspaceShowsGoalsTasksAndTheFeedInPlainWords(t *testing.T) {
+	m := loaded(t, &fakeSource{status: sample()})
+	view := m.View()
+	for _, want := range []string{
+		"What do you want to build?", "Add sign-in", "Write the login form",
+		"Planning 6 tasks", "Tests passed • Committed", "$1.50 of $6.00 today",
+	} {
+		if !strings.Contains(view, want) {
+			t.Errorf("workspace lacks %q:\n%s", want, view)
+		}
 	}
 }
 
-func TestCommandErrorAndEscape(t *testing.T) {
+func TestTypingAGoalAndPressingEnterSendsIt(t *testing.T) {
 	src := &fakeSource{status: sample()}
 	m := loaded(t, src)
-	m, _ = key(m, ":")
-	m = typeText(m, "boom")
+	m = typeText(m, "add dark mode")
+	if !strings.Contains(m.View(), "add dark mode") {
+		t.Fatal("typed text is not shown")
+	}
 	m, cmd := key(m, "enter")
-	m, _ = m.Update(cmd())
-	if !strings.Contains(m.View(), "error: it broke") {
-		t.Errorf("error not shown:\n%s", m.View())
+	m = answer(t, m, cmd)
+	// Two projects exist, so the goal names the one it belongs to.
+	if len(src.submitted) != 1 || src.submitted[0] != "goal @shop add dark mode" {
+		t.Fatalf("submitted = %q", src.submitted)
 	}
-	m, _ = key(m, ":")
-	m = typeText(m, "never sent")
-	m, _ = key(m, "esc")
-	if len(src.submitted) != 1 {
-		t.Errorf("Esc must not submit; submitted = %v", src.submitted)
+	if strings.Contains(m.View(), "add dark mode") {
+		t.Error("the prompt was not cleared after sending")
 	}
 }
 
-func TestQuitKeys(t *testing.T) {
+func TestASingleProjectGetsNoProjectPrefix(t *testing.T) {
+	st := sample()
+	st.Projects = st.Projects[:1]
+	src := &fakeSource{status: st}
+	m := typeText(loaded(t, src), "fix the footer")
+	_, cmd := key(m, "enter")
+	cmd()
+	if src.submitted[0] != "goal fix the footer" {
+		t.Fatalf("submitted = %q", src.submitted)
+	}
+}
+
+func TestAnEmptyPromptSendsNothing(t *testing.T) {
+	src := &fakeSource{status: sample()}
+	m := typeText(loaded(t, src), "   ")
+	if _, cmd := key(m, "enter"); cmd != nil {
+		t.Error("an empty goal was sent")
+	}
+}
+
+func TestAProblemIsShownAsOneSentenceWithAMark(t *testing.T) {
+	src := &fakeSource{status: sample()}
+	m := typeText(loaded(t, src), "boom")
+	m, cmd := key(m, "enter")
+	m = answer(t, m, cmd)
+	if view := m.View(); !strings.Contains(view, "✗ it broke") {
+		t.Errorf("the problem is not shown:\n%s", view)
+	}
+}
+
+func TestDigitsSwitchViewsOnlyWhenNothingIsTyped(t *testing.T) {
 	m := loaded(t, &fakeSource{status: sample()})
-	_, cmd := key(m, "q")
-	if cmd == nil || cmd() != tea.Quit() {
-		t.Error("q should quit")
+	m = typeText(m, "make 3 pages")
+	if !strings.Contains(m.View(), "make 3 pages") {
+		t.Fatal("a digit inside a goal must stay in the goal")
+	}
+	m, _ = key(m, "esc")
+	m, _ = key(m, "2")
+	if !strings.Contains(m.View(), "Connect provider") {
+		t.Errorf("2 did not open the providers view:\n%s", m.View())
+	}
+	m, _ = key(m, "3")
+	if !strings.Contains(m.View(), "Share") {
+		t.Errorf("3 did not open the projects view:\n%s", m.View())
+	}
+	m, _ = key(m, "1")
+	if !strings.Contains(m.View(), "Goals") {
+		t.Errorf("1 did not return to the workspace:\n%s", m.View())
 	}
 }
 
-func TestEmptyStatesAreFriendly(t *testing.T) {
+func TestTabCyclesThroughTheViews(t *testing.T) {
+	m := loaded(t, &fakeSource{status: sample()})
+	for _, want := range []string{"Connect provider", "Share", "Goals"} {
+		m, _ = key(m, "tab")
+		if !strings.Contains(m.View(), want) {
+			t.Errorf("tab did not reach the view with %q", want)
+		}
+	}
+}
+
+func TestArrowKeysPickWhichGoalShowsItsTasks(t *testing.T) {
+	m := loaded(t, &fakeSource{status: sample()})
+	m, _ = key(m, "down")
+	view := m.View()
+	if strings.Contains(view, "Write the login form") {
+		t.Error("the first goal's tasks should be hidden once the second is picked")
+	}
+	if !strings.Contains(view, "Speed up search") {
+		t.Error("the second goal is missing")
+	}
+}
+
+func TestProvidersViewShowsTheBudgetBarAndEachService(t *testing.T) {
+	m, _ := key(loaded(t, &fakeSource{status: sample()}), "2")
+	view := m.View()
+	for _, want := range []string{"$1.50 / $6.00", "AgentRun Cloud", "3 keys", "Claude Code", "Check passwords", "agentrun_1"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("providers view lacks %q:\n%s", want, view)
+		}
+	}
+}
+
+func TestPlusConnectsAProviderWhenTheSourceCan(t *testing.T) {
+	m := loaded(t, &connectingSource{fakeSource{status: sample()}})
+	m, _ = key(m, "2")
+	_, cmd := key(m, "+")
+	if cmd == nil {
+		t.Fatal("+ should hand the terminal to the connect program")
+	}
+}
+
+func TestPlusExplainsWhatToDoWhenTheSourceCannotConnect(t *testing.T) {
+	m := loaded(t, &fakeSource{status: sample()})
+	m, _ = key(m, "2")
+	m, cmd := key(m, "+")
+	if cmd != nil {
+		t.Error("nothing should run")
+	}
+	if !strings.Contains(m.View(), "atrui connect") {
+		t.Errorf("no hint shown:\n%s", m.View())
+	}
+}
+
+func TestProjectsViewChoosesWhereGoalsGo(t *testing.T) {
+	src := &fakeSource{status: sample()}
+	m, _ := key(loaded(t, src), "3")
+	m, _ = key(m, "down")
+	m, _ = key(m, "enter")
+	if !strings.Contains(m.View(), "blog") || !strings.Contains(m.View(), "new goals go here") {
+		t.Fatalf("the choice is not shown:\n%s", m.View())
+	}
+	m, _ = key(m, "1")
+	m = typeText(m, "write about go")
+	_, cmd := key(m, "enter")
+	cmd()
+	if src.submitted[0] != "goal @blog write about go" {
+		t.Fatalf("submitted = %q", src.submitted)
+	}
+}
+
+func TestSharingShowsTheLink(t *testing.T) {
+	src := &fakeSource{status: sample()}
+	m, _ := key(loaded(t, src), "3")
+	m, cmd := key(m, "a")
+	m = answer(t, m, cmd)
+	if src.submitted[0] != "share collaborator" {
+		t.Fatalf("submitted = %q", src.submitted)
+	}
+	if !strings.Contains(m.View(), "http://localhost:3000/?token=abc") {
+		t.Errorf("the link is not shown:\n%s", m.View())
+	}
+	_, cmd = key(m, "s")
+	cmd()
+	if src.submitted[1] != "share viewer" {
+		t.Fatalf("submitted = %q", src.submitted)
+	}
+}
+
+func TestEmptyStatesSayWhatToDo(t *testing.T) {
 	m := loaded(t, &fakeSource{})
-	for _, k := range []string{"1", "2", "3"} {
-		m, _ = key(m, k)
-		if v := m.View(); !strings.Contains(v, "No") && !strings.Contains(v, "Nothing") {
-			t.Errorf("tab %s has no empty-state text:\n%s", k, v)
+	if !strings.Contains(m.View(), "Type a goal below") {
+		t.Errorf("empty workspace gives no hint:\n%s", m.View())
+	}
+	m, _ = key(m, "2")
+	if !strings.Contains(m.View(), "Nothing connected yet") {
+		t.Errorf("empty providers view gives no hint:\n%s", m.View())
+	}
+}
+
+func TestCtrlCQuits(t *testing.T) {
+	_, cmd := key(loaded(t, &fakeSource{}), "ctrl+c")
+	if cmd == nil || cmd() != tea.Quit() {
+		t.Error("ctrl+c should quit")
+	}
+}
+
+func TestNothingOverflowsAtNarrowAndWideWidths(t *testing.T) {
+	for _, width := range []int{60, 120} {
+		var m tea.Model = loaded(t, &fakeSource{status: sample()})
+		m, _ = m.Update(tea.WindowSizeMsg{Width: width, Height: 30})
+		m = typeText(m, strings.Repeat("a very long goal ", 12))
+		for _, v := range []string{"1", "2", "3"} {
+			if v != "1" {
+				m, _ = key(m, "esc")
+				m, _ = key(m, v)
+			}
+			for i, line := range strings.Split(m.View(), "\n") {
+				if w := lipgloss.Width(line); w > width {
+					t.Errorf("width %d, view %s, line %d is %d wide: %q", width, v, i, w, line)
+				}
+			}
 		}
 	}
 }
