@@ -309,4 +309,186 @@
     });
   }
 
+  /* ---- Swarm ---------------------------------------------------------- */
+
+  const agents = {
+    orch: $('[data-agent="orch"]'),
+    dev: $('[data-agent="dev"]'),
+    qa: $('[data-agent="qa"]'),
+  };
+  const messages = $("[data-msgs]");
+  const clock = $("[data-clock]");
+  const statCost = $("[data-stat-cost]");
+  const statTests = $("[data-stat-tests]");
+
+  const MESSAGES = [
+    { from: "Orchestrator", to: "Dev-01", text: "task 2: query layer", time: "14:02" },
+    { from: "Orchestrator", to: "Dev-01", text: "task 3: dashboard view", time: "14:02" },
+    { from: "Dev-01", to: "QA-01", text: "ready · 3 files", time: "14:03" },
+    { from: "QA-01", to: "Dev-01", text: "race in query_test.go:41", time: "14:03" },
+    { from: "Dev-01", to: "QA-01", text: "fixed · re-running", time: "14:04" },
+    { from: "QA-01", to: "Orchestrator", text: "green · 41 tests", time: "14:04" },
+    { from: "Orchestrator", to: "all", text: "commit 8f2c1a", time: "14:05" },
+    { from: "Orchestrator", to: "all", text: "PR #128 opened", time: "14:05" },
+  ];
+
+  function agentPart(key, part) {
+    return agents[key] ? agents[key].querySelector("[data-" + part + "]") : null;
+  }
+
+  function setAgent(key, state, activity) {
+    if (!agents[key]) return;
+    agents[key].dataset.state = state;
+    const line = agentPart(key, "act");
+    if (line && activity) line.textContent = activity;
+  }
+
+  function logAgent(key, text) {
+    const log = agentPart(key, "log");
+    if (!log) return;
+    const line = document.createElement("span");
+    line.textContent = text;
+    log.append(line);
+    while (log.children.length > 2) log.firstElementChild.remove();
+  }
+
+  function setAgentBar(key, percent) {
+    const bar = agentPart(key, "bar");
+    if (bar) bar.style.width = percent + "%";
+  }
+
+  function addMessage(message) {
+    if (!messages) return;
+    const item = document.createElement("li");
+    item.className = "msg";
+
+    const from = document.createElement("span");
+    from.className = "m-from";
+    from.textContent = message.from;
+
+    const arrow = document.createElement("span");
+    arrow.className = "m-arrow";
+    arrow.textContent = "→";
+
+    const to = document.createElement("span");
+    to.className = "m-to";
+    to.textContent = message.to;
+
+    const text = document.createElement("span");
+    text.className = "m-text";
+    text.textContent = message.text;
+
+    const time = document.createElement("span");
+    time.className = "m-time";
+    time.textContent = message.time;
+
+    item.append(from, arrow, to, text, time);
+    messages.append(item);
+
+    while (messages.children.length > MESSAGES.length) {
+      messages.firstElementChild.remove();
+    }
+  }
+
+  function resetScene2() {
+    if (messages) messages.replaceChildren();
+    Object.keys(agents).forEach((key) => {
+      if (!agents[key]) return;
+      agents[key].dataset.state = "idle";
+      const log = agentPart(key, "log");
+      if (log) log.replaceChildren();
+      setAgentBar(key, 0);
+    });
+    setAgent("orch", "idle", "waiting for a goal");
+    setAgent("dev", "idle", "idle");
+    setAgent("qa", "idle", "idle");
+    if (clock) clock.textContent = "00:32";
+    if (statCost) statCost.textContent = "$0.00";
+    if (statTests) statTests.textContent = "0";
+  }
+
+  function finishScene2() {
+    setAgent("orch", "done", "PR #128 opened");
+    setAgent("dev", "done", "committed · +214 −38");
+    setAgent("qa", "done", "41 tests · 0 failures");
+    logAgent("orch", "read SPEC.md");
+    logAgent("orch", "commit 8f2c1a");
+    logAgent("dev", "read usage_events");
+    logAgent("dev", "edit +6 −2");
+    logAgent("qa", "worktree ready");
+    logAgent("qa", "PASS 41 tests");
+    Object.keys(agents).forEach((key) => setAgentBar(key, 100));
+    MESSAGES.forEach(addMessage);
+    if (clock) clock.textContent = "00:42";
+    if (statCost) statCost.textContent = "$0.42";
+    if (statTests) statTests.textContent = "41";
+  }
+
+  function playScene2() {
+    resetScene2();
+    if (reduceMotion) {
+      finishScene2();
+      return;
+    }
+
+    for (let second = 1; second <= 10; second += 1) {
+      at(second * 1000, () => {
+        if (clock) clock.textContent = "00:" + String(32 + second).padStart(2, "0");
+      });
+    }
+
+    at(200, () => {
+      setAgent("orch", "active", "splitting goal into 5 tasks");
+      logAgent("orch", "read SPEC.md");
+      setAgentBar("orch", 30);
+    });
+    at(900, () => {
+      setAgent("dev", "active", "editing src/usage/query.ts");
+      logAgent("dev", "read usage_events");
+      setAgentBar("dev", 20);
+      addMessage(MESSAGES[0]);
+    });
+    at(1400, () => addMessage(MESSAGES[1]));
+    at(1700, () => {
+      setAgent("qa", "active", "go test -race ./...");
+      logAgent("qa", "worktree ready");
+      setAgentBar("qa", 25);
+      addMessage(MESSAGES[2]);
+    });
+    at(2600, () => {
+      setAgent("qa", "active", "race in query_test.go:41");
+      setAgentBar("qa", 45);
+      addMessage(MESSAGES[3]);
+    });
+    at(3400, () => {
+      setAgent("dev", "active", "fixing race in query_test.go");
+      logAgent("dev", "edit +6 −2");
+      setAgentBar("dev", 60);
+      addMessage(MESSAGES[4]);
+    });
+    at(4500, () => {
+      setAgent("qa", "active", "41 tests green");
+      logAgent("qa", "PASS 41 tests");
+      setAgentBar("qa", 100);
+      if (statTests) statTests.textContent = "41";
+      addMessage(MESSAGES[5]);
+    });
+    at(5400, () => {
+      setAgent("orch", "active", "merging worktree → main");
+      logAgent("orch", "commit 8f2c1a");
+      setAgentBar("orch", 100);
+      addMessage(MESSAGES[6]);
+    });
+    at(6200, () => {
+      setAgent("dev", "done", "committed · +214 −38");
+      setAgentBar("dev", 100);
+      if (statCost) statCost.textContent = "$0.42";
+    });
+    at(6800, () => setAgent("qa", "done", "41 tests · 0 failures"));
+    at(7400, () => {
+      setAgent("orch", "done", "PR #128 opened");
+      addMessage(MESSAGES[7]);
+    });
+  }
+
 })();
