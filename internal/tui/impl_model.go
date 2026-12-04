@@ -22,10 +22,11 @@ const (
 	viewWorkspace view = iota
 	viewProviders
 	viewProjects
+	viewSwarm
 	viewCount
 )
 
-var viewNames = [viewCount]string{"Workspace", "Providers", "Projects"}
+var viewNames = [viewCount]string{"Workspace", "Providers", "Projects", "Swarm"}
 
 // Messages the model reacts to besides key presses.
 type (
@@ -57,6 +58,8 @@ type model struct {
 	flash   string // the last answer or problem, shown once
 	flashOK bool
 	invite  string // the newest invite link made on the Projects view
+	// swarmProject limits the Swarm view to one project ("" shows them all).
+	swarmProject string
 	// details shows the raw text behind feed lines (such as error messages),
 	// which is hidden by default.
 	details bool
@@ -167,11 +170,13 @@ func (m model) onKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.onWorkspaceKey(k)
 	case viewProviders:
 		return m.onProvidersKey(k)
+	case viewSwarm:
+		return m.onSwarmKey(k)
 	}
 	return m.onProjectsKey(k)
 }
 
-// switchTo handles the 1, 2, 3 keys shared by every view.
+// switchTo handles the 1, 2, 3, 4 keys shared by every view.
 func (m model) switchTo(key string) (model, bool) {
 	switch key {
 	case "1":
@@ -180,6 +185,8 @@ func (m model) switchTo(key string) (model, bool) {
 		m.view = viewProviders
 	case "3":
 		m.view = viewProjects
+	case "4":
+		m.view = viewSwarm
 	default:
 		return m, false
 	}
@@ -216,7 +223,7 @@ func (m model) onWorkspaceKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case tea.KeySpace:
 		m.prompt = appendPrompt(m.prompt, " ")
 	case tea.KeyRunes:
-		// With nothing typed yet, 1, 2 and 3 switch views, as on the others.
+		// With nothing typed yet, 1, 2, 3 and 4 switch views, as on the others.
 		if m.prompt == "" && len(k.Runes) == 1 {
 			if next, ok := m.switchTo(string(k.Runes)); ok {
 				return next, nil
