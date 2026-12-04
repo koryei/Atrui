@@ -59,6 +59,7 @@ func sample() web.Status {
 			{Name: "Claude Code", Detail: "1 seat", State: "ready"},
 		},
 		Budget:       web.BudgetView{SpentTodayUSD: 1.5, DailyBudgetUSD: 6},
+		KPIs:         &web.KPIView{Commits: 7, FirstPassPct: 71, CostPerCommitUSD: 0.21},
 		ActiveRoutes: []web.ActiveRouteView{{TicketID: "T-2", AccountID: "agentrun_1", Since: now.Add(-90 * time.Second)}},
 		Projects: []web.ProjectView{
 			{Name: "shop", Todo: 1, InProgress: 1, Done: 4},
@@ -244,7 +245,7 @@ func TestArrowKeysPickWhichGoalShowsItsTasks(t *testing.T) {
 func TestProvidersViewShowsTheBudgetBarAndEachService(t *testing.T) {
 	m, _ := key(loaded(t, &fakeSource{status: sample()}), "2")
 	view := m.View()
-	for _, want := range []string{"$1.50 / $6.00", "AgentRun Cloud", "3 keys", "Claude Code", "Check passwords", "agentrun_1"} {
+	for _, want := range []string{"$1.50 / $6.00", "AgentRun Cloud", "3 keys", "Claude Code", "Check passwords", "agentrun_1", "7 committed", "71% right the first time"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("providers view lacks %q:\n%s", want, view)
 		}
