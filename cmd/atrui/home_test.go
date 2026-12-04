@@ -81,3 +81,19 @@ func TestNoKeysMeansTheGuidedSetupTakesOver(t *testing.T) {
 		t.Errorf("connected %d from an empty folder", n)
 	}
 }
+
+// A project set up by the guide has no `atrui init` behind it, so the first
+// start must keep Atrui's run-time folder out of git by itself.
+func TestStartingAFreshProjectKeepsRuntimeStateOutOfGit(t *testing.T) {
+	dir := t.TempDir()
+	if err := ensureBoard(dir); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, ".gitignore"))
+	if err != nil || !strings.Contains(string(data), stateDirName+"/") {
+		t.Errorf(".gitignore = %q, %v", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, swarmDirName, "TASKS.jsonl")); err != nil {
+		t.Errorf("no task list was made: %v", err)
+	}
+}
