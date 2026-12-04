@@ -235,7 +235,7 @@ func (m model) pane(sw web.SwarmView, a web.SwarmAgentView, width int) string {
 
 	file := mutedStyle.Render("▸ no file yet")
 	if path, added, removed, ok := activeFile(a); ok {
-		counts := emeraldStyle.Render(fmt.Sprintf("+%d", added)) + " " + emberStyle.Render(fmt.Sprintf("−%d", removed))
+		counts := emeraldStyle.Render(fmt.Sprintf("+%d", added)) + " " + crimsonStyle.Render(fmt.Sprintf("−%d", removed))
 		file = "▸ " + clip(path, max(inner-2-lipgloss.Width(counts)-1, 4)) + " " + counts
 	}
 	lines := []string{
@@ -244,7 +244,7 @@ func (m model) pane(sw web.SwarmView, a web.SwarmAgentView, width int) string {
 		file,
 		clip(a.Step, inner),
 		mutedStyle.Render(elapsedAt(a, m.clock())+"  "+fmt.Sprintf("$%.2f", a.CostUSD)) + "  " +
-			emeraldStyle.Render(fmt.Sprintf("+%d", a.Added)) + " " + emberStyle.Render(fmt.Sprintf("−%d", a.Removed)),
+			emeraldStyle.Render(fmt.Sprintf("+%d", a.Added)) + " " + crimsonStyle.Render(fmt.Sprintf("−%d", a.Removed)),
 	}
 	for _, line := range paneNotes(sw, a, paneLines-len(lines)) {
 		lines = append(lines, clip(line, inner))
@@ -341,7 +341,7 @@ func agentGlyph(state string) string {
 	case "done":
 		return emeraldStyle.Render("●")
 	case "stopped":
-		return emberStyle.Render("✗")
+		return crimsonStyle.Render("✗")
 	}
 	return amberStyle.Render("◐")
 }

@@ -57,7 +57,10 @@ type model struct {
 	active  string
 	flash   string // the last answer or problem, shown once
 	flashOK bool
-	invite  string // the newest invite link made on the Projects view
+	// flashRaw is the technical text behind a problem. It shows only after
+	// ctrl+d, never in the main view.
+	flashRaw string
+	invite   string // the newest invite link made on the Projects view
 	// swarmProject limits the Swarm view to one project ("" shows them all).
 	swarmProject string
 	// The replay on the Swarm view: its speed (0 is live, else 1, 5 or 20),
@@ -112,9 +115,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case commandDoneMsg:
 		return m.onCommandDone(msg), nil
 	case connectDoneMsg:
+		m.flashRaw = ""
 		m.flash, m.flashOK = "Back from connecting. New providers show up in a moment.", true
 		if msg.err != nil {
-			m.flash, m.flashOK = "Could not connect: "+msg.err.Error(), false
+			m.flash, m.flashOK = "That provider could not be connected. Press ctrl+d for details.", false
+			m.flashRaw = msg.err.Error()
 		}
 		return m, m.fetch()
 	case tea.WindowSizeMsg:
@@ -126,6 +131,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m model) onCommandDone(msg commandDoneMsg) model {
+	m.flashRaw = ""
 	switch {
 	case msg.err != nil:
 		m.flash, m.flashOK = msg.err.Error(), false

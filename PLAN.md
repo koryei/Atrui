@@ -218,3 +218,12 @@ Not verified live: a real relay host (app.atrui.tech, Heroku), a real GitHub pul
 - Terminal, dashboard and `atrui.tech` share the tokens; state is always a symbol or word next to the colour.
 - `BRAND_KIT.md` reaches every agent: gateway runs through the frozen prefix, AgentRun runs through the first slot of `ATRUI_CONTEXT.md`.
 - Open: retake the six terminal screenshots with the new palette.
+
+## Seven principles pass (branch `feat/seven-principles`)
+
+- `BRAND_KIT.md`: the seven principles and Crimson `#EF4444`.
+- Terminal: raw errors behind `ctrl+d`; every view fits its height (tested).
+- Dashboard: tabular figures page-wide, plain network errors, no shadows (tested).
+- `atrui.tech`: one viewport on desktop at every size from 1280x720 to 2560x1440, text at 12px or more, flat surfaces, a screen-height-aware scale unit, 44px touch targets on phones, `site/site_test.go` as a guard.
+- Open: a measured latency badge (only if the daemon reports a real figure); retake screenshots.
+

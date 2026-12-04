@@ -376,3 +376,44 @@ func TestEveryViewEndsWithTheStarAndCreditLine(t *testing.T) {
 		}
 	}
 }
+
+// Principle 4 (progressive disclosure): technical error text is never in a
+// primary view. It appears under the plain sentence only after ctrl+d.
+func TestRawErrorTextWaitsBehindDetails(t *testing.T) {
+	const raw = "dial unix /tmp/atrui-1234.sock: connection refused"
+
+	m := loaded(t, &fakeSource{status: sample()})
+	m, _ = m.Update(snapshotMsg{err: errors.New(raw)})
+	if view := m.View(); strings.Contains(view, "/tmp/") || !strings.Contains(view, "ctrl+d") {
+		t.Errorf("a status error must read as a plain sentence:\n%s", view)
+	}
+	m, _ = key(m, "ctrl+d")
+	if !strings.Contains(m.View(), "connection refused") {
+		t.Errorf("ctrl+d must show the raw error:\n%s", m.View())
+	}
+
+	m = loaded(t, &fakeSource{status: sample()})
+	m, _ = m.Update(connectDoneMsg{err: errors.New("exit status 1: " + raw)})
+	if view := m.View(); strings.Contains(view, "exit status") || !strings.Contains(view, "could not be connected") {
+		t.Errorf("a connect error must read as a plain sentence:\n%s", view)
+	}
+	m, _ = key(m, "ctrl+d")
+	if !strings.Contains(m.View(), "exit status 1") {
+		t.Errorf("ctrl+d must show the raw connect error:\n%s", m.View())
+	}
+}
+
+// Principle 5 (single viewport): whatever the terminal size, every view fits
+// its height, so the prompt is never pushed off the screen.
+func TestEveryViewFitsTheTerminalHeight(t *testing.T) {
+	for _, size := range []tea.WindowSizeMsg{{Width: 60, Height: 16}, {Width: 100, Height: 30}, {Width: 140, Height: 45}} {
+		m := loaded(t, &fakeSource{status: sample()})
+		m, _ = m.Update(size)
+		for _, digit := range []string{"1", "2", "3", "4"} {
+			m, _ = key(m, digit)
+			if got := lipgloss.Height(m.View()); got > size.Height {
+				t.Errorf("%dx%d view %s is %d lines tall", size.Width, size.Height, digit, got)
+			}
+		}
+	}
+}
