@@ -61,8 +61,8 @@ func TestAgentRunBooksTheFullCapWhenTheChargeNeverSettles(t *testing.T) {
 	if !slices.Equal(meter.settled, []float64{0.5}) {
 		t.Errorf("settled = %v, want the full 0.5 cap: the charge never settled", meter.settled)
 	}
-	if !strings.Contains(res.Summary, "full cap was booked") {
-		t.Errorf("summary = %q, want it to say the full cap was booked", res.Summary)
+	if !strings.HasPrefix(res.Summary, "[charge not settled after ") || !strings.Contains(res.Summary, "held") {
+		t.Errorf("summary = %q, want the unsettled charge named first, with the state AgentRun showed", res.Summary)
 	}
 }
 
@@ -171,5 +171,26 @@ func TestFitToKeepsAPlaceForTheContextFile(t *testing.T) {
 	}
 	if len(fitted.context) == 0 {
 		t.Error("the context file was dropped although there was room for it")
+	}
+}
+
+// AgentRun keeps its own copies of everything that was sent up under inputs/.
+// They are not the agent's work and must not clutter the report.
+func TestAgentRunsOwnCopiesOfTheInputsAreNotReportedAsIgnored(t *testing.T) {
+	f := newFakeAgentRun(t)
+	f.outFiles = map[string]string{
+		"pkg/seen.go":             "package pkg // new\n",
+		"inputs/pkg/seen.go":      "package pkg // old\n",
+		"inputs/ATRUI_CONTEXT.md": "context\n",
+		"elsewhere/other.go":      "package other\n",
+	}
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{"pkg/seen.go": "package pkg // old\n"})
+
+	report, err := fetchChanges(t.Context(), fetchClient(t, f), "run_1", dir, []string{"pkg/"}, 0, 0)
+
+	must(t, err)
+	if !slices.Equal(report.ignored, []string{"elsewhere/other.go"}) {
+		t.Errorf("ignored = %v, want only the file the agent really wrote outside its scope", report.ignored)
 	}
 }
