@@ -59,6 +59,11 @@ type fakeAgentRunService struct {
 	wrongKey string
 	cost     float64
 	files    map[string]string // what every run "wrote"
+	// plan is what a planning run answers (lines of NEW_TICKET: ...); every
+	// other run answers "Done."
+	plan string
+	// prompts holds the body of every run that was started.
+	prompts []string
 
 	mu     sync.Mutex
 	starts []string // the key of every attempt to start a run, in order
@@ -122,9 +127,14 @@ func (f *fakeAgentRunService) serve(w http.ResponseWriter, r *http.Request) {
 		data, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(data, &body)
 		f.caps = append(f.caps, body["max_cost_usd"])
+		f.prompts = append(f.prompts, string(data))
+		answer := "Done."
+		if f.plan != "" && strings.Contains(string(data), "Cut the goal into small tickets") {
+			answer = f.plan
+		}
 		reply(w, http.StatusAccepted, map[string]any{
 			"run_id": "run_1", "status": "completed",
-			"result": map[string]any{"final_answer": "Done."},
+			"result": map[string]any{"final_answer": answer},
 			"cost": map[string]any{"usd": f.cost, "basis": "metered",
 				"tokens": map[string]any{"input": 900, "output": 100, "cache_read": 0, "cache_write": 0, "requests": 3}},
 		})
