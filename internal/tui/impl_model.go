@@ -57,6 +57,9 @@ type model struct {
 	flash   string // the last answer or problem, shown once
 	flashOK bool
 	invite  string // the newest invite link made on the Projects view
+	// details shows the raw text behind feed lines (such as error messages),
+	// which is hidden by default.
+	details bool
 
 	width, height int
 }
@@ -208,6 +211,8 @@ func (m model) onWorkspaceKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	case tea.KeyCtrlU:
 		m.prompt = ""
+	case tea.KeyCtrlD:
+		m.details = !m.details
 	case tea.KeySpace:
 		m.prompt = appendPrompt(m.prompt, " ")
 	case tea.KeyRunes:

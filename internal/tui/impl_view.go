@@ -130,7 +130,7 @@ func (m model) bottom() string {
 func (m model) help() string {
 	switch m.view {
 	case viewWorkspace:
-		return "enter send   ↑↓ pick a goal   tab next view   ctrl+c quit"
+		return "enter send   @file or a link attaches it   ↑↓ pick a goal   ctrl+d details   tab next view   ctrl+c quit"
 	case viewProviders:
 		return "+ connect a provider   1 2 3 or tab: switch   q quit"
 	}
@@ -221,6 +221,9 @@ func (m model) feedColumn(width int) string {
 	}
 	for _, a := range m.status.Activity {
 		b.WriteString(mutedStyle.Render(a.At.Local().Format("15:04")) + " " + activityGlyph(a.Kind) + " " + clip(a.Text, width-8) + "\n")
+		if m.details && a.Detail != "" {
+			b.WriteString("      " + mutedStyle.Render(clip(strings.Join(strings.Fields(a.Detail), " "), width-8)) + "\n")
+		}
 	}
 	return b.String()
 }
