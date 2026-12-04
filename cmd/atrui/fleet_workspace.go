@@ -77,8 +77,10 @@ func (sw *fleet) activity(titles map[string]map[string]string) []web.ActivityVie
 
 // SubmitGoal makes the fleet a web.Actions: it accepts a goal typed in the
 // browser and returns at once; planning goes on in the background.
+// The text may begin with @project to pick the project, as on the terminal.
 func (sw *fleet) SubmitGoal(_ context.Context, text, by string) error {
-	return sw.startGoal("", text, by)
+	project, text := splitProject(text)
+	return sw.startGoal(project, text, by)
 }
 
 // startGoal records a goal for a project (the first one when project is empty)

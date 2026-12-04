@@ -38,10 +38,7 @@ func (f *fleet) Submit(ctx context.Context, command string) (string, error) {
 //
 // A goal may start with @project to choose which project it belongs to.
 func (f *fleet) goal(_ context.Context, text string) (string, error) {
-	project := ""
-	if first, rest, _ := strings.Cut(text, " "); strings.HasPrefix(first, "@") {
-		project, text = strings.TrimPrefix(first, "@"), strings.TrimSpace(rest)
-	}
+	project, text := splitProject(text)
 	if text == "" {
 		return "", errors.New("write what you want built")
 	}
@@ -49,6 +46,16 @@ func (f *fleet) goal(_ context.Context, text string) (string, error) {
 		return "", err
 	}
 	return "Planning your goal. The tasks will appear in a moment.", nil
+}
+
+// splitProject separates an optional leading "@project" from a goal's text.
+func splitProject(text string) (project, rest string) {
+	text = strings.TrimSpace(text)
+	first, after, _ := strings.Cut(text, " ")
+	if strings.HasPrefix(first, "@") {
+		return strings.TrimPrefix(first, "@"), strings.TrimSpace(after)
+	}
+	return "", text
 }
 
 // budget changes a project's daily limit now and in the registry.
