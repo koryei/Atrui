@@ -4,6 +4,36 @@ One look for the terminal screen, the dashboard on `:3000` and atrui.tech.
 Atrui loads this file into every worker's instructions when it is in a
 project's root, so anything built for a project follows it. Keep it short.
 
+## Seven principles
+
+1. **Co-architect, never vibe code.** Read this kit, the spec and the package
+   contracts first, say the plan in plain words, change only what the task
+   allows, and ship nothing the tests do not pass. Use the tokens and parts
+   that exist; do not invent new ones.
+2. **Sub-millisecond responsiveness.** A live number never moves the layout:
+   timers, counters and `$` meters use `tabular-nums`. The screen updates the
+   moment an event arrives (the terminal's messages, the dashboard's live
+   stream); local data never shows a spinner and no animation runs past
+   200ms. Show a latency figure only when it was measured.
+3. **Calm obsidian hierarchy.** One dark canvas, one raised surface, 1px
+   hairlines, one amber accent. Hierarchy comes from size, weight and spacing,
+   never from shadows, glows or gradients.
+4. **Progressive disclosure.** The default view is the plain-English feed.
+   Raw diffs, traces and error text sit behind `Ctrl+D` or a "Details" control,
+   never in a primary view.
+5. **Single-viewport discipline.** A primary screen fits one viewport (`100dvh`
+   on the web, the terminal's own height) with no page scroll on desktop.
+   Long lists scroll inside their own panel.
+6. **Spatial and multiplayer clarity.** Show where things are and who is
+   there: work grouped by project, one pane per agent, people online as cyan
+   initials with "you" ringed in amber, handoffs drawn in cyan between the two
+   sides.
+7. **Deterministic two-tap safety.** Anything destructive or outward-facing
+   (rollback, ship to main, delete) takes two deliberate taps. The first tap
+   turns the control crimson and says exactly what will happen ("Tap again to
+   undo every change of this goal"); it resets by itself after a few seconds.
+   Nothing else may lose work in one tap.
+
 ## Name and mark
 
 - The name is **Atrui**, with a capital A, in the wordmark, headers, titles and
@@ -31,11 +61,11 @@ shadows, no pure black or pure white.
 | `--amber` (Forge Amber) | `#F59E0B` | the one primary accent: selection, focus, in progress, the main button |
 | `--emerald` (Signal Emerald) | `#10B981` | passed, merged, done, live |
 | `--cyan` (Electric Cyan) | `#38BDF8` | collaboration: messages and handoffs between agents, people online |
-| `--ember` | `#F87171` | needs a person: failed, stuck, destructive. The only colour outside the core six |
+| `--crimson` | `#EF4444` | needs a person: failed, stuck, destructive, the second tap of a safety control |
 
 Rules:
 
-- Amber is the only accent on a screen. Emerald, cyan and ember carry state and
+- Amber is the only accent on a screen. Emerald, cyan and crimson carry state and
   never decorate.
 - State is never colour alone: pair it with a symbol or a word (`✓ passed`,
   `✗ stuck`, `● working`).
@@ -49,7 +79,7 @@ Rules:
 :root {
   --obsidian: #09090B; --panel: #111114; --hairline: #222228;
   --text: #ECECEF; --muted: #9B9BA6; --dim: #858590;
-  --amber: #F59E0B; --emerald: #10B981; --cyan: #38BDF8; --ember: #F87171;
+  --amber: #F59E0B; --emerald: #10B981; --cyan: #38BDF8; --crimson: #EF4444;
   --sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
 }
@@ -74,7 +104,7 @@ Rules:
 
 ## Status pills
 
-`● working` amber, `✓ passed` emerald, `⇄ handoff` cyan, `✗ stuck` ember. A pill
+`● working` amber, `✓ passed` emerald, `⇄ handoff` cyan, `✗ stuck` crimson. A pill
 is a tinted background, a 1px border at 50% and 13px text; the symbol comes first.
 
 ## Voice
@@ -92,7 +122,7 @@ Calm and plain, like a good engineer talking to a colleague.
 ## Terminal
 
 Same tokens as truecolor: `◈ Atrui` header in bold text with the diamond in
-amber; selected tab amber; ✓ emerald; handoff lines cyan; ✗ ember. On light
+amber; selected tab amber; ✓ emerald; handoff lines cyan; ✗ crimson. On light
 terminals the colours darken to keep 4.5:1, and with `NO_COLOR` the symbols and
 words alone carry the meaning.
 
