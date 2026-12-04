@@ -292,7 +292,7 @@ type fakeRunMeter struct {
 	usages    []Usage
 	cancelled int
 	parked    map[string]float64 // run id -> the cap held for it
-	booked    float64 // what has really been spent
+	booked    float64            // what has really been spent
 }
 
 func newRunMeter(t *testing.T, room float64) *fakeRunMeter {
