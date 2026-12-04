@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="128" height="128" role="img" aria-label="atrui">
-  <title>atrui</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="128" height="128" role="img" aria-label="Atrui">
+  <title>Atrui</title>
   <rect width="32" height="32" rx="8" fill="#09090B"/>
   <rect x=".5" y=".5" width="31" height="31" rx="7.5" fill="none" stroke="#222228"/>
   <path d="M11 16h5M16 7v18M16 7h6M16 16h6M16 25h6" fill="none" stroke="#858590" stroke-width="1.75" stroke-linecap="round"/>

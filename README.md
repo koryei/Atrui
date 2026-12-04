@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/images/logo.svg" alt="atrui" width="96" height="96"></p>
+<p align="center"><img src="docs/images/logo.svg" alt="Atrui" width="96" height="96"></p>
 
 # Atrui
 
