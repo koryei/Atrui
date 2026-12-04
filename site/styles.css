@@ -27,22 +27,25 @@
 }
 
 :root {
-  --bg: #0a0a0b;
-  --bg-elev: #0c0c0e;
-  --bg-panel: #0e0e11;
-  --line: #1f1f23;
-  --line-soft: #17171a;
-  --line-strong: #2a2a31;
-  --text: #ededef;
-  --text-2: #c9c9cf;
-  --muted: #8a8a93;
-  --dim: #5c5c64;
-  --amber: #f5a524;
-  --amber-2: #ffc46b;
-  --emerald: #3ddc97;
-  --red: #f26d6d;
-  --violet: #c4b5fd;
-  --blue: #93c5fd;
+  /* Obsidian Forge (BRAND_KIT.md): flat fills, 1px hairlines, one amber accent.
+     Emerald, cyan and ember carry state only. */
+  --bg: #09090b;
+  --bg-elev: #0d0d10;
+  --bg-panel: #111114;
+  --line: #222228;
+  --line-soft: #1a1a1f;
+  --line-strong: #2e2e36;
+  --text: #ececef;
+  --text-2: #c9c9d0;
+  --muted: #9b9ba6;
+  --dim: #858590;
+  --amber: #f59e0b;
+  --amber-2: #f59e0b;
+  --emerald: #10b981;
+  --cyan: #38bdf8;
+  --red: #f87171;
+  --violet: #ececef;
+  --blue: #9b9ba6;
   --sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -77,7 +80,7 @@ body {
 }
 
 ::selection {
-  background: rgba(245, 165, 36, 0.28);
+  background: rgba(245, 158, 11, 0.28);
   color: #fff;
 }
 
@@ -140,74 +143,6 @@ svg {
 }
 
 /* --------------------------------------------------------------------------
-   Atmosphere: two very soft lights, a dot grid, and a film grain.
-   All static or transform-only so the page stays cheap to paint.
-   -------------------------------------------------------------------------- */
-
-.ambient {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-.glow {
-  position: absolute;
-  border-radius: 50%;
-  will-change: transform;
-}
-
-.glow-amber {
-  width: 62vw;
-  height: 62vw;
-  right: -14vw;
-  top: 2vh;
-  background: radial-gradient(circle, rgba(245, 165, 36, 0.1), transparent 62%);
-  animation: drift-a 26s ease-in-out infinite alternate;
-}
-
-.glow-emerald {
-  width: 48vw;
-  height: 48vw;
-  left: -16vw;
-  bottom: -16vh;
-  background: radial-gradient(circle, rgba(61, 220, 151, 0.06), transparent 62%);
-  animation: drift-b 32s ease-in-out infinite alternate;
-}
-
-.grid {
-  position: absolute;
-  inset: 0;
-  background-image: radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.055) 1px, transparent 0);
-  background-size: 26px 26px;
-  opacity: 0.4;
-  -webkit-mask-image: radial-gradient(ellipse 78% 72% at 62% 44%, #000 12%, transparent 74%);
-  mask-image: radial-gradient(ellipse 78% 72% at 62% 44%, #000 12%, transparent 74%);
-}
-
-.grain {
-  position: fixed;
-  inset: 0;
-  z-index: 3;
-  pointer-events: none;
-  opacity: 0.026;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  background-size: 180px 180px;
-  mix-blend-mode: overlay;
-}
-
-@keyframes drift-a {
-  from { transform: translate3d(0, 0, 0) scale(1); }
-  to { transform: translate3d(-3vw, 2vh, 0) scale(1.06); }
-}
-
-@keyframes drift-b {
-  from { transform: translate3d(0, 0, 0) scale(1.04); }
-  to { transform: translate3d(3vw, -2vh, 0) scale(1); }
-}
-
-/* --------------------------------------------------------------------------
    Top bar
    -------------------------------------------------------------------------- */
 
@@ -236,8 +171,8 @@ svg {
 }
 
 .mark {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   color: var(--text);
   transition: transform 0.4s var(--ease);
 }
@@ -247,10 +182,10 @@ svg {
 }
 
 .wordmark {
-  font-family: var(--mono);
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: -0.03em;
+  font-family: var(--sans);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 
 .badge {
@@ -410,7 +345,7 @@ svg {
   height: 5px;
   border-radius: 50%;
   background: var(--emerald);
-  box-shadow: 0 0 0 3px rgba(61, 220, 151, 0.12);
+  box-shadow: none;
   animation: pulse 2.4s ease-in-out infinite;
 }
 
@@ -430,7 +365,7 @@ svg {
 }
 
 .hl {
-  background-image: linear-gradient(90deg, rgba(245, 165, 36, 0.72), rgba(245, 165, 36, 0.16));
+  background-color: rgba(245, 158, 11, 0.45);
   background-repeat: no-repeat;
   background-position: 0 100%;
   background-size: 0% 1px;
@@ -466,7 +401,7 @@ svg {
   padding: 0 8px 0 14px;
   border: 1px solid var(--line);
   border-radius: var(--r);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.012));
+  background: var(--bg-panel);
   color: var(--text);
   text-align: left;
   cursor: pointer;
@@ -476,7 +411,7 @@ svg {
 
 .install:hover {
   border-color: var(--line-strong);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.018));
+  background: var(--bg-panel);
 }
 
 .install:active {
@@ -484,8 +419,8 @@ svg {
 }
 
 .install.is-copied {
-  border-color: rgba(61, 220, 151, 0.45);
-  box-shadow: 0 0 0 3px rgba(61, 220, 151, 0.08);
+  border-color: rgba(16, 185, 129, 0.45);
+  box-shadow: none;
 }
 
 .install-prompt {
@@ -539,7 +474,7 @@ svg {
 
 .install.is-copied .copy-state {
   color: var(--emerald);
-  background: rgba(61, 220, 151, 0.1);
+  background: rgba(16, 185, 129, 0.1);
 }
 
 .install.is-copied .i-copy {
@@ -642,14 +577,14 @@ svg {
 
 .btn-primary {
   background: var(--text);
-  color: #0a0a0b;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 8px 24px -14px rgba(255, 255, 255, 0.4);
+  color: #09090b;
+  box-shadow: none;
 }
 
 .btn-primary:hover {
   background: #fff;
   transform: translateY(-1px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 14px 30px -14px rgba(255, 255, 255, 0.5);
+  box-shadow: none;
 }
 
 .btn-primary:active {
@@ -710,8 +645,7 @@ svg {
   border-radius: 12px;
   background: var(--bg-elev);
   overflow: hidden;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 30px 60px -20px rgba(0, 0, 0, 0.9),
-    0 10px 24px -12px rgba(0, 0, 0, 0.8);
+  box-shadow: none;
   container-type: inline-size;
   container-name: win;
   animation: win-in 0.8s var(--ease) 0.1s both;
@@ -723,7 +657,7 @@ svg {
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 0%), rgba(245, 165, 36, 0.07), transparent 62%);
+  background: none;
   opacity: 0;
   transition: opacity 0.35s;
 }
@@ -748,7 +682,7 @@ svg {
   height: 38px;
   padding: 0 12px;
   border-bottom: 1px solid var(--line-soft);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.025), transparent);
+  background: none;
 }
 
 .lights {
@@ -761,7 +695,7 @@ svg {
   height: 9px;
   border-radius: 50%;
   background: #2a2a30;
-  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.4);
+  box-shadow: none;
   transition: background 0.2s;
 }
 
@@ -824,7 +758,7 @@ svg {
   height: 5px;
   border-radius: 50%;
   background: var(--emerald);
-  box-shadow: 0 0 0 3px rgba(61, 220, 151, 0.12);
+  box-shadow: none;
   animation: pulse 2s ease-in-out infinite;
 }
 
@@ -900,7 +834,7 @@ svg {
   right: 10px;
   bottom: -1px;
   height: 1px;
-  background: rgba(245, 165, 36, 0.18);
+  background: rgba(245, 158, 11, 0.18);
 }
 
 .tab-key {
@@ -918,8 +852,8 @@ svg {
 
 .tab[aria-selected="true"] .tab-key {
   color: var(--amber);
-  border-color: rgba(245, 165, 36, 0.3);
-  background: rgba(245, 165, 36, 0.08);
+  border-color: rgba(245, 158, 11, 0.3);
+  background: rgba(245, 158, 11, 0.08);
 }
 
 .tab-progress {
@@ -929,7 +863,7 @@ svg {
   bottom: -1px;
   height: 1px;
   background: var(--amber);
-  box-shadow: 0 0 8px rgba(245, 165, 36, 0.5);
+  box-shadow: none;
   transform: scaleX(0);
   transform-origin: left;
   opacity: 0;
@@ -1034,7 +968,7 @@ svg {
   height: 5px;
   border-radius: 50%;
   background: var(--amber);
-  box-shadow: 0 0 0 3px rgba(245, 165, 36, 0.1);
+  box-shadow: none;
 }
 
 .goal-name {
@@ -1069,13 +1003,13 @@ svg {
   display: block;
   height: 100%;
   width: 0;
-  background: linear-gradient(90deg, var(--amber), var(--amber-2));
+  background: var(--amber);
   transition: width 0.6s var(--ease), background 0.4s;
 }
 
 .goal[data-state="done"] .goal-dot {
   background: var(--emerald);
-  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.1), 0 0 10px rgba(52, 211, 153, 0.35);
+  box-shadow: none;
 }
 
 .goal[data-state="done"] .goal-meta {
@@ -1083,7 +1017,7 @@ svg {
 }
 
 .goal[data-state="done"] .goal-bar i {
-  background: linear-gradient(90deg, var(--emerald), #6ee7b7);
+  background: var(--emerald);
 }
 
 .tasks {
@@ -1113,7 +1047,7 @@ svg {
 }
 
 .task[data-state="running"] {
-  background: rgba(245, 165, 36, 0.06);
+  background: rgba(245, 158, 11, 0.06);
   color: var(--text-2);
 }
 
@@ -1131,7 +1065,7 @@ svg {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, transparent, rgba(245, 165, 36, 0.07), transparent);
+  background: linear-gradient(90deg, transparent, rgba(245, 158, 11, 0.07), transparent);
   transform: translateX(-100%);
   animation: sweep 2.4s ease-in-out infinite;
   pointer-events: none;
@@ -1216,7 +1150,7 @@ svg {
   height: 4px;
   border-radius: 50%;
   background: currentColor;
-  box-shadow: 0 0 6px currentColor;
+  box-shadow: none;
 }
 
 .rt-stats {
@@ -1363,8 +1297,8 @@ svg {
 }
 
 .prompt.is-sending {
-  border-color: rgba(245, 165, 36, 0.4);
-  box-shadow: 0 0 0 3px rgba(245, 165, 36, 0.07);
+  border-color: rgba(245, 158, 11, 0.4);
+  box-shadow: none;
 }
 
 .prompt-caret {
@@ -1455,12 +1389,12 @@ svg {
 }
 
 .agent[data-state="active"] {
-  border-color: rgba(245, 165, 36, 0.22);
-  background: rgba(245, 165, 36, 0.035);
+  border-color: rgba(245, 158, 11, 0.22);
+  background: rgba(245, 158, 11, 0.035);
 }
 
 .agent[data-state="done"] {
-  border-color: rgba(61, 220, 151, 0.18);
+  border-color: rgba(16, 185, 129, 0.18);
 }
 
 .a-top {
@@ -1480,7 +1414,7 @@ svg {
 
 .agent[data-state="active"] .a-dot {
   background: var(--amber);
-  box-shadow: 0 0 0 3px rgba(245, 165, 36, 0.12);
+  box-shadow: none;
   animation: pulse 1.6s ease-in-out infinite;
 }
 
@@ -1812,13 +1746,13 @@ svg {
   text-overflow: ellipsis;
 }
 
-.dline[data-kind="add"] { background: rgba(61, 220, 151, 0.055); }
+.dline[data-kind="add"] { background: rgba(16, 185, 129, 0.055); }
 .dline[data-kind="add"] .sign { color: var(--emerald); }
 .dline[data-kind="del"] { background: rgba(242, 109, 109, 0.05); }
 .dline[data-kind="del"] .sign { color: var(--red); }
 .dline[data-kind="del"] code { color: var(--muted); }
 
-.k { color: var(--violet); }
+.k { color: var(--amber); }
 .s { color: #e8c08a; }
 .f { color: var(--blue); }
 .p { color: var(--muted); }
@@ -1884,7 +1818,7 @@ svg {
 .t-spin {
   width: 8px;
   height: 8px;
-  border: 1px solid rgba(245, 165, 36, 0.25);
+  border: 1px solid rgba(245, 158, 11, 0.25);
   border-top-color: var(--amber);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
@@ -1940,7 +1874,7 @@ svg {
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: rgba(245, 165, 36, 0.12);
+  background: rgba(245, 158, 11, 0.12);
   color: var(--amber);
   font-size: 7px;
 }
@@ -1961,9 +1895,9 @@ svg {
   flex: 0 0 auto;
   margin-top: 10px;
   padding: 10px 12px;
-  border: 1px solid rgba(61, 220, 151, 0.22);
+  border: 1px solid rgba(16, 185, 129, 0.22);
   border-radius: 8px;
-  background: linear-gradient(180deg, rgba(61, 220, 151, 0.06), rgba(61, 220, 151, 0.02));
+  background: rgba(16, 185, 129, 0.05);
   opacity: 0;
   transform: translateY(6px) scale(0.99);
   transition: opacity 0.3s, transform 0.3s var(--ease);
@@ -1981,7 +1915,7 @@ svg {
   height: 26px;
   flex: 0 0 auto;
   border-radius: 6px;
-  background: rgba(61, 220, 151, 0.1);
+  background: rgba(16, 185, 129, 0.1);
   color: var(--emerald);
 }
 
@@ -2021,7 +1955,7 @@ svg {
 .pr-state {
   margin-left: auto;
   padding: 1px 6px;
-  border: 1px solid rgba(61, 220, 151, 0.3);
+  border: 1px solid rgba(16, 185, 129, 0.3);
   border-radius: 999px;
   font-family: var(--mono);
   font-size: 7.5px;
@@ -2074,7 +2008,7 @@ svg {
   gap: 10px;
   margin-top: 9px;
   padding-top: 8px;
-  border-top: 1px solid rgba(61, 220, 151, 0.14);
+  border-top: 1px solid rgba(16, 185, 129, 0.14);
   font-family: var(--mono);
   font-size: 7.5px;
 }
@@ -2094,7 +2028,7 @@ svg {
 .pr-merge {
   padding: 3px 8px;
   border-radius: 4px;
-  background: rgba(61, 220, 151, 0.12);
+  background: rgba(16, 185, 129, 0.12);
   color: var(--emerald);
 }
 
@@ -2609,7 +2543,7 @@ svg {
 
   .task[data-state="running"] {
     background: var(--amber);
-    box-shadow: 0 0 8px rgba(245, 165, 36, 0.5);
+    box-shadow: none;
   }
 
   .feed li {
