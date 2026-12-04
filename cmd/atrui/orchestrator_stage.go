@@ -70,7 +70,7 @@ func (o *orchestrator) afterStageMerge(ctx context.Context) {
 	o.stage.greens++
 	if o.cfg.Remote != "" {
 		if _, err := o.run(ctx, "git", "push", o.cfg.Remote, o.cfg.Stage); err != nil {
-			o.logf("could not push %s: %v", o.cfg.Stage, err)
+			o.logf("could not push %s: %v%s", o.cfg.Stage, err, pushHint(err))
 		} else {
 			o.publish(bus.EventStagePushed, "", "pushed "+o.cfg.Stage, nil)
 		}
@@ -107,4 +107,15 @@ func (o *orchestrator) promote(ctx context.Context) bool {
 	o.publish(bus.EventStagePromoted, "", title, map[string]any{"url": url, "commits": o.stage.greens})
 	o.logf("promotion: %s", url)
 	return true
+}
+
+// pushHint explains the most common reason a push fails on a server: git has
+// no GitHub login there. Finished work is safe on the local stage branch
+// either way, so this is advice, not an error.
+func pushHint(err error) string {
+	text := err.Error()
+	if strings.Contains(text, "could not read Username") || strings.Contains(text, "Authentication failed") {
+		return " (this machine has no GitHub login: run `gh auth login`, or start with --no-stage; the work is safe on the local stage branch)"
+	}
+	return ""
 }

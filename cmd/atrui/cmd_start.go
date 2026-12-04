@@ -71,6 +71,9 @@ func runStart(args []string, stdout, stderr io.Writer) error {
 		if err := checkAccountsReady(accounts); err != nil {
 			return err
 		}
+		for _, w := range placeholderWarnings(accounts) {
+			fmt.Fprintln(stdout, "warning:", w)
+		}
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
