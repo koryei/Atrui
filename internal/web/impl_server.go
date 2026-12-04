@@ -53,7 +53,8 @@ func StartServerWith(ctx context.Context, addr string, provider StatusProvider, 
 		listener: listener,
 		closed:   make(chan struct{}),
 	}
-	s.http.RegisterOnShutdown(func() { close(stopStreams) })
+	var stopOnce sync.Once
+	s.http.RegisterOnShutdown(func() { stopOnce.Do(func() { close(stopStreams) }) })
 	go func() {
 		if err := s.http.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 			log.Printf("dashboard stopped unexpectedly: %v", err)
