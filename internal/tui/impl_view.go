@@ -13,7 +13,7 @@ import (
 
 // The colours are the Obsidian Forge tokens from BRAND_KIT.md. Amber marks what
 // is selected or in progress, emerald what passed, cyan agents working
-// together, and ember what needs a person. The light-background values are
+// together, and crimson what needs a person. The light-background values are
 // darker versions of the same hues so text stays readable there. Everything
 // else is the terminal's own text, and with NO_COLOR the symbols alone carry
 // the meaning.
@@ -21,14 +21,14 @@ var (
 	amber   = lipgloss.AdaptiveColor{Light: "#b45309", Dark: "#F59E0B"}
 	emerald = lipgloss.AdaptiveColor{Light: "#047857", Dark: "#10B981"}
 	cyan    = lipgloss.AdaptiveColor{Light: "#0369a1", Dark: "#38BDF8"}
-	ember   = lipgloss.AdaptiveColor{Light: "#b91c1c", Dark: "#EF4444"}
+	crimson = lipgloss.AdaptiveColor{Light: "#b91c1c", Dark: "#EF4444"}
 
 	boldStyle    = lipgloss.NewStyle().Bold(true)
 	mutedStyle   = lipgloss.NewStyle().Faint(true)
 	amberStyle   = lipgloss.NewStyle().Foreground(amber)
 	emeraldStyle = lipgloss.NewStyle().Foreground(emerald)
 	cyanStyle    = lipgloss.NewStyle().Foreground(cyan)
-	crimsonStyle   = lipgloss.NewStyle().Foreground(ember)
+	crimsonStyle = lipgloss.NewStyle().Foreground(crimson)
 )
 
 const (
