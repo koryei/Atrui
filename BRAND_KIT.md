@@ -91,7 +91,7 @@ Rules:
   paths, commit ids, commands, timers and money.
 - Every number that changes or lines up uses `font-variant-numeric:
   tabular-nums`.
-- Body 15px/1.5. Labels 13px. Weights 400, 500, 600, 700 only. No letter-spaced
+- Body 15px/1.5. Labels 13px; dense product chrome (tabs, tags, timestamps) never goes below 12px. Weights 400, 500, 600, 700 only. No letter-spaced
   capitals, no italics for emphasis.
 
 ## Shape
