@@ -128,7 +128,28 @@ func (m model) bottom() string {
 		lines = append(lines, clip(mark+m.flash, m.width))
 	}
 	lines = append(lines, mutedStyle.Width(m.width).Render(m.help()))
+	lines = append(lines, mutedStyle.Render(creditLine(m.width)))
 	return strings.Join(lines, "\n")
+}
+
+// creditLine is the quiet line on every screen: where to star the project and
+// who made it. On a narrow terminal the web addresses go first, then the
+// credit, and the star request is always kept.
+func creditLine(width int) string {
+	const star = "★ Star this on GitHub: github.com/koryei/atrui"
+	const made = "Made by Aarav Banshiwala / Koryei"
+	const sites = "koryei.tech · aarav.wtf"
+	for _, line := range []string{
+		star + " · " + made + " · " + sites,
+		star + " · " + made,
+		star,
+		"★ Star this on GitHub",
+	} {
+		if lipgloss.Width(line) <= width {
+			return line
+		}
+	}
+	return clip(star, width)
 }
 
 func (m model) help() string {
