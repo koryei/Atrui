@@ -42,6 +42,10 @@ func runHome(stdout, stderr io.Writer) error {
 // ensureBoard makes sure the project has an empty task list, so a project set
 // up by the wizard (which never ran `atrui init`) can start straight away.
 func ensureBoard(dir string) error {
+	// Run-time state (the money ledger, worktrees) must never be committed.
+	if _, err := ensureIgnored(dir, stateDirName+"/"); err != nil {
+		return err
+	}
 	path := filepath.Join(dir, swarmDirName, "TASKS.jsonl")
 	if _, err := os.Stat(path); err == nil {
 		return nil
