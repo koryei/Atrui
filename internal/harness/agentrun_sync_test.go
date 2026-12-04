@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -250,5 +251,30 @@ func TestFetchChangesRefusesToWriteThroughALink(t *testing.T) {
 	}
 	if _, statErr := os.Stat(filepath.Join(outside, "trick.txt")); statErr == nil {
 		t.Error("a file was written through the link")
+	}
+}
+
+// A project's BRAND_KIT.md must reach every agent, even when the project has
+// more top-level reading material than the bundle can hold.
+func TestBrandKitAlwaysReachesTheAgent(t *testing.T) {
+	dir := t.TempDir()
+	// Four near-full files use up the bundle, so a kit sorted after them would
+	// be dropped unless it is given its place first.
+	kit := "amber is the only accent. " + strings.Repeat("flat fills, hairlines. ", 8) + "\n"
+	files := map[string]string{"BRAND_KIT.md": kit, "task.txt": "x\n"}
+	for i := 0; i < 6; i++ {
+		files[fmt.Sprintf("AAA_notes_%d.md", i)] = strings.Repeat("x", maxContextFile-100)
+	}
+	writeTree(t, dir, files)
+
+	up, err := gatherUploads(dir, []string{"task.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(up.context), "===== BRAND_KIT.md =====\namber is the only accent") {
+		t.Error("the context bundle lacks BRAND_KIT.md")
+	}
+	if !strings.Contains(agentInstructions, "BRAND_KIT.md") {
+		t.Error("the agent's standing orders do not mention the brand kit")
 	}
 }
