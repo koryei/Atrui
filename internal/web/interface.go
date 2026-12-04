@@ -72,6 +72,22 @@ type SwarmView struct {
 	Collab []SwarmCollabView `json:"collab"`
 	// Projects are the projects that have agents, so a screen can filter.
 	Projects []string `json:"projects"`
+	// Orchestrator is the planner at the centre of the topology map.
+	Orchestrator SwarmOrchestrator `json:"orchestrator"`
+	// History holds agents that finished some time ago, newest first, with
+	// short streams. Only the terminal's replay uses it, and it is left out
+	// of the live stream to keep each push small.
+	History []SwarmAgentView `json:"history,omitempty"`
+}
+
+// SwarmOrchestrator is the orchestrator as the swarm views draw it.
+type SwarmOrchestrator struct {
+	// Name is always "Orchestrator"; it is what collaboration messages use.
+	Name string `json:"name"`
+	// Model is the friendly model name, for example "Particle-1".
+	Model string `json:"model"`
+	// Busy is true while any agent works or the orchestrator spoke lately.
+	Busy bool `json:"busy"`
 }
 
 // SwarmAgentView is one worker agent and its live edits.
