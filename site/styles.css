@@ -2504,3 +2504,15 @@ svg {
     height: 13px;
   }
 }
+
+/* --------------------------------------------------------------------------
+   Narrow window: the preview reflows instead of shrinking into soup.
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 900px) {
+  /* The rail is short in the stacked layout; the daily summary would
+     collide with the task list, so it steps aside. */
+  .rail-today {
+    display: none;
+  }
+}
