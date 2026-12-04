@@ -181,6 +181,89 @@ the dashboard on the same computer needs no link. From any other computer,
 anyone without a link is refused, and anyone with one can see your project, so
 send it only to people you trust.
 
+### Watch a build again
+
+Open a finished goal and press **Replay build**. Atrui saved the key moments of
+the build (the plan, each helper starting, the messages between them, every file
+edit, every test run and the final commit), and the player shows them again as a
+time-lapse at 1x, 5x or 20x. Long pauses in the real build are shortened. The player shows counts and
+test results, never the code itself.
+
+### See who else is here
+
+When you share your workspace with `atrui share --collaborator --label "Maya"`,
+the header shows who is online, and a goal shows a small badge for each person
+looking at it. Every goal is labelled with who asked for it, and so is every undo
+or ship below. The badge shows which goal someone has open, not where their mouse
+is. An invite with no label shows as "Guest".
+
+### Undo a goal, or send it to main
+
+Each finished goal has two buttons (visible to you and to collaborators, never to
+look-only guests). Both ask you to tap twice, so a slip does not do anything.
+
+- **Rollback wave** undoes every change the goal made, in one new commit. It is
+  all or nothing: if later work builds on the goal, Atrui says so and changes
+  nothing.
+- **Ship to main** opens a pull request that holds only this goal's changes, so
+  other goals still waiting do not go along with it. It needs a GitHub remote.
+  If the project's `promote` setting is `merge`, the pull request is merged too.
+
+A goal that was sent to main cannot be undone from here (undo it on GitHub), and
+a goal that was undone cannot be sent.
+
+To get a **preview link** on finished goals, add one of these to the project in
+`~/.atrui/projects.yaml`:
+
+```yaml
+projects:
+  - name: my-site
+    path: /Users/me/my-site
+    preview_cmd: "vercel deploy --yes"        # runs on a fresh copy of the finished code
+    # preview_url: "https://staging.example.com/?goal={goal}"   # or a fixed address
+```
+
+The last web address the command prints becomes an **Open preview** button.
+Atrui does not install anything for you: the command has to do its own setup
+(for example `npm ci && vercel deploy --yes`).
+
+### Open it from your phone, anywhere
+
+`atrui relay` connects your computer to a relay over an outgoing connection, so
+you do not open a port or change your router. It prints an address you can open
+from any browser; the dashboard still asks for an invite link, exactly as on your
+home network.
+
+```bash
+atrui          # start Atrui as usual (in one window)
+atrui relay    # in another: connect it (default relay: https://app.atrui.tech)
+atrui share --collaborator   # now also prints the link that works from anywhere
+```
+
+Be honest with yourself about what a relay is: it is a middleman that can see the
+traffic passing through it, because the traffic is not encrypted end to end. It
+cannot let anyone in (that is still the invite's job), but use a relay you run
+yourself or trust. To run your own: `atrui serve-relay` (it reads `$PORT`, so it
+runs on Heroku with the included `Procfile`). See `docs/ADVANCED.md`.
+
+### Let Remy.plus (or any helper) start and follow goals
+
+Make a long-lived collaborator invite for the assistant, then it can call two
+plain web addresses:
+
+```bash
+atrui share --collaborator --label Remy --for 0
+curl -H "Authorization: Bearer <token>" -H "Content-Type: application/json" \
+     -d '{"text":"Add a sign-in page","project":"my-site","request_id":"abc"}' \
+     http://localhost:3000/api/v1/remy/dispatch
+curl -H "Authorization: Bearer <token>" \
+     "http://localhost:3000/api/v1/remy/digest?goal=<goal_id>"
+```
+
+The digest answers in plain sentences (a `summary`, and a shorter `speech` that
+is comfortable to read aloud) along with the numbers behind them. Without
+`goal=` it summarises the latest goals and today's spending.
+
 ## Connecting more services
 
 Run `atrui connect` at any time, or press `+` in the Providers view. You can
@@ -219,6 +302,7 @@ and the example service file in `deploy/atrui.service`.
 atrui              open the workspace (and set up the first time)
 atrui connect      connect or add an AI service
 atrui share        make a link for a teammate
+atrui relay        open your dashboard from anywhere, with no port opened
 atrui status       a short summary, without the full screen
 atrui project      work on several projects at once
 atrui help         every command
