@@ -1955,6 +1955,149 @@ svg {
   color: var(--dim);
 }
 
+.pr {
+  display: flex;
+  gap: 10px;
+  flex: 0 0 auto;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid rgba(61, 220, 151, 0.22);
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(61, 220, 151, 0.06), rgba(61, 220, 151, 0.02));
+  opacity: 0;
+  transform: translateY(6px) scale(0.99);
+  transition: opacity 0.3s, transform 0.3s var(--ease);
+}
+
+.pr.is-in {
+  opacity: 1;
+  transform: none;
+}
+
+.pr-icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 auto;
+  border-radius: 6px;
+  background: rgba(61, 220, 151, 0.1);
+  color: var(--emerald);
+}
+
+.pr-icon svg {
+  width: 13px;
+  height: 13px;
+}
+
+.pr-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.pr-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pr-num {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  color: var(--dim);
+}
+
+.pr-title {
+  min-width: 0;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pr-state {
+  margin-left: auto;
+  padding: 1px 6px;
+  border: 1px solid rgba(61, 220, 151, 0.3);
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 7.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--emerald);
+}
+
+.pr-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 5px;
+  font-family: var(--mono);
+  font-size: 7.5px;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.pr-branch {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pr-arrow {
+  color: var(--dim);
+}
+
+.pr-checks {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--emerald);
+}
+
+.pr-checks svg {
+  width: 9px;
+  height: 9px;
+}
+
+.pr-diff b:first-child { color: var(--emerald); font-weight: 400; }
+.pr-diff b:last-child { color: var(--red); font-weight: 400; }
+
+.pr-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(61, 220, 151, 0.14);
+  font-family: var(--mono);
+  font-size: 7.5px;
+}
+
+.pr-ready {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--emerald);
+}
+
+.pr-ready svg {
+  width: 9px;
+  height: 9px;
+}
+
+.pr-merge {
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: rgba(61, 220, 151, 0.12);
+  color: var(--emerald);
+}
+
 /* --------------------------------------------------------------------------
    Motion
    -------------------------------------------------------------------------- */
