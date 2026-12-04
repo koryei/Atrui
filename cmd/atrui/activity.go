@@ -14,6 +14,8 @@ const (
 	eventGoalPlanning = "goal.planning"
 	eventGoalPlanned  = "goal.planned"
 	eventGoalFailed   = "goal.failed"
+	// eventGoalReference says which files and links were attached to a goal.
+	eventGoalReference = "goal.reference"
 )
 
 // maxAttempts is how many times a task is tried before a person is asked.
@@ -39,18 +41,29 @@ func describeEvent(ev bus.Event, titleOf func(ticket string) string) (web.Activi
 		line.Kind, line.Text = kindPlan, "Planning: "+quote(ev.Message)
 	case eventGoalPlanned:
 		line.Kind, line.Text = kindPlan, fmt.Sprintf("Planned %s", plural(dataInt(ev, "tasks"), "task"))
+	case eventGoalReference:
+		line.Kind, line.Text = kindPlan, ev.Message
+		if dataBool(ev, "problem") {
+			line.Kind = kindProblem
+		}
 	case eventGoalFailed:
 		line.Kind, line.Text = kindProblem, "Could not plan that goal. "+ev.Message
 	case bus.EventTicketStarted:
-		line.Kind, line.Text = kindWork, "Working on "+quote(title)
+		line.Kind, line.Text = kindWork, "Building "+quote(title)
 	case bus.EventTicketMerged:
 		line.Kind, line.Commit = kindDone, shortSHA(dataString(ev, "sha"))
 		line.Text = "Committed " + quote(title)
 		if dataBool(ev, "tested") {
 			line.Text = "Tests passed • " + line.Text
 		}
+	case bus.EventRunUsage:
+		cost, _ := ev.Data["cost_usd"].(float64)
+		if cost <= 0 {
+			return web.ActivityView{}, false
+		}
+		line.Kind, line.Text = kindWork, spentText(cost)+" on "+quote(title)
 	case bus.EventTicketFailed:
-		line.Kind = kindProblem
+		line.Kind, line.Detail = kindProblem, detailOf(ev.Message)
 		if dataInt(ev, "attempt") >= maxAttempts {
 			line.Text = quote(title) + " needs your help"
 		} else {
@@ -79,6 +92,27 @@ func taskTitle(ev bus.Event, titleOf func(ticket string) string) string {
 		return ev.Message
 	}
 	return ""
+}
+
+// spentText is "$0.14 spent", or "under $0.01 spent" for a very small cost.
+func spentText(usd float64) string {
+	if usd < 0.005 {
+		return "Under $0.01 spent"
+	}
+	return fmt.Sprintf("$%.2f spent", usd)
+}
+
+// detailMax is the longest raw message kept for the "details" view.
+const detailMax = 400
+
+// detailOf prepares the raw text behind a line. It is hidden until the person
+// asks to see it.
+func detailOf(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if r := []rune(raw); len(r) > detailMax {
+		raw = string(r[:detailMax]) + "…"
+	}
+	return raw
 }
 
 func quote(s string) string {

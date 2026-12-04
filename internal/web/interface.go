@@ -88,6 +88,9 @@ type ActivityView struct {
 	// and colour the line gets.
 	Kind   string `json:"kind"`
 	Thread string `json:"thread,omitempty"`
+	// Detail is the raw text behind a line (an error message, for example). It
+	// is kept out of the sentence and shown only when the person asks.
+	Detail string `json:"detail,omitempty"`
 	// Commit lets the page offer the change this line is about.
 	Commit string `json:"commit,omitempty"`
 }
