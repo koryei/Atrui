@@ -63,6 +63,8 @@ type toolbox struct {
 	check string   // the acceptance command, may be empty
 	// gate, when set, limits how many checks run at once (see Gate).
 	gate Gate
+	// progress, when set, hears about every file written and check run.
+	progress ProgressFunc
 
 	// exits records the exit code of every check, in order, so Go (not the
 	// model's own account) decides whether the work ended on a failure.
@@ -91,6 +93,12 @@ func newToolbox(workDir string, scope []string, check string) *toolbox {
 // withGate makes the toolbox wait on gate before running a check.
 func (t *toolbox) withGate(gate Gate) *toolbox {
 	t.gate = gate
+	return t
+}
+
+// withProgress makes the toolbox tell f about files written and checks run.
+func (t *toolbox) withProgress(f ProgressFunc) *toolbox {
+	t.progress = f
 	return t
 }
 
@@ -290,6 +298,12 @@ func (t *toolbox) writeFile(p, content string, appendTo bool) (string, error) {
 		return "", err
 	}
 
+	// What the file held before, so the live view can say "+12 -3".
+	var before []byte
+	if t.progress != nil && !appendTo {
+		before, _ = os.ReadFile(abs)
+	}
+
 	flags := os.O_WRONLY | os.O_CREATE | os.O_TRUNC
 	if appendTo {
 		flags = os.O_WRONLY | os.O_CREATE | os.O_APPEND
@@ -305,6 +319,8 @@ func (t *toolbox) writeFile(p, content string, appendTo bool) (string, error) {
 	if err := file.Close(); err != nil {
 		return "", err
 	}
+	added, removed := lineChange(before, []byte(content))
+	t.progress.report(Progress{Kind: ProgressFile, Path: rel, Added: added, Removed: removed, Step: "Wrote " + rel})
 	return fmt.Sprintf("wrote %d bytes to %s", len(content), rel), nil
 }
 
@@ -325,6 +341,7 @@ func (t *toolbox) runCheck(ctx context.Context) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()
+	t.progress.report(Progress{Kind: ProgressCheck, Step: "Running the tests"})
 
 	var cmd *exec.Cmd
 	if runtime.GOOS == "windows" {
@@ -345,12 +362,23 @@ func (t *toolbox) runCheck(ctx context.Context) (string, error) {
 	switch {
 	case err == nil:
 		t.recordExit(0)
+		t.progress.report(Progress{Kind: ProgressCheck, Done: true, OK: true, Step: "Tests passed", Tail: lastLines(tail, 6)})
 		return "check passed (exit 0)\n" + tail, nil
 	case errors.As(err, &exitErr):
 		t.recordExit(exitErr.ExitCode())
+		t.progress.report(Progress{Kind: ProgressCheck, Done: true, Step: "Tests failed", Tail: lastLines(tail, 6)})
 		return fmt.Sprintf("check FAILED (exit %d)\n%s", exitErr.ExitCode(), tail), nil
 	default:
 		t.recordExit(-1)
 		return "", fmt.Errorf("could not run the check: %w", err)
 	}
+}
+
+// lastLines keeps the last n lines of text, for a short look at a check's end.
+func lastLines(text string, n int) string {
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, "\n")
 }

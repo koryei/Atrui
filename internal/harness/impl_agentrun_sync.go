@@ -278,13 +278,19 @@ func fetchChanges(ctx context.Context, c *arClient, runID, root string, scope []
 // fetchChangesExcept is fetchChanges that also leaves alone the files in
 // unsent: files the agent was never shown, which it must not replace.
 func fetchChangesExcept(ctx context.Context, c *arClient, runID, root string, scope, unsent []string, wait, every time.Duration) (syncReport, error) {
+	return fetchChangesReporting(ctx, c, runID, root, scope, unsent, wait, every, nil)
+}
+
+// fetchChangesReporting is fetchChangesExcept that tells progress about every
+// file it writes into the worktree.
+func fetchChangesReporting(ctx context.Context, c *arClient, runID, root string, scope, unsent []string, wait, every time.Duration, progress ProgressFunc) (syncReport, error) {
 	var report syncReport
 	list, err := listWhenComplete(ctx, c, runID, wait, every)
 	if err != nil {
 		return report, err
 	}
 
-	toolbox := newToolbox(root, scope, "")
+	toolbox := newToolbox(root, scope, "").withProgress(progress)
 	plain := make(map[string]bool, len(list.Files))
 	for _, f := range list.Files {
 		plain[path.Clean(f.Path)] = true
@@ -375,7 +381,8 @@ func fetchOne(ctx context.Context, c *arClient, runID string, toolbox *toolbox, 
 	if err != nil {
 		return false, fmt.Errorf("fetch %s: %w", remote, err)
 	}
-	if existing, err := os.ReadFile(abs); err == nil && bytes.Equal(existing, data) {
+	existing, readErr := os.ReadFile(abs)
+	if readErr == nil && bytes.Equal(existing, data) {
 		return false, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
@@ -387,5 +394,7 @@ func fetchOne(ctx context.Context, c *arClient, runID string, toolbox *toolbox, 
 	if err := os.WriteFile(abs, data, 0o644); err != nil {
 		return false, fmt.Errorf("write %s: %w", clean, err)
 	}
+	added, removed := lineChange(existing, data)
+	toolbox.progress.report(Progress{Kind: ProgressFile, Path: clean, Added: added, Removed: removed, Step: "Wrote " + clean})
 	return true, nil
 }
