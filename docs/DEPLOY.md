@@ -1,212 +1,171 @@
 # Putting Atrui online
 
-Two things go online, and they are separate:
+Two things are online, and they are separate. Both run on Cloudflare's **free**
+plan, on the domain `atrui.tech`, which is already managed by Cloudflare.
 
-| What | Address | What it is | Where it runs |
+| What | Address | What it is | Where it lives in this repository |
 | --- | --- | --- | --- |
-| The landing page | `https://atrui.tech` | The public page that explains Atrui (the `site/` folder). It is plain files, nothing to run. | GitHub Pages (free) |
-| The relay | `https://app.atrui.tech` | A small server that lets you open your own Atrui dashboard from a phone or another computer. | Fly.io (a few dollars a month) |
+| The landing page | `https://atrui.tech` (and `www`) | The public page that explains Atrui. Plain files, nothing to run. | `site/`, published by `wrangler.jsonc` |
+| The relay | `https://app.atrui.tech` | Lets you, or anyone you invite, open an Atrui dashboard from a phone or another computer. | `relay-worker/` |
 
-You do the landing page first. It takes about 15 minutes plus waiting for DNS.
-
-You need: the GitHub account that owns the repository, and a login to wherever
-you bought `atrui.tech` (called the "registrar" below, for example Namecheap or
-Cloudflare).
+You need a free Cloudflare account that owns the `atrui.tech` domain, and Node.js
+(any recent version) on the computer you deploy from. Nothing else is installed
+permanently: every command below runs Cloudflare's tool, `wrangler`, through `npx`.
 
 ---
 
-## Part 1: the landing page on `atrui.tech`
-
-### 1. Turn on GitHub Pages
-
-1. Open the repository on GitHub: **Settings > Pages**.
-2. Under **Build and deployment > Source**, choose **GitHub Actions**.
-3. Open **Settings > Secrets and variables > Actions > Variables** and press
-   **New repository variable**. Name: `DEPLOY_PAGES`. Value: `true`.
-   (This is the switch. Until it exists, the publish job is skipped on purpose.)
-4. Open the **Actions** tab, choose **Landing page** on the left, press **Run
-   workflow**. Wait for the green tick (about a minute).
-
-The page is now live at a temporary GitHub address (shown on the workflow run).
-Share previews only work properly on your real domain, so continue with the next
-steps.
-
-From now on, every change that reaches `main` under `site/` is published
-automatically.
-
-### 2. Point your domain at it
-
-At your registrar, open the DNS settings for `atrui.tech` and add these records.
-Delete any old `A`, `AAAA` or `CNAME` record for `@` or `www` first.
-
-| Type | Name | Value |
-| --- | --- | --- |
-| A | `@` | `185.199.108.153` |
-| A | `@` | `185.199.109.153` |
-| A | `@` | `185.199.110.153` |
-| A | `@` | `185.199.111.153` |
-| AAAA | `@` | `2606:50c0:8000::153` |
-| AAAA | `@` | `2606:50c0:8001::153` |
-| AAAA | `@` | `2606:50c0:8002::153` |
-| AAAA | `@` | `2606:50c0:8003::153` |
-| CNAME | `www` | `koryei.github.io` |
-
-(These are GitHub's published Pages addresses. If you want to double-check
-them, they are listed in GitHub's "Managing a custom domain for your GitHub
-Pages site" page.)
-
-If your registrar is Cloudflare, set each record to **DNS only** (grey cloud)
-until GitHub has issued the certificate.
-
-### 3. Tell GitHub the domain
-
-1. **Settings > Pages > Custom domain**: type `atrui.tech` and press **Save**.
-2. Wait until GitHub shows a green "DNS check successful" (a few minutes, up to
-   a day in rare cases).
-3. Tick **Enforce HTTPS**.
-4. Recommended: in your GitHub profile, **Settings > Pages > Add a domain** and
-   verify `atrui.tech`, so nobody else can ever publish a page on it.
-
-### 4. Check it
+## Sign in once
 
 ```bash
-curl -sI https://atrui.tech | head -3                     # HTTP/2 200
-curl -s  https://atrui.tech/robots.txt                    # mentions the sitemap
-curl -sI https://atrui.tech/assets/og-image.png | head -3 # 200, content-type image/png
+npx wrangler login
 ```
 
-Then look at how a shared link will appear:
+This opens your browser. Approve the request and you are signed in.
 
-- Facebook / WhatsApp / Instagram: <https://developers.facebook.com/tools/debug/>
-- LinkedIn: <https://www.linkedin.com/post-inspector/>
-- Structured data: <https://search.google.com/test/rich-results>
+---
 
-Paste `https://atrui.tech`. If a tool shows an old picture, use its "scrape
-again" button; these tools remember pictures for days.
+## Part 1: the landing page
 
-### 5. Get found on Google
+From the project folder:
 
-1. Open <https://search.google.com/search-console> and add a **Domain**
-   property for `atrui.tech`. It asks for one DNS `TXT` record: add it at your
-   registrar.
-2. Under **Sitemaps**, submit `https://atrui.tech/sitemap.xml`.
-3. In your GitHub repository, press the gear next to **About** and set the
-   website to `https://atrui.tech`, and add topics such as `ai-agents`,
-   `golang`, `developer-tools`, `autonomous-agents`. This helps both people and
-   search engines connect the two.
+```bash
+npx wrangler deploy
+```
 
-New sites take days to weeks to show up in search. Nothing you do here speeds
-that up much; the page itself is already set up correctly.
+That is the whole step. `wrangler.jsonc` says which folder to publish (`site/`)
+and attaches `atrui.tech` and `www.atrui.tech` to it. Cloudflare creates the DNS
+records and the certificate for you.
+
+Publish it again after any change to `site/` by running the same command.
+
+Check it:
+
+```bash
+curl -sI https://atrui.tech/ | head -1          # HTTP/2 200
+curl -s -o /dev/null -w "%{http_code}\n" https://atrui.tech/nope   # 404, shows the 404 page
+```
+
+`site/.assetsignore` keeps the Go test file in that folder off the public site.
+
+### Get found on Google
+
+1. Open <https://search.google.com/search-console> and add the property
+   `atrui.tech` (the "Domain" type). Because Cloudflare runs your DNS, Google can
+   add its verification record automatically if you sign in with the same
+   Cloudflare account.
+2. Under **Sitemaps**, submit `sitemap.xml`.
+3. Share the page once on a social network and check the preview card. The share
+   image is `site/assets/og-image.png` (1200 x 630); its source is
+   `docs/brand/og-image.html`.
 
 ---
 
 ## Part 2: the relay on `app.atrui.tech`
 
-The relay is the small server behind **Remote access** on the landing page. You
-only need it if you want to open your dashboard away from home. Do this after the
-landing page is up.
+The relay is a small program that sits between a visitor and your computer.
+Your computer calls out to it and keeps the line open (`atrui relay`), so you
+never open a port on your network. When someone opens your dashboard address,
+the relay passes their request down the line and brings your computer's answer
+back.
 
-Before you start, one decision:
+Here it runs as a **Cloudflare Worker with Durable Objects** (`relay-worker/`):
+no server to keep running, and a room sleeps while nobody is using it, which is
+why it fits in the free plan. It speaks exactly the same messages as the Go relay
+(`atrui serve-relay`), so the tunnel on your computer is the same either way.
 
-- **Private relay (recommended for now).** You set a registration key. Only
-  computers that know the key can open a room. Strangers cannot use your server.
-- **Open relay.** No key: anyone can run `atrui relay` and your server carries
-  their dashboard traffic. A relay can see everything that passes through it
-  (it is not end-to-end encrypted), so running one for strangers is a promise
-  you should only make deliberately.
+### What it does and does not protect
 
-### 1. Install Fly.io's tool and sign in
+- Opening a dashboard always needs an **invite link** made with `atrui share`.
+  The relay only passes traffic; the dashboard itself checks the invite.
+- The registration key decides **who may open a room** on your relay, which keeps
+  strangers from using your free allowance. It does not control who may *visit* a
+  dashboard.
+- The relay can see the traffic that passes through it (it is not end to end
+  encrypted). Only share dashboards through a relay you run or trust.
+- Addresses look like `https://app.atrui.tech/r/<long code>/`. Separate
+  subdomains per room (`--subdomains`) are only available on the Go relay.
 
-```bash
-brew install flyctl        # or see https://fly.io/docs/flyctl/install/
-fly auth login
-```
-
-### 2. Create the app and set the key
-
-Run these in the repository folder (it holds `fly.toml` and the `Dockerfile`).
-
-```bash
-fly apps create atrui-relay          # if the name is taken, pick another and
-                                     # change `app` in fly.toml to match
-openssl rand -hex 24                 # prints a long random key: copy it
-```
-
-Save that key in a password manager now; you need it on your own computer in
-step 5, and Fly will not show it to you again. Then give it to the relay (paste
-the key in place of `PASTE-THE-KEY`):
+### Deploy it
 
 ```bash
-fly secrets set ATRUI_RELAY_KEY="PASTE-THE-KEY" --app atrui-relay
+cd relay-worker
+npx wrangler deploy
+npx wrangler secret put RELAY_KEY      # type the registration key when asked
 ```
 
-Skip the key to run an open relay.
-
-### 3. Deploy
+Make the key a long random string and keep a copy: every computer that opens a
+room needs it.
 
 ```bash
-fly deploy
+openssl rand -hex 24
 ```
 
-`fly.toml` already keeps one machine running all the time (the relay holds
-connections open, so it must never be put to sleep).
-
-### 4. Give it your address
-
-```bash
-fly certs add app.atrui.tech --app atrui-relay
-fly certs show app.atrui.tech --app atrui-relay
-```
-
-The second command prints the DNS record Fly wants. At your registrar add:
-
-| Type | Name | Value |
-| --- | --- | --- |
-| CNAME | `app` | `atrui-relay.fly.dev` |
-
-(If Fly's output asks for different values, follow Fly's output.) Run `fly certs
-show` again until it says the certificate is issued.
-
-### 5. Check it
+### Check it
 
 ```bash
 curl -s https://app.atrui.tech/healthz                        # ok
 curl -sI https://app.atrui.tech/ | grep -i x-robots-tag       # noindex, nofollow
 ```
 
-Open <https://app.atrui.tech> in a browser: you should see "This is an Atrui
-relay." Then, on the computer that runs Atrui:
+Then prove the whole thing works, using the real tunnel from the Go code (this
+test opens a room, sends requests through it and checks the answers):
+
+```bash
+ATRUI_TEST_WORKER_URL=https://app.atrui.tech \
+ATRUI_TEST_WORKER_KEY="your key" \
+go test ./internal/relay -run Worker -v
+```
+
+### Use it from your computer
 
 ```bash
 atrui                                         # start Atrui as usual
-ATRUI_RELAY_KEY="your phrase" atrui relay     # in a second window
+ATRUI_RELAY_KEY="your key" atrui relay        # in a second window
 atrui share --collaborator                    # prints the link to use from your phone
 ```
 
-Open the link from your phone on mobile data (not your home wifi) to prove it
+Open the link on your phone using mobile data, not your home wifi, to prove it
 works from outside.
+
+### Someone you invited
+
+They open the link you sent them. If they only have the code, they can go to
+<https://app.atrui.tech>, paste the invite link into the box and press **Open**.
+Your computer has to be on and running `atrui relay` for it to work.
+
+### Free-plan limits
+
+Cloudflare's free plan allows 100,000 Worker requests and 100,000 Durable Object
+requests per day. A dashboard that is open and refreshing uses a few requests per
+second, so the allowance covers a handful of people comfortably. If you ever
+exceed it, Cloudflare pauses the relay until the next day instead of charging
+you. A live stream (the Swarm view) keeps one room awake while it is open.
 
 ---
 
 ## What has and has not been tested
 
 - The landing page, its metadata, the share image and the icons: checked in a
-  real browser and by the tests in `site/site_test.go`.
-- The relay's Docker image: built and run on a laptop; its front page and
-  `/healthz` answered.
-- Not tested here: the GitHub Pages workflow itself (it runs on GitHub), the
-  Fly.io deployment, DNS and certificates, and the relay under a real internet
-  connection. Expect to read an error message or two on the first attempt.
+  real browser and by the tests in `site/site_test.go`. It is live on
+  `atrui.tech` and `www.atrui.tech`.
+- The relay Worker: run locally and on the live address with the real tunnel,
+  covering a plain request, a POST, a 200 KB answer, a live stream that arrives
+  before it ends, redirects and cookies kept inside the room, an unconnected room,
+  and a computer without the key being refused.
+- Not tested: a person actually opening a shared dashboard from a phone, more
+  than one computer at once, and the free-plan limits under real traffic.
 
 ## If something goes wrong
 
-- **The domain shows a GitHub "404" page:** the workflow has not run yet, or
-  `DEPLOY_PAGES` is not set. Run the **Landing page** workflow by hand.
-- **"DNS check unsuccessful" in Pages:** a leftover old record at your registrar
-  is the usual cause. Remove it and wait ten minutes.
-- **`fly deploy` fails on the app name:** change `app` in `fly.toml`.
-- **The relay says "Atrui is not running here":** start `atrui` before
-  `atrui relay`.
-- **Running your own relay somewhere else:** the `Dockerfile` works on any host
-  that runs containers, and `Procfile` runs it on Heroku. Set
-  `ATRUI_RELAY_PUBLIC_URL` to the address people will use.
+- **A change to `site/` does not show up:** run `npx wrangler deploy` again from
+  the project folder, then reload with a hard refresh.
+- **`wrangler deploy` says the domain already has a record:** open the Cloudflare
+  dashboard, DNS, and delete the old `A` / `CNAME` record for that name. Then
+  deploy again.
+- **The tunnel says the relay refused the connection (403):** the key is missing
+  or wrong. Set `ATRUI_RELAY_KEY` to the same value you gave `wrangler secret put`.
+- **A visitor sees "That Atrui is not connected right now":** start `atrui`, then
+  `atrui relay`, on the computer that owns the dashboard.
+- **You want to run the relay yourself on a server:** the `Dockerfile` builds the
+  Go relay, and `Procfile`, `heroku.yml` and `fly.toml` are ready-made settings for
+  Heroku and Fly.io. Set `ATRUI_RELAY_PUBLIC_URL` to the address people will use.

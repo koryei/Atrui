@@ -47,3 +47,6 @@ vendor/
 .idea/
 .vscode/
 *.swp
+
+# Cloudflare deploy tool scratch folder
+.wrangler/
