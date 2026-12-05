@@ -417,3 +417,21 @@ func TestEveryViewFitsTheTerminalHeight(t *testing.T) {
 		}
 	}
 }
+
+// A newer Atrui is worth one quiet line in the footer, never a pop-up: the
+// work on screen matters more than the program's own housekeeping.
+func TestANewerAtruiIsOfferedInOneQuietLine(t *testing.T) {
+	st := sample()
+	st.UpdateAvailable = "v0.2.0"
+	m := loaded(t, &fakeSource{status: st})
+	if view := m.View(); !strings.Contains(view, "Update available (v0.2.0) · run /update") {
+		t.Errorf("the update note is missing:\n%s", view)
+	}
+}
+
+func TestNoUpdateNoteWhenThereIsNothingNew(t *testing.T) {
+	m := loaded(t, &fakeSource{status: sample()})
+	if strings.Contains(m.View(), "Update available") {
+		t.Error("an update note was shown with nothing new")
+	}
+}
