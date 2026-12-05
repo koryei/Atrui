@@ -16,6 +16,8 @@ const (
 	eventGoalFailed   = bus.EventGoalFailed
 	// eventGoalReference says which files and links were attached to a goal.
 	eventGoalReference = "goal.reference"
+	// eventGoalCheck says the project's tests are being run before planning.
+	eventGoalCheck = "goal.check"
 )
 
 // maxAttempts is how many times a task is tried before a person is asked.
@@ -49,6 +51,8 @@ func describeEvent(ev bus.Event, titleOf func(ticket string) string) (web.Activi
 		if dataBool(ev, "problem") {
 			line.Kind = kindProblem
 		}
+	case eventGoalCheck:
+		line.Kind, line.Text = kindPlan, ev.Message
 	case eventGoalFailed:
 		line.Kind, line.Text = kindProblem, "Could not plan that goal. "+ev.Message
 		// The provider's own words, for ctrl+d and for `atrui doctor`.
