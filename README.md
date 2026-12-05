@@ -250,7 +250,8 @@ Be honest with yourself about what a relay is: it is a middleman that can see th
 traffic passing through it, because the traffic is not encrypted end to end. It
 cannot let anyone in (that is still the invite's job), but use a relay you run
 yourself or trust. To run your own: `atrui serve-relay` (it reads `$PORT`, so it
-runs on Heroku with the included `Procfile`). See `docs/ADVANCED.md`.
+runs on Heroku with the included `Procfile`). Step-by-step hosting for the site
+and the relay is in `docs/DEPLOY.md`; the details are in `docs/ADVANCED.md`.
 
 ### Let Remy.plus (or any helper) start and follow goals
 
