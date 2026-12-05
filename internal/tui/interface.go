@@ -53,6 +53,21 @@ type Connector interface {
 	ConnectCommand() *exec.Cmd
 }
 
+// Rollbacker is an optional extra for a Source: the program that can undo a
+// goal's commits. When present, the command menu offers /rollback.
+type Rollbacker interface {
+	// RollbackGoal undoes every commit the goal made, in one new commit, and
+	// returns one plain line to show.
+	RollbackGoal(ctx context.Context, goalID, by string) (string, error)
+}
+
+// Updater is an optional extra for a Source: the program that installs a newer
+// Atrui. When present, the command menu offers /update. The screen steps aside
+// while it runs and comes back after.
+type Updater interface {
+	UpdateCommand() *exec.Cmd
+}
+
 // New returns the screen's model. Tests use it directly; Run wraps it.
 func New(src Source) tea.Model { return newModel(src) }
 
