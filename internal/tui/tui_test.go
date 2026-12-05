@@ -96,6 +96,8 @@ func key(m tea.Model, s string) (tea.Model, tea.Cmd) {
 		return m.Update(tea.KeyMsg{Type: tea.KeyCtrlD})
 	case "ctrl+b":
 		return m.Update(tea.KeyMsg{Type: tea.KeyCtrlB})
+	case "ctrl+k":
+		return m.Update(tea.KeyMsg{Type: tea.KeyCtrlK})
 	case "ctrl+u":
 		return m.Update(tea.KeyMsg{Type: tea.KeyCtrlU})
 	case "backspace":
@@ -421,6 +423,59 @@ func TestEveryViewFitsTheTerminalHeight(t *testing.T) {
 			m, _ = key(m, digit)
 			if got := lipgloss.Height(m.View()); got > size.Height {
 				t.Errorf("%dx%d view %s is %d lines tall", size.Width, size.Height, digit, got)
+			}
+		}
+	}
+}
+
+// A newer Atrui is worth one quiet line, not a banner. It sits above the
+// credit line so the last line of every screen stays the same, and it says
+// what to type rather than doing anything on its own.
+func TestANewerAtruiShowsAQuietNoteAboveTheCreditLine(t *testing.T) {
+	status := sample()
+	status.UpdateAvailable = "v0.4.0"
+
+	m := loaded(t, &fakeSource{status: status})
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+
+	view := m.View()
+	if !strings.Contains(view, "Update available") || !strings.Contains(view, "run /update") {
+		t.Fatalf("the note is missing from the screen:\n%s", view)
+	}
+	if !strings.Contains(view, "v0.4.0") {
+		t.Errorf("the note does not say which version is waiting:\n%s", view)
+	}
+
+	note := strings.Index(view, "Update available")
+	credit := strings.Index(view, "Star this on GitHub")
+	if note > credit {
+		t.Errorf("the note belongs above the credit line, got note at %d and credit at %d", note, credit)
+	}
+}
+
+// Nothing is said when there is nothing to say. An empty field is the normal
+// state, so the screen must look exactly as it did before the note existed.
+func TestNoNoteWhenAtruiIsUpToDate(t *testing.T) {
+	m := loaded(t, &fakeSource{status: sample()})
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	if view := m.View(); strings.Contains(view, "Update available") {
+		t.Errorf("an up-to-date Atrui should say nothing about updates:\n%s", view)
+	}
+}
+
+// The note must not push the screen past the terminal it is drawn in. The
+// narrowest width the screen supports is 60, which is where a long version
+// string would first overflow.
+func TestTheUpdateNoteFitsANarrowTerminal(t *testing.T) {
+	status := sample()
+	status.UpdateAvailable = "v0.4.0"
+
+	for _, width := range []int{60, 120} {
+		m := loaded(t, &fakeSource{status: status})
+		m, _ = m.Update(tea.WindowSizeMsg{Width: width, Height: 40})
+		for _, line := range strings.Split(m.View(), "\n") {
+			if lipgloss.Width(line) > width {
+				t.Errorf("width %d: line is %d wide: %q", width, lipgloss.Width(line), line)
 			}
 		}
 	}

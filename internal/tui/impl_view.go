@@ -107,11 +107,16 @@ func (m model) spend() (spent, cap float64) {
 // answer to the last action, and the keys that work right now.
 func (m model) bottom() string {
 	var lines []string
-	if m.view == viewWorkspace && !m.homeShown() {
+	if m.view == viewWorkspace {
+		// The menu is drawn wherever it is open, including over the home
+		// canvas, which carries its own composer and so has no prompt line of
+		// its own to sit above.
 		if pop := m.popoverView(m.width); pop != "" {
 			lines = append(lines, pop)
 		}
-		lines = append(lines, m.composer(m.width))
+		if !m.homeShown() {
+			lines = append(lines, m.composer(m.width))
+		}
 	}
 	if m.flash != "" {
 		mark := emeraldStyle.Render("✓ ")
@@ -124,6 +129,12 @@ func (m model) bottom() string {
 		}
 	}
 	lines = append(lines, mutedStyle.Render(clip(m.help(), m.width)))
+	if v := m.status.UpdateAvailable; v != "" {
+		// A quiet note, not a banner: it sits above the credit line and says
+		// only what to type. Nothing is installed without the person asking.
+		lines = append(lines, clip(amberStyle.Render("↑ ")+
+			mutedStyle.Render("Update available ("+v+") · run /update"), m.width))
+	}
 	lines = append(lines, mutedStyle.Render(creditLine(m.width)))
 	return strings.Join(lines, "\n")
 }
@@ -149,30 +160,32 @@ func creditLine(width int) string {
 }
 
 func (m model) help() string {
+	// ctrl+k is the one key that works on every view, so it is named on every
+	// view. A menu nobody knows about is a menu nobody uses.
 	switch m.view {
 	case viewWorkspace:
 		if m.homeShown() {
 			switch {
 			case m.width >= 100:
-				return "↑↓ pick a starter, enter to use it   @file   / commands   tab next view   ctrl+c quit"
+				return "↑↓ pick a starter, enter to use it   @file   / or ctrl+k commands   tab next view   ctrl+c quit"
 			case m.width >= 70:
-				return "↑↓ pick a starter   @file   / commands   tab next view   ctrl+c quit"
+				return "↑↓ pick a starter   @file   / or ctrl+k commands   ctrl+c quit"
 			}
-			return "↑↓ starter   @file   / commands   tab   ctrl+c quit"
+			return "↑↓ starter   @file   / or ctrl+k   tab   ctrl+c quit"
 		}
 		switch {
 		case m.width >= 100:
-			return "enter send   @file or / commands   ↑↓ pick a goal   ctrl+d details   tab next view   ctrl+c quit"
+			return "enter send   @file or / commands   ctrl+k menu   ↑↓ pick a goal   ctrl+d details   ctrl+c quit"
 		case m.width >= 80:
-			return "enter send   @file or / commands   ctrl+d details   tab next view   ctrl+c quit"
+			return "enter send   @file or / commands   ctrl+k menu   ctrl+d details   ctrl+c quit"
 		}
-		return "enter send   @file   / commands   ctrl+d   tab   ctrl+c quit"
+		return "enter send   @file   / or ctrl+k   ctrl+d   ctrl+c quit"
 	case viewProviders:
-		return "+ connect a provider   1 2 3 4 or tab: switch   q quit"
+		return "+ connect   ctrl+k menu   1 2 3 4 or tab: switch   q quit"
 	case viewSwarm:
-		return "r replay 1x 5x 20x   p all projects or one   1 2 3 4 or tab: switch   q quit"
+		return "r replay 1x 5x 20x   p all projects or one   ctrl+k menu   1 2 3 4 or tab: switch   q quit"
 	}
-	return "↑↓ choose   enter work on it   s share (look only)   a share (can add goals)   q quit"
+	return "↑↓ choose   enter work on it   s share (look only)   a share (can add goals)   ctrl+k menu   q quit"
 }
 
 // composer is the prompt input: the placeholder when it is empty, otherwise

@@ -212,23 +212,42 @@ func TestTypingSlashOpensTheCommandMenuWithShortcuts(t *testing.T) {
 	m := loaded(t, &fakeSource{status: sample()})
 	m = typeAndRun(t, m, "/")
 	view := m.View()
-	for _, want := range []string{"Commands", "/goal", "/connect", "/budget", "ctrl+d", "ctrl+c"} {
+	for _, want := range []string{"Commands", "/new", "/connect", "/projects", "/swarm", "/share", "/budget", "/rollback", "/update", "ctrl+d", "ctrl+c"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("the command menu lacks %q:\n%s", want, view)
 		}
 	}
 }
 
-func TestTheCommandMenuFiltersAndInserts(t *testing.T) {
+func TestTheCommandMenuFiltersAndRuns(t *testing.T) {
 	m := loaded(t, &fakeSource{status: sample()})
 	m = typeAndRun(t, m, "/con")
 	view := m.View()
 	if !strings.Contains(view, "/connect") || strings.Contains(view, "/quit") {
 		t.Fatalf("the menu did not filter:\n%s", view)
 	}
+	// Enter runs the row rather than typing it out. A command that needs
+	// nothing after it should not make the person press enter twice.
 	m, _ = key(m, "enter")
-	if got := state(m).prompt; got != "/connect" {
-		t.Fatalf("prompt = %q", got)
+	if got := state(m).prompt; got != "" {
+		t.Fatalf("prompt = %q, want it left empty", got)
+	}
+	if state(m).pop.kind != popoverNone {
+		t.Error("the menu stayed open after a choice")
+	}
+	if !strings.Contains(m.View(), "atrui connect") {
+		t.Errorf("the source cannot connect, so the screen should say how:\n%s", m.View())
+	}
+}
+
+// A command that is not finished without an argument is typed out instead, so
+// the person can carry on writing it.
+func TestACommandThatNeedsAnArgumentIsTypedOut(t *testing.T) {
+	m := loaded(t, &fakeSource{status: sample()})
+	m = typeAndRun(t, m, "/sh")
+	m, _ = key(m, "enter")
+	if got := state(m).prompt; got != "/share " {
+		t.Fatalf("prompt = %q, want %q", got, "/share ")
 	}
 }
 

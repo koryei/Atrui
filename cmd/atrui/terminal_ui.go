@@ -46,6 +46,18 @@ func (f *fleet) ConnectCommand() *exec.Cmd {
 	return cmd
 }
 
+// UpdateCommand makes the fleet a tui.Updater: /update runs `atrui update`
+// with the screen stepped aside, so the person sees what it is doing.
+func (f *fleet) UpdateCommand() *exec.Cmd {
+	self, err := os.Executable()
+	if err != nil {
+		self = "atrui"
+	}
+	cmd := exec.Command(self, "update")
+	cmd.Dir = f.dir
+	return cmd
+}
+
 // Files makes the fleet a tui.FileLister: the @ picker offers the project's
 // files, so a goal can point at one without typing its whole path. Diff, in
 // fleet_workspace.go, already makes it a tui.Differ.

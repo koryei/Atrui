@@ -38,6 +38,10 @@ type popover struct {
 	query  string
 	start  int
 	cursor int
+	// standalone is true when the menu was opened with ctrl+k rather than by
+	// typing /. A standalone menu is not derived from the prompt, so it stays
+	// open while its own filter is typed and closes only on a choice or esc.
+	standalone bool
 }
 
 // popoverItem is one row of a popover.
@@ -50,6 +54,10 @@ type popoverItem struct {
 	shortcut string
 	// insert replaces the trigger and whatever was typed after it.
 	insert string
+	// run does the row's action straight away, for commands that need nothing
+	// typed after them. When it is nil the row is inserted into the prompt
+	// instead, because the command is not finished without an argument.
+	run func(model) (model, tea.Cmd)
 }
 
 // command is one row of the command menu. Every command has a key that does
@@ -58,16 +66,23 @@ type command struct {
 	name     string
 	about    string
 	shortcut string
-	// takesArg adds a space after the name when it is inserted.
+	// takesArg adds a space after the name when it is inserted, because the
+	// command is not finished until something is typed after it.
 	takesArg bool
 }
 
+// commands is every action the menu offers, in the order they are worth
+// learning. The order is deliberate: the first three are what a new person
+// needs, and the rest are what they reach for once the first goal is running.
 var commands = []command{
-	{"goal", "start a new goal", "enter", true},
-	{"connect", "connect a provider", "+", false},
-	{"share", "make an invite link", "s a", true},
-	{"budget", "change a project's daily cap", "b", true},
-	{"project", "list, add or remove projects", "3", true},
+	{"new", "start a new goal", "enter", true},
+	{"connect", "connect or manage AI providers and keys", "+", false},
+	{"projects", "switch or add a project", "3", false},
+	{"swarm", "open the live swarm theater", "4", false},
+	{"share", "make a remote or collaborator link", "s a", true},
+	{"budget", "adjust a project's daily spending cap", "ctrl+b", true},
+	{"rollback", "undo the selected goal's changes", "", false},
+	{"update", "check for and install the latest Atrui", "", false},
 	{"details", "show raw text and diffs", "ctrl+d", false},
 	{"clear", "clear the prompt", "ctrl+u", false},
 	{"quit", "quit Atrui", "ctrl+c", false},
@@ -77,6 +92,11 @@ var commands = []command{
 // changed. The cursor is always at the end of the prompt, so the trigger is
 // the last word: @ anywhere, / only at the very start.
 func (m model) syncPopover() model {
+	if m.pop.standalone {
+		// A menu opened with ctrl+k is not derived from the prompt, so typing
+		// in it must not close it.
+		return m
+	}
 	r := []rune(m.prompt)
 	start := len(r)
 	for start > 0 && !unicode.IsSpace(r[start-1]) {
@@ -144,12 +164,20 @@ func commandItems(query string) []popoverItem {
 		if c.takesArg {
 			insert += " "
 		}
-		items = append(items, popoverItem{
+		item := popoverItem{
 			label:    "/" + c.name,
 			note:     c.about,
 			shortcut: c.shortcut,
 			insert:   insert,
-		})
+		}
+		if !c.takesArg {
+			// A command that needs nothing typed runs on enter. It goes
+			// through the same dispatcher a typed command uses, so the menu
+			// can never do something the typed form does not.
+			name := c.name
+			item.run = func(m model) (model, tea.Cmd) { return m.runCommandLine("/" + name) }
+		}
+		items = append(items, item)
 	}
 	return items
 }
@@ -169,7 +197,15 @@ func (m model) onPopoverKey(k tea.KeyMsg) (model, tea.Cmd, bool) {
 		if len(items) == 0 {
 			return m, nil, false
 		}
-		return m.insertPopover(items[min(m.pop.cursor, len(items)-1)]), nil, true
+		picked := items[min(m.pop.cursor, len(items)-1)]
+		if picked.run != nil {
+			// The row does its own work, so the menu closes first and the
+			// action sees a clean screen.
+			m.pop = popover{}
+			next, cmd := picked.run(m)
+			return next, cmd, true
+		}
+		return m.insertPopover(picked), nil, true
 	case tea.KeyEsc:
 		m.pop = popover{}
 		return m, nil, true

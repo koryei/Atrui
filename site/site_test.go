@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"image/png"
 	"os"
+	"os/exec"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -96,8 +98,14 @@ func TestDesktopPageFitsOneViewport(t *testing.T) {
 
 func TestPageHasTheInstallCommandThreeTabsAndTheCredit(t *testing.T) {
 	html := read(t, "index.html")
-	if !strings.Contains(html, "go install github.com/koryei/atrui/cmd/atrui@latest") || !strings.Contains(html, "data-copy") {
-		t.Error("the copyable go install command is missing")
+	const install = "curl -fsSL https://atrui.tech/install.sh | sh"
+	if !strings.Contains(html, install) || !strings.Contains(html, "data-copy") {
+		t.Error("the copyable one-line install command is missing")
+	}
+	// The button must copy exactly the command it shows, or people paste
+	// something different from what they read.
+	if js := read(t, "app.js"); !strings.Contains(js, `const INSTALL_CMD = "`+install+`";`) {
+		t.Error("app.js copies a different command from the one on the page")
 	}
 	if got := strings.Count(html, `role="tab"`); got != 3 {
 		t.Errorf("the live preview has %d tabs, want 3", got)
@@ -106,6 +114,80 @@ func TestPageHasTheInstallCommandThreeTabsAndTheCredit(t *testing.T) {
 		if !strings.Contains(html, want) {
 			t.Errorf("index.html lacks %q", want)
 		}
+	}
+}
+
+// The installer is the first thing most people run, so it has to stay plain
+// POSIX shell: a minimal Linux box has no bash, and a script that only works
+// in bash would fail there with a confusing error.
+func TestInstallerIsPlainPosixShell(t *testing.T) {
+	info, err := os.Stat("install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm()&0o111 == 0 {
+		t.Error("install.sh is not executable")
+	}
+	script := read(t, "install.sh")
+	if !strings.HasPrefix(script, "#!/bin/sh") {
+		t.Error("install.sh must start with #!/bin/sh")
+	}
+	for _, banned := range []string{"[[", "function ", "local ", "set -o pipefail", "echo -e"} {
+		if strings.Contains(script, banned) {
+			t.Errorf("install.sh uses %q, which is not POSIX shell", banned)
+		}
+	}
+	for _, want := range []string{
+		"linux", "darwin", "amd64", "arm64",
+		"/usr/local/bin", ".local/bin",
+		"atrui update", "atrui uninstall",
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("install.sh lacks %q", want)
+		}
+	}
+}
+
+// A variable name must be braced when a non-ASCII character follows it. Under
+// a non-UTF-8 locale, which is the default on many minimal Linux servers, the
+// shell reads the bytes of the character as part of the name: "$cpu…" becomes
+// the variable "cpu…", which is unset, and `set -u` stops the install with a
+// message nobody can act on.
+func TestInstallerBracesVariablesBeforeNonAsciiText(t *testing.T) {
+	script := read(t, "install.sh")
+	for i, line := range strings.Split(script, "\n") {
+		for j := 0; j < len(line); j++ {
+			if line[j] != '$' {
+				continue
+			}
+			// Walk the name the shell would read.
+			k := j + 1
+			for k < len(line) && (isShellNameByte(line[k])) {
+				k++
+			}
+			if k == j+1 || k >= len(line) || line[k] < 0x80 {
+				continue
+			}
+			t.Errorf("line %d: %q ends a variable name with a non-ASCII byte; brace it as ${...}",
+				i+1, line[j:k])
+		}
+	}
+}
+
+// isShellNameByte reports whether b can be part of a variable name.
+func isShellNameByte(b byte) bool {
+	return b == '_' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+// A syntax error in the installer would only show up on a stranger's computer,
+// so it is checked here instead.
+func TestInstallerParsesAsShell(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no sh on Windows")
+	}
+	out, err := exec.Command("sh", "-n", "install.sh").CombinedOutput()
+	if err != nil {
+		t.Fatalf("install.sh does not parse: %v\n%s", err, out)
 	}
 }
 
