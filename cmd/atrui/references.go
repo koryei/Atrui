@@ -14,6 +14,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 // References are the files and links a person mentions while describing a
@@ -314,9 +315,15 @@ func plainLinkProblem(err error) string {
 	return "it could not be reached"
 }
 
+// minExcerptBytes is the least worth showing of a long reference. Below it a
+// few lines would only mislead, so the reference is named as left out instead.
+const minExcerptBytes = 512
+
 // describeReferences writes the attached material as one block for a model,
 // within limit bytes. A reference that could not be read is named, so the
-// model knows it is missing rather than empty.
+// model knows it is missing rather than empty. A reference too long for the
+// room left is cut and says so, rather than vanishing: a model that sees the
+// opening of a long plan still knows what it is working towards.
 func describeReferences(refs []reference, limit int) string {
 	var b strings.Builder
 	for _, ref := range refs {
@@ -326,11 +333,40 @@ func describeReferences(refs []reference, limit int) string {
 		} else {
 			part = fmt.Sprintf("--- %s ---\n%s\n", ref.Label, strings.TrimSpace(ref.Body))
 		}
-		if b.Len()+len(part) > limit {
-			fmt.Fprintf(&b, "--- %s (left out: too much reference material) ---\n", ref.Label)
+		if b.Len()+len(part) <= limit {
+			b.WriteString(part)
 			continue
 		}
-		b.WriteString(part)
+		if excerpt := excerptWithin(ref, limit-b.Len()); excerpt != "" {
+			b.WriteString(excerpt)
+			continue
+		}
+		fmt.Fprintf(&b, "--- %s (left out: too much reference material) ---\n", ref.Label)
 	}
 	return b.String()
+}
+
+// excerptWithin returns the opening of a reference that fits in room bytes,
+// ending on a whole line and marked with how much of it is shown. It returns
+// "" when the reference cannot be read or the room is too small to be useful.
+func excerptWithin(ref reference, room int) string {
+	body := strings.TrimSpace(ref.Body)
+	if ref.Problem != "" || body == "" {
+		return ""
+	}
+	header := fmt.Sprintf("--- %s (first part only: about %d of %d bytes) ---\n", ref.Label, room, len(body))
+	footer := "\n[...the rest of this reference was left out to keep the task short]\n"
+	room -= len(header) + len(footer)
+	if room < minExcerptBytes {
+		return ""
+	}
+	cut := body[:room]
+	// Never end in the middle of a character, and prefer the end of a line.
+	for !utf8.ValidString(cut) {
+		cut = cut[:len(cut)-1]
+	}
+	if nl := strings.LastIndex(cut, "\n"); nl > room/2 {
+		cut = cut[:nl]
+	}
+	return fmt.Sprintf("--- %s (first part only: %d of %d bytes) ---\n%s%s", ref.Label, len(cut), len(body), cut, footer)
 }
