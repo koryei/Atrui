@@ -3,8 +3,8 @@
 //
 // Four views, switched with 1, 2, 3, 4 (or Tab):
 //
-//	1  Workspace   goals on the left, each cut into tasks; a live feed of what
-//	               is happening on the right; a prompt at the bottom
+//	1  Workspace   goals on the left, each cut into tasks; a live timeline of
+//	               what is happening on the right; a prompt at the bottom
 //	2  Providers   the connected AI services, today's spending against the cap,
 //	               and a key to connect another
 //	3  Projects    switch between projects, and make invite links for others
@@ -13,8 +13,12 @@
 //	               each other; p picks one project or all, r replays the
 //	               recent past at 1x, 5x or 20x
 //
-// In the workspace just type: the prompt is always ready, Enter sends it as a
-// new goal, the arrow keys pick a goal to look at. On the other views q quits.
+// Before anything has been asked for, the workspace is the home canvas: the
+// block wordmark, one composer, three ways to start, and what Atrui is
+// spending. In the workspace just type: the prompt is always ready, Enter
+// sends it as a new goal, the arrow keys pick a goal to look at. Typing @
+// opens the file picker and typing / opens the command menu, both above the
+// composer. ctrl+d unfolds the raw text and the change behind a step.
 //
 // The package knows nothing about pools, tickets or git. The program that uses
 // it supplies a Source and the screen draws whatever the Source reports, which
@@ -43,6 +47,8 @@ type Source interface {
 	//
 	//	goal [@project] <what to build>    start a new goal
 	//	share viewer|collaborator          make an invite link (the line is the link)
+	//	budget <project> <dollars>         change a project's daily cap
+	//	project list|add|remove            manage the registered projects
 	Submit(ctx context.Context, command string) (string, error)
 }
 
@@ -51,6 +57,21 @@ type Source interface {
 // screen steps aside while it runs and comes back after.
 type Connector interface {
 	ConnectCommand() *exec.Cmd
+}
+
+// FileLister is an optional extra for a Source: the project's files, so the
+// @ picker can offer them while a goal is typed. Paths are relative to the
+// project and use forward slashes. Without it the picker says so and the
+// person types the path instead.
+type FileLister interface {
+	Files(ctx context.Context) ([]string, error)
+}
+
+// Differ is an optional extra for a Source: the change a commit made, as
+// plain unified-diff text. The timeline shows it, colourised, behind ctrl+d.
+// Without it a step still shows its plain sentence and its raw detail.
+type Differ interface {
+	Diff(ctx context.Context, commit string) (string, error)
 }
 
 // New returns the screen's model. Tests use it directly; Run wraps it.
