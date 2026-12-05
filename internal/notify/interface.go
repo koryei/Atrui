@@ -33,6 +33,9 @@ const (
 	// KindRunaway means the safety limit stopped an agent run that used too
 	// many turns or too much money. It is informational: nobody has to reply.
 	KindRunaway AlertKind = "runaway_run"
+	// KindWaste means a large share of what was spent recently bought nothing
+	// that merged. It is informational: nobody has to reply.
+	KindWaste AlertKind = "waste_alert"
 )
 
 // Alert is a request for human attention.
