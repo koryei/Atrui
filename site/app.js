@@ -247,7 +247,7 @@
   }
 
   function finishScene1() {
-    if (typed) typed.textContent = "add a usage dashboard with daily totals";
+    if (typed) typed.textContent = "add a usage dashboard";
     FEED_LINES.forEach(addFeedLine);
     tasks.forEach((task) => {
       task.dataset.state = "done";
@@ -264,7 +264,7 @@
       return;
     }
 
-    typeInto(typed, "add a usage dashboard with daily totals", 26);
+    typeInto(typed, "add a usage dashboard", 26);
 
     at(1350, () => prompt && prompt.classList.add("is-sending"));
     at(1550, () => {
