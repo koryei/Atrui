@@ -11,28 +11,11 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// The colours are the Obsidian Forge tokens from BRAND_KIT.md. Amber marks what
-// is selected or in progress, emerald what passed, cyan agents working
-// together, and crimson what needs a person. The light-background values are
-// darker versions of the same hues so text stays readable there. Everything
-// else is the terminal's own text, and with NO_COLOR the symbols alone carry
-// the meaning.
-var (
-	amber   = lipgloss.AdaptiveColor{Light: "#b45309", Dark: "#F59E0B"}
-	emerald = lipgloss.AdaptiveColor{Light: "#047857", Dark: "#10B981"}
-	cyan    = lipgloss.AdaptiveColor{Light: "#0369a1", Dark: "#38BDF8"}
-	crimson = lipgloss.AdaptiveColor{Light: "#b91c1c", Dark: "#EF4444"}
-
-	boldStyle    = lipgloss.NewStyle().Bold(true)
-	mutedStyle   = lipgloss.NewStyle().Faint(true)
-	amberStyle   = lipgloss.NewStyle().Foreground(amber)
-	emeraldStyle = lipgloss.NewStyle().Foreground(emerald)
-	cyanStyle    = lipgloss.NewStyle().Foreground(cyan)
-	crimsonStyle = lipgloss.NewStyle().Foreground(crimson)
-)
-
 const (
-	wideFrom    = 96 // from this width the workspace shows two columns
+	// compactFrom is the width below which the workspace stacks its two panes
+	// instead of putting them side by side.
+	compactFrom = 90
+	// threadsWide is the goals pane's width when the two panes sit side by side.
 	threadsWide = 36
 )
 
@@ -52,18 +35,21 @@ func run(ctx context.Context, src Source, in io.Reader, out io.Writer) error {
 }
 
 func (m model) View() string {
-	body := m.body()
-	if !m.loaded {
-		body = mutedStyle.Render("Loading…")
-	} else if m.loadErr != nil {
-		body = crimsonStyle.Render("✗ ") + "Atrui cannot read its status right now. It keeps trying; press ctrl+d for details."
-		if m.details {
-			body += "\n\n" + mutedStyle.Render(clip(strings.Join(strings.Fields(m.loadErr.Error()), " "), m.width-4))
-		}
-	}
 	// The body gets whatever height the header, prompt and footer leave.
 	bottom := m.bottom()
 	room := max(m.height-lipgloss.Height(m.header())-lipgloss.Height(bottom)-1, 3)
+	var body string
+	switch {
+	case !m.loaded:
+		body = mutedStyle.Render("Loading…")
+	case m.loadErr != nil:
+		body = crimsonStyle.Render("✗ ") + "Atrui cannot read its status right now. It keeps trying; press ctrl+d for details."
+		if m.details {
+			body += "\n\n" + mutedStyle.Render(clip(oneLine(m.loadErr.Error()), m.width-4))
+		}
+	default:
+		body = m.body(room)
+	}
 	// Whatever is too wide or too tall is cut rather than wrapped, so a narrow
 	// terminal never scrolls sideways or pushes the prompt off the screen.
 	body = lipgloss.NewStyle().Height(room).MaxHeight(room).MaxWidth(m.width).Render(body)
@@ -116,12 +102,16 @@ func (m model) spend() (spent, cap float64) {
 	return spent, cap
 }
 
-// bottom is everything under the body: the prompt (workspace only), the
+// bottom is everything under the body: the popover and the prompt (workspace
+// only, and not on the home canvas, which carries its own composer), the
 // answer to the last action, and the keys that work right now.
 func (m model) bottom() string {
 	var lines []string
-	if m.view == viewWorkspace {
-		lines = append(lines, m.promptBox())
+	if m.view == viewWorkspace && !m.homeShown() {
+		if pop := m.popoverView(m.width); pop != "" {
+			lines = append(lines, pop)
+		}
+		lines = append(lines, m.composer(m.width))
 	}
 	if m.flash != "" {
 		mark := emeraldStyle.Render("✓ ")
@@ -130,10 +120,10 @@ func (m model) bottom() string {
 		}
 		lines = append(lines, clip(mark+m.flash, m.width))
 		if m.details && m.flashRaw != "" {
-			lines = append(lines, mutedStyle.Render(clip("  "+strings.Join(strings.Fields(m.flashRaw), " "), m.width)))
+			lines = append(lines, mutedStyle.Render(clip("  "+oneLine(m.flashRaw), m.width)))
 		}
 	}
-	lines = append(lines, mutedStyle.Width(m.width).Render(m.help()))
+	lines = append(lines, mutedStyle.Render(clip(m.help(), m.width)))
 	lines = append(lines, mutedStyle.Render(creditLine(m.width)))
 	return strings.Join(lines, "\n")
 }
@@ -161,7 +151,22 @@ func creditLine(width int) string {
 func (m model) help() string {
 	switch m.view {
 	case viewWorkspace:
-		return "enter send   @file or a link attaches it   ↑↓ pick a goal   ctrl+d details   tab next view   ctrl+c quit"
+		if m.homeShown() {
+			switch {
+			case m.width >= 100:
+				return "↑↓ pick a starter, enter to use it   @file   / commands   tab next view   ctrl+c quit"
+			case m.width >= 70:
+				return "↑↓ pick a starter   @file   / commands   tab next view   ctrl+c quit"
+			}
+			return "↑↓ starter   @file   / commands   tab   ctrl+c quit"
+		}
+		switch {
+		case m.width >= 100:
+			return "enter send   @file or / commands   ↑↓ pick a goal   ctrl+d details   tab next view   ctrl+c quit"
+		case m.width >= 80:
+			return "enter send   @file or / commands   ctrl+d details   tab next view   ctrl+c quit"
+		}
+		return "enter send   @file   / commands   ctrl+d   tab   ctrl+c quit"
 	case viewProviders:
 		return "+ connect a provider   1 2 3 4 or tab: switch   q quit"
 	case viewSwarm:
@@ -170,9 +175,10 @@ func (m model) help() string {
 	return "↑↓ choose   enter work on it   s share (look only)   a share (can add goals)   q quit"
 }
 
-// promptBox is the big input at the bottom of the workspace.
-func (m model) promptBox() string {
-	inner := m.width - 4
+// composer is the prompt input: the placeholder when it is empty, otherwise
+// what is typed with the cursor at the end.
+func (m model) composer(width int) string {
+	inner := max(width-3, 8)
 	text := amberStyle.Render("› ")
 	if m.prompt == "" {
 		text += mutedStyle.Render("What do you want to build?")
@@ -184,16 +190,12 @@ func (m model) promptBox() string {
 		}
 		text += string(r) + amberStyle.Render("▏")
 	}
-	return lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(amber).
-		Width(m.width - 2).
-		Render(text)
+	return cardBox(clip(text, inner), width)
 }
 
-// ---- the three views -----------------------------------------------------
+// ---- the four views ------------------------------------------------------
 
-func (m model) body() string {
+func (m model) body(room int) string {
 	switch m.view {
 	case viewProviders:
 		return m.providersView()
@@ -202,65 +204,56 @@ func (m model) body() string {
 	case viewSwarm:
 		return m.swarmView()
 	}
-	return m.workspaceView()
+	return m.workspaceView(room)
 }
 
-func (m model) workspaceView() string {
-	if m.width < wideFrom {
-		return m.threadsColumn(m.width) + "\n\n" + m.feedColumn(m.width)
+// workspaceView is the two-pane workspace: the goals on the left, the
+// timeline on the right, and one column when the terminal is narrow.
+func (m model) workspaceView(room int) string {
+	if m.homeShown() {
+		return m.home(room)
 	}
-	left := lipgloss.NewStyle().Width(threadsWide).Render(m.threadsColumn(threadsWide))
-	right := m.feedColumn(m.width - threadsWide - 4)
-	return lipgloss.JoinHorizontal(lipgloss.Top, left, "    ", right)
+	if m.width < compactFrom {
+		goalsH := min(max(room/3, 5), 9)
+		feedH := max(room-goalsH-1, 4)
+		return paneBox(m.threadsColumn(m.width-2, goalsH-2), m.width, goalsH, m.focus() == focusGoals) + "\n" +
+			paneBox(m.feedColumn(m.width-2, feedH-2), m.width, feedH, m.focus() == focusFeed)
+	}
+	rightW := m.width - threadsWide - 1
+	return lipgloss.JoinHorizontal(lipgloss.Top,
+		paneBox(m.threadsColumn(threadsWide-2, room-2), threadsWide, room, m.focus() == focusGoals),
+		" ",
+		paneBox(m.feedColumn(rightW-2, room-2), rightW, room, m.focus() == focusFeed),
+	)
 }
 
 // threadsColumn lists the goals, and under the selected goal its tasks. The
 // vertical line beside the tasks is the spine: each task hangs off it with a
 // symbol for how far along it is.
-func (m model) threadsColumn(width int) string {
-	var b strings.Builder
-	b.WriteString(mutedStyle.Render("Goals") + "\n")
+func (m model) threadsColumn(width, height int) string {
+	lines := []string{mutedStyle.Render("Goals")}
 	threads := m.threads()
 	if len(threads) == 0 {
-		b.WriteString("\nNothing here yet.\n")
-		b.WriteString(mutedStyle.Render("Type a goal below and press enter."))
-		return b.String()
+		lines = append(lines, "", "Nothing here yet.", mutedStyle.Render("Type a goal below and press enter."))
+		return strings.Join(lines, "\n")
 	}
 	for i, t := range threads {
-		marker := "  "
-		title := clip(t.Title, width-4)
+		marker, title := "  ", clip(t.Title, width-4)
 		if i == m.thread {
 			marker, title = amberStyle.Render("› "), boldStyle.Render(title)
 		}
-		b.WriteString(marker + threadGlyph(t.State) + " " + title + "\n")
+		lines = append(lines, marker+threadGlyph(t.State)+" "+title)
 		if i != m.thread {
 			continue
 		}
 		for _, task := range t.Tasks {
-			b.WriteString("  " + mutedStyle.Render("│ ") + taskGlyph(task.State) + " " + clip(task.Title, width-8) + "\n")
+			lines = append(lines, "  "+mutedStyle.Render("│ ")+taskGlyph(task.State)+" "+clip(task.Title, width-8))
 		}
 		if len(t.Tasks) == 0 {
-			b.WriteString("  " + mutedStyle.Render("│ "+stateWords(t.State)) + "\n")
+			lines = append(lines, "  "+mutedStyle.Render("│ "+stateWords(t.State)))
 		}
 	}
-	return b.String()
-}
-
-// feedColumn is the live feed: one plain sentence per line, newest first.
-func (m model) feedColumn(width int) string {
-	var b strings.Builder
-	b.WriteString(mutedStyle.Render("What is happening") + "\n")
-	if len(m.status.Activity) == 0 {
-		b.WriteString("\n" + mutedStyle.Render("Quiet for now."))
-		return b.String()
-	}
-	for _, a := range m.status.Activity {
-		b.WriteString(mutedStyle.Render(a.At.Local().Format("15:04")) + " " + activityGlyph(a.Kind) + " " + clip(a.Text, width-8) + "\n")
-		if m.details && a.Detail != "" {
-			b.WriteString("      " + mutedStyle.Render(clip(strings.Join(strings.Fields(a.Detail), " "), width-8)) + "\n")
-		}
-	}
-	return b.String()
+	return strings.Join(lines[:min(len(lines), max(height, 1))], "\n")
 }
 
 func (m model) providersView() string {
@@ -308,8 +301,7 @@ func (m model) projectsView() string {
 		b.WriteString("This is a single project. Add more with `atrui project add <folder>`.\n")
 	}
 	for i, p := range m.status.Projects {
-		marker := "  "
-		name := p.Name
+		marker, name := "  ", p.Name
 		if i == m.project {
 			marker, name = amberStyle.Render("› "), boldStyle.Render(p.Name)
 		}
