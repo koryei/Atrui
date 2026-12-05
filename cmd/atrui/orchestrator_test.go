@@ -29,14 +29,24 @@ type fakeAgent struct {
 	calls []harness.Request
 	// act runs on every call; n counts calls from 1.
 	act func(n int, req harness.Request) (harness.Result, error)
+	// ask answers questions put to the orchestrator; nil refuses them.
+	ask       func(q harness.Question) (harness.Answer, error)
+	questions []harness.Question
 }
 
 func (f *fakeAgent) Agents() []harness.Agent {
 	return []harness.Agent{harness.AgentCodex, harness.AgentClaude}
 }
 
-func (f *fakeAgent) Ask(context.Context, harness.Question) (harness.Answer, error) {
-	return harness.Answer{}, harness.ErrCannotAsk
+func (f *fakeAgent) Ask(_ context.Context, q harness.Question) (harness.Answer, error) {
+	f.mu.Lock()
+	f.questions = append(f.questions, q)
+	reply := f.ask
+	f.mu.Unlock()
+	if reply == nil {
+		return harness.Answer{}, harness.ErrCannotAsk
+	}
+	return reply(q)
 }
 
 func (f *fakeAgent) ExecuteTicket(_ context.Context, req harness.Request) (harness.Result, error) {

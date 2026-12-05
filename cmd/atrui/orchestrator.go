@@ -133,6 +133,9 @@ type orchestrator struct {
 
 	replies replyTracker
 
+	// breaker pauses a goal whose first tasks fail the same way.
+	breaker goalBreaker
+
 	// failures remembers what each ticket's last failed attempt looked like.
 	failures failureMemory
 

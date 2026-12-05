@@ -32,6 +32,9 @@ type goalRecord struct {
 	State   string    `json:"state"`
 	Tasks   int       `json:"tasks,omitempty"`
 	Error   string    `json:"error,omitempty"`
+	// Checks lists what only a person can check for this goal (a real outside
+	// service, a real device). They are never given to an agent.
+	Checks []string `json:"checks,omitempty"`
 
 	// Completed is when the last of the goal's tasks was merged.
 	Completed time.Time `json:"completed,omitzero"`

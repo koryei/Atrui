@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -53,16 +54,40 @@ func (o *orchestrator) sliceGoal(ctx context.Context, thread, question string, d
 const sliceInstructions = `You are the orchestrator. Cut the goal into small tickets, each touching one or two files.
 Use the project's existing files and folders where they fit, and any attached reference material.
 Reply with one line per ticket and nothing else: NEW_TICKET: <title> | <file1,file2>
-Put interface files first, so workers can build on them.`
+Put interface files first, so workers can build on them.` + "\n" + provableRule
 
 // askParticle puts a question to the orchestrator. Tickets it asks for are
 // added to the board under thread (empty for a worker's question) and their ids
 // are returned.
 func (o *orchestrator) askParticle(ctx context.Context, ticketID, thread, instructions, question string, defaults ticketDefaults) (string, []string, error) {
+	return o.ask(ctx, askSpec{
+		ticketID: ticketID, thread: thread, instructions: instructions, question: question, defaults: defaults,
+		tier: pool.TierVolume, model: "particle",
+	})
+}
+
+// askSpec says who is asking what, of which tier of model.
+type askSpec struct {
+	ticketID, thread, instructions, question string
+	defaults                                 ticketDefaults
+	tier                                     pool.Tier
+	// model, when set, only accepts accounts whose model contains this text.
+	model string
+	// maxCostUSD and maxAnswerTokens cap the answer; zero keeps the defaults.
+	maxCostUSD      float64
+	maxAnswerTokens int
+	// maxTickets limits how many NEW_TICKET lines are acted on; zero is no limit.
+	maxTickets int
+}
+
+// ask puts a question to an account of the chosen tier and queues any tickets
+// the answer asks for.
+func (o *orchestrator) ask(ctx context.Context, spec askSpec) (string, []string, error) {
+	ticketID, thread, instructions, question, defaults := spec.ticketID, spec.thread, spec.instructions, spec.question, spec.defaults
 	ctx, cancel := context.WithTimeout(ctx, askTimeout)
 	defer cancel()
 
-	route := pool.Route{TicketID: o.ledgerTicket("ask-" + ticketID), Role: pool.RoleOrchestrator, Force: pool.TierVolume, Model: "particle"}
+	route := pool.Route{TicketID: o.ledgerTicket("ask-" + ticketID), Role: pool.RoleOrchestrator, Force: spec.tier, Model: spec.model}
 	lease, err := o.pool.AcquireAccount(route)
 	if err != nil {
 		return "", nil, errors.New("no orchestrator account is free right now; carry on with your best guess")
@@ -76,6 +101,7 @@ func (o *orchestrator) askParticle(ctx context.Context, ticketID, thread, instru
 	q := harness.Question{
 		Agent: harness.AgentGateway, Text: question, Context: instructions,
 		Endpoint: creds.Endpoint, APIKey: creds.APIKey, Model: creds.Model,
+		MaxCostUSD: spec.maxCostUSD, MaxAnswerTokens: spec.maxAnswerTokens,
 	}
 	if lease.Account.ProviderType == pool.ProviderAgentRun {
 		q.Agent = harness.AgentAgentRun
@@ -90,13 +116,14 @@ func (o *orchestrator) askParticle(ctx context.Context, ticketID, thread, instru
 	case ans.RateLimited || ans.BudgetExhausted:
 		return "", nil, errors.New("the orchestrator account is resting; carry on with your best guess")
 	}
-	text, queued := o.applyAnswer(ticketID, thread, defaults, ans.Text)
+	text, queued := o.applyAnswer(ticketID, thread, defaults, limitTickets(ans.Text, spec.maxTickets))
 	return text, queued, nil
 }
 
 // applyAnswer adds the prerequisite tickets named in an answer and returns
 // the answer with those lines replaced by a note.
 func (o *orchestrator) applyAnswer(asker, thread string, defaults ticketDefaults, text string) (string, []string) {
+	text, checks := splitPersonChecks(text)
 	var kept, queued []string
 	for i, line := range strings.Split(text, "\n") {
 		rest, found := strings.CutPrefix(strings.TrimSpace(line), newTicketMarker)
@@ -105,6 +132,13 @@ func (o *orchestrator) applyAnswer(asker, thread string, defaults ticketDefaults
 			continue
 		}
 		title, files, _ := strings.Cut(rest, "|")
+		if thread != "" && needsPerson(title) {
+			// A task that asks an agent to prove something live can never pass
+			// its gate; it goes on the person's list instead of the queue.
+			checks = append(checks, strings.TrimSpace(title))
+			kept = append(kept, "(left for a person: "+strings.TrimSpace(title)+")")
+			continue
+		}
 		t := blackboard.Ticket{
 			ID: fmt.Sprintf("%s-%d-%d", asker, i+1, time.Now().Unix()), Title: strings.TrimSpace(title),
 			Role: "dev", FileScope: splitFiles(files), Thread: thread,
@@ -117,7 +151,33 @@ func (o *orchestrator) applyAnswer(asker, thread string, defaults ticketDefaults
 		queued = append(queued, t.ID)
 		kept = append(kept, "(queued prerequisite ticket "+t.ID+": "+t.Title+")")
 	}
+	if thread != "" {
+		o.addChecks(thread, checks)
+	}
 	return strings.TrimSpace(strings.Join(kept, "\n")), queued
+}
+
+// addChecks puts things only a person can check on the goal's list and tells
+// the feed about each, once.
+func (o *orchestrator) addChecks(thread string, checks []string) {
+	if len(checks) == 0 {
+		return
+	}
+	var fresh []string
+	_, err := newGoalLog(o.repo).update(thread, func(r *goalRecord) {
+		for _, c := range checks {
+			if !slices.Contains(r.Checks, c) {
+				r.Checks = append(r.Checks, c)
+				fresh = append(fresh, c)
+			}
+		}
+	})
+	if err != nil {
+		fresh = checks // an unknown goal: still tell the person
+	}
+	for _, c := range fresh {
+		o.publish(eventGoalChecklist, "", c, map[string]any{"thread": thread})
+	}
 }
 
 func splitFiles(list string) []string {
@@ -128,4 +188,23 @@ func splitFiles(list string) []string {
 		}
 	}
 	return files
+}
+
+// limitTickets drops every NEW_TICKET line after the first max of them (all are
+// kept when max is zero), so a question that should add one task cannot add many.
+func limitTickets(answer string, max int) string {
+	if max <= 0 {
+		return answer
+	}
+	var kept []string
+	seen := 0
+	for _, line := range strings.Split(answer, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), newTicketMarker) {
+			if seen++; seen > max {
+				continue
+			}
+		}
+		kept = append(kept, line)
+	}
+	return strings.Join(kept, "\n")
 }
