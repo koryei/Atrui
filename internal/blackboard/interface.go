@@ -332,3 +332,8 @@ func ClassifyFailure(err error, agentWords, previous string) Failure {
 // that names a failed test wins, then one that mentions an error, and
 // otherwise the last line with any words in it. It returns "" for empty output.
 func TellingLine(output string) string { return tellingLine(output) }
+
+// SignatureOfNote returns the Signature of the failure that a ticket's Note
+// describes, or "" when the note holds none. It lets a repeated failure be
+// spotted even after the program has restarted.
+func SignatureOfNote(note string) string { return signatureOfNote(note) }
