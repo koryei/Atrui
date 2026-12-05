@@ -278,7 +278,7 @@ connect:
 - **AgentRun Cloud**: one or more API keys, pay per run.
 - **OpenAI**: a ChatGPT plan through Codex, or an API key.
 - **Anthropic**: a Claude plan through Claude Code, or an API key.
-- **Any OpenAI-compatible service**: OpenRouter, DeepSeek, a local Ollama, and
+- **Any OpenAI-compatible service**: OpenRouter, DeepSeek, Mistral, a local Ollama, and
   so on.
 
 Keys are saved in `.env`, which only you can read and which is kept out of git.

@@ -29,7 +29,7 @@ func catalog() []Provider {
 		},
 		{
 			Kind: Gateway, Name: "Any OpenAI-compatible gateway",
-			Blurb:   "OpenRouter, DeepSeek, a local Ollama, or any server that speaks the OpenAI protocol.",
+			Blurb:   "OpenRouter, DeepSeek, Mistral, a local Ollama, or any server that speaks the OpenAI protocol.",
 			UsesKey: true, AsksAddress: true, AsksModel: true,
 		},
 	}

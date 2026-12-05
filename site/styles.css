@@ -502,7 +502,7 @@ svg {
   display: flex;
   flex-wrap: wrap;
   gap: calc(var(--u) * 8) calc(var(--u) * 18);
-  max-width: 100%;
+  max-width: calc(var(--u) * 400);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -2602,6 +2602,11 @@ svg {
   }
 
   .brand .badge {
+    display: none;
+  }
+
+  /* The GitHub link stays; the remote-access link is on the page's button. */
+  .nav-link:not(.nav-gh) {
     display: none;
   }
 }
