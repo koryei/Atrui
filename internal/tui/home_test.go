@@ -212,7 +212,7 @@ func TestTypingSlashOpensTheCommandMenuWithShortcuts(t *testing.T) {
 	m := loaded(t, &fakeSource{status: sample()})
 	m = typeAndRun(t, m, "/")
 	view := m.View()
-	for _, want := range []string{"Commands", "/goal", "/connect", "/budget", "ctrl+d", "ctrl+c"} {
+	for _, want := range []string{"Commands", "/new", "/connect", "/projects", "/swarm", "/share", "/budget", "/rollback", "/update", "ctrl+d", "ctrl+c"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("the command menu lacks %q:\n%s", want, view)
 		}

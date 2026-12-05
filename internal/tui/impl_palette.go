@@ -58,16 +58,23 @@ type command struct {
 	name     string
 	about    string
 	shortcut string
-	// takesArg adds a space after the name when it is inserted.
+	// takesArg adds a space after the name when it is inserted, because the
+	// command is not finished until something is typed after it.
 	takesArg bool
 }
 
+// commands is every action the menu offers, in the order they are worth
+// learning. The order is deliberate: the first three are what a new person
+// needs, and the rest are what they reach for once the first goal is running.
 var commands = []command{
-	{"goal", "start a new goal", "enter", true},
-	{"connect", "connect a provider", "+", false},
-	{"share", "make an invite link", "s a", true},
-	{"budget", "change a project's daily cap", "b", true},
-	{"project", "list, add or remove projects", "3", true},
+	{"new", "start a new goal", "enter", true},
+	{"connect", "connect or manage AI providers and keys", "+", false},
+	{"projects", "switch or add a project", "3", false},
+	{"swarm", "open the live swarm theater", "4", false},
+	{"share", "make a remote or collaborator link", "s a", true},
+	{"budget", "adjust a project's daily spending cap", "ctrl+b", true},
+	{"rollback", "undo the selected goal's changes", "", false},
+	{"update", "check for and install the latest Atrui", "", false},
 	{"details", "show raw text and diffs", "ctrl+d", false},
 	{"clear", "clear the prompt", "ctrl+u", false},
 	{"quit", "quit Atrui", "ctrl+c", false},
