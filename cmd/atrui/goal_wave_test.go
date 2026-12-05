@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/koryei/atrui/internal/bus"
 	"github.com/koryei/atrui/internal/web"
 )
 
@@ -81,5 +82,25 @@ func TestTheThreadViewCarriesTheProgressLine(t *testing.T) {
 	views := buildThreads("demo", []goalRecord{g}, nil, nil)
 	if len(views) != 1 || views[0].Wave != 3 || !strings.Contains(views[0].Progress, "Auditing") {
 		t.Errorf("views = %+v", views)
+	}
+}
+
+func TestTheFeedTellsEachStepOfTheWaveLoopInPlainWords(t *testing.T) {
+	cases := []struct {
+		ev   bus.Event
+		kind string
+		want string
+	}{
+		{bus.Event{Type: eventGoalWave, Message: "Wave 2: 3 more tasks to close the gaps (the audit found gaps)"}, kindPlan, "Wave 2: 3 more tasks"},
+		{bus.Event{Type: eventGoalAudit, Message: "Wave 2 is done: checking what is still missing"}, kindPlan, "checking what is still missing"},
+		{bus.Event{Type: eventGoalWaiting, Message: "Paused: today's budget is used up. It continues by itself."}, kindPlan, "continues by itself"},
+		{bus.Event{Type: eventGoalStalled, Message: "Stopped: the same tasks keep coming back"}, kindProblem, "Stopped"},
+		{bus.Event{Type: bus.EventGoalCompleted, Message: "Build a shop"}, kindPlan, "Finished and checked: “Build a shop”"},
+	}
+	for _, c := range cases {
+		line, ok := describeEvent(c.ev, func(string) string { return "" })
+		if !ok || line.Kind != c.kind || !strings.Contains(line.Text, c.want) {
+			t.Errorf("%s -> %+v (shown %v), want %s containing %q", c.ev.Type, line, ok, c.kind, c.want)
+		}
 	}
 }
