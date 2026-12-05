@@ -51,6 +51,8 @@ func describeEvent(ev bus.Event, titleOf func(ticket string) string) (web.Activi
 		}
 	case eventGoalFailed:
 		line.Kind, line.Text = kindProblem, "Could not plan that goal. "+ev.Message
+		// The provider's own words, for ctrl+d and for `atrui doctor`.
+		line.Detail = detailOf(dataString(ev, "detail"))
 	case bus.EventTicketStarted:
 		line.Kind, line.Text = kindWork, "Building "+quote(title)
 	case bus.EventTicketMerged:

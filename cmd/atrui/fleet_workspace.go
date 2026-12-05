@@ -158,7 +158,10 @@ func (sw *fleet) plan(run *projectRun, log *goalLog, rec goalRecord, text string
 	switch {
 	case err != nil:
 		rec.State, rec.Error = goalFailed, plainPlanError(err)
-		run.orch.publish(eventGoalFailed, "", rec.Error, map[string]any{"thread": rec.ID})
+		// The friendly sentence hides what really went wrong, so the raw error
+		// is kept in the log and in the event's details.
+		run.orch.logf("goal %s could not be planned: %v", rec.ID, err)
+		run.orch.publish(eventGoalFailed, "", rec.Error, map[string]any{"thread": rec.ID, "detail": err.Error()})
 	case len(ids) == 0:
 		rec.State, rec.Error = goalFailed, "The planner did not suggest any tasks. Try describing the goal in a little more detail."
 		run.orch.publish(eventGoalFailed, "", rec.Error, map[string]any{"thread": rec.ID})
@@ -182,7 +185,7 @@ func plainPlanError(err error) string {
 	case errors.Is(err, context.DeadlineExceeded):
 		return "Planning took too long. Try again."
 	}
-	return "The planner could not answer. Check your provider with `atrui connect`."
+	return "The planner could not answer. Run `atrui doctor` to see exactly what your provider said, or `atrui connect` to change it."
 }
 
 func (sw *fleet) projectFor(name string) (*projectRun, error) {
