@@ -99,7 +99,7 @@ func (a *agentRunAdapter) Ask(ctx context.Context, q Question) (Answer, error) {
 	if err != nil {
 		return Answer{}, err
 	}
-	answer := Answer{Usage: res.Usage, CostUSD: res.CostUSD, RateLimited: res.RateLimited, BudgetExhausted: res.BudgetExhausted}
+	answer := Answer{Usage: res.Usage, CostUSD: res.CostUSD, RateLimited: res.RateLimited, BudgetExhausted: res.BudgetExhausted, ChargePending: res.ChargePending}
 	if res.Success {
 		answer.Text = strings.TrimSpace(res.Output)
 	} else if !res.RateLimited && !res.BudgetExhausted {

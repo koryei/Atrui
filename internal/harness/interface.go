@@ -309,6 +309,10 @@ type Answer struct {
 	// can try another account.
 	RateLimited     bool
 	BudgetExhausted bool
+	// ChargePending means AgentRun had not yet settled the real charge when
+	// the answer came back, so CostUSD is the amount held (the run's whole
+	// cap), not what the answer cost.
+	ChargePending bool
 }
 
 // Asker is implemented by adapters that can answer a single Question.
