@@ -75,6 +75,21 @@ type Checker interface {
 	Latest(ctx context.Context) (Release, error)
 }
 
+// HeadChecker is a Checker that can also say which commit the main branch is
+// at. It is how a build made from source (which has no release number) learns
+// whether it is behind. The GitHub checker implements it; callers ask with a
+// type assertion, so a simple stand-in Checker does not have to.
+type HeadChecker interface {
+	// Head returns the full commit hash at the tip of the main branch.
+	Head(ctx context.Context) (string, error)
+}
+
+// SameCommit reports whether two commit hashes name the same commit. Either
+// may be abbreviated (a build records twelve characters, GitHub sends forty),
+// but both must be at least seven long, so an empty or tiny string never
+// counts as a match.
+func SameCommit(a, b string) bool { return sameCommit(a, b) }
+
 // Cache is the remembered answer of the last check.
 type Cache struct {
 	// CheckedAt is when the check ran, so a caller can decide it is still

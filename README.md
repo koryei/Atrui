@@ -331,6 +331,7 @@ atrui share        make a link for a teammate
 atrui relay        open your dashboard from anywhere, with no port opened
 atrui status       a short summary, without the full screen
 atrui project      work on several projects at once
+atrui version      which Atrui is this?
 atrui update       install the newest Atrui
 atrui uninstall    remove Atrui from this computer
 atrui help         every command
@@ -340,6 +341,16 @@ Start it without the full screen (for logs and servers) with
 `atrui start --headless`.
 
 ## Updating and removing
+
+`atrui version` says which Atrui you have: a release number, or, for a build made
+from source, the commit it was built from. `atrui update --check` then says
+whether something newer exists (a newer release, or newer code on `main` when
+there is no release yet). To be sure you are current, run both:
+
+```bash
+atrui version
+atrui update --check
+```
 
 `atrui update` installs the newest version. It replaces the program in one
 step, so an interrupted update never leaves a half-written file behind, and it
