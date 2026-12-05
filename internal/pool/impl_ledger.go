@@ -306,7 +306,7 @@ type spendSummary struct {
 	// in flight and parked runs waiting for their real charge.
 	heldTodayMicro int64
 	requestsToday  int
-	firstDay               string // empty when nothing was ever recorded
+	firstDay       string // empty when nothing was ever recorded
 	// tierToday is today's spending on each tier, in micro-dollars.
 	tierToday map[Tier]int64
 }
