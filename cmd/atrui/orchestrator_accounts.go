@@ -225,6 +225,11 @@ func (r *ticketRun) accountRequest(limits harness.Limits) (harness.Request, erro
 	accountID := lease.Account.ID
 
 	if lease.Account.ProviderType == pool.ProviderAgentRun {
+		if o.cfg.ProjectBrief != "" {
+			// AgentRun runs do not see the gateway's frozen prefix, so the
+			// agent is told what the project is for in its own instructions.
+			req.Prompt = "About this project:\n" + o.cfg.ProjectBrief + "\n\n" + req.Prompt
+		}
 		req.Agent = harness.AgentAgentRun
 		req.RunMeter = ledgerRunMeter{ledger: o.pool, accountID: accountID, ticketID: r.route.TicketID, tier: lease.Tier}
 		// AgentRun is told to stop at this much. The roster may set a smaller

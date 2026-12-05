@@ -369,6 +369,9 @@ func (m model) projectsView() string {
 			line += emeraldStyle.Render("  ● new goals go here")
 		}
 		b.WriteString(clip(line, m.width) + "\n")
+		if p.Purpose != "" {
+			b.WriteString("    " + clip(p.Purpose, m.width-4) + "\n")
+		}
 		b.WriteString("    " + mutedStyle.Render(clip(note, m.width-4)) + "\n")
 	}
 	b.WriteString("\n" + mutedStyle.Render("Share") + "\n")
