@@ -36,6 +36,9 @@ type ticketRun struct {
 	// failedCheck is the agent's last unfixed failing check, if any. A merge
 	// is refused while it is set.
 	failedCheck string
+	// lessonSig is the lesson written for this ticket's latest failure, so
+	// that what later helps can be written next to it.
+	lessonSig string
 	// agentNote is what the agent run reported when it finished: how many files
 	// came back, and its own closing words. It is shown when the work then fails
 	// to merge, so a person can see what the agent did.
@@ -179,7 +182,7 @@ func (r *ticketRun) request() harness.Request {
 	req := harness.Request{
 		TicketID: r.ticket.ID,
 		Title:    r.ticket.Title,
-		Prompt:   buildPrompt(r.ticket),
+		Prompt:   r.taskPrompt(),
 		Agent:    harness.Agent(r.seat.Provider),
 		WorkDir:  r.env.Path,
 		SeatID:   r.seat.ID,
@@ -320,6 +323,7 @@ func (r *ticketRun) fail(reason error) {
 	attempts := o.attemptsOf(t.ID)
 	failure := blackboard.ClassifyFailure(reason, r.agentNote, o.previousSignature(t, attempts))
 	o.failures.remember(t.ID, failure.Signature)
+	r.learn(failure, reason)
 	if failure.Kind.Stops() {
 		// Another try cannot change the answer: say so and stop spending.
 		r.stopRetrying(failure.Kind, explainStop(failure.Kind, reason, r.agentNote))
