@@ -56,6 +56,20 @@ Use the project's existing files and folders where they fit, and any attached re
 Reply with one line per ticket and nothing else: NEW_TICKET: <title> | <file1,file2>
 Put interface files first, so workers can build on them.` + "\n" + provableRule
 
+// planGoal asks the orchestrator to cut a goal into tasks, like sliceGoal, but
+// returns the tasks instead of queueing them. The caller queues them once the
+// project's tests are known to pass, so the plan can be made while those tests
+// run without any task starting early.
+func (o *orchestrator) planGoal(ctx context.Context, thread, question string, defaults ticketDefaults) ([]blackboard.Ticket, error) {
+	var tasks []blackboard.Ticket
+	_, _, err := o.ask(ctx, askSpec{
+		ticketID: thread, thread: thread, instructions: sliceInstructions, question: question, defaults: defaults,
+		tier: pool.TierVolume, model: "particle",
+		sink: func(t blackboard.Ticket) error { tasks = append(tasks, t); return nil },
+	})
+	return tasks, err
+}
+
 // askParticle puts a question to the orchestrator. Tickets it asks for are
 // added to the board under thread (empty for a worker's question) and their ids
 // are returned.
@@ -78,6 +92,10 @@ type askSpec struct {
 	maxAnswerTokens int
 	// maxTickets limits how many NEW_TICKET lines are acted on; zero is no limit.
 	maxTickets int
+	// sink receives each task the answer asks for. Nil puts it on the board at
+	// once; a goal's plan collects them instead, so that none is queued before
+	// the project's tests are known to pass.
+	sink func(blackboard.Ticket) error
 }
 
 // ask puts a question to an account of the chosen tier and queues any tickets
@@ -116,13 +134,22 @@ func (o *orchestrator) ask(ctx context.Context, spec askSpec) (string, []string,
 	case ans.RateLimited || ans.BudgetExhausted:
 		return "", nil, errors.New("the orchestrator account is resting; carry on with your best guess")
 	}
-	text, queued := o.applyAnswer(ticketID, thread, defaults, limitTickets(ans.Text, spec.maxTickets))
+	text, queued := o.applyAnswerTo(spec.sink, ticketID, thread, defaults, limitTickets(ans.Text, spec.maxTickets))
 	return text, queued, nil
 }
 
 // applyAnswer adds the prerequisite tickets named in an answer and returns
 // the answer with those lines replaced by a note.
 func (o *orchestrator) applyAnswer(asker, thread string, defaults ticketDefaults, text string) (string, []string) {
+	return o.applyAnswerTo(nil, asker, thread, defaults, text)
+}
+
+// applyAnswerTo is applyAnswer with a choice of where each task goes: sink, or
+// the board when sink is nil.
+func (o *orchestrator) applyAnswerTo(sink func(blackboard.Ticket) error, asker, thread string, defaults ticketDefaults, text string) (string, []string) {
+	if sink == nil {
+		sink = o.board.AddTicket
+	}
 	text, checks := splitPersonChecks(text)
 	var kept, queued []string
 	for i, line := range strings.Split(text, "\n") {
@@ -144,7 +171,7 @@ func (o *orchestrator) applyAnswer(asker, thread string, defaults ticketDefaults
 			Role: "dev", FileScope: splitFiles(files), Thread: thread,
 			Description: defaults.Description, AcceptanceCmd: defaults.AcceptanceCmd,
 		}
-		if err := o.board.AddTicket(t); err != nil {
+		if err := sink(t); err != nil {
 			kept = append(kept, "(could not queue a prerequisite ticket: "+err.Error()+")")
 			continue
 		}
