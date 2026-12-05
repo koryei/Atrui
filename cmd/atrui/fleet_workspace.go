@@ -115,6 +115,11 @@ func (sw *fleet) startGoal(project, text, by string) (startedGoal, error) {
 	if err != nil {
 		return startedGoal{}, err
 	}
+	// Every task must pass the project's tests before it is merged. If this
+	// computer cannot run them, say so now, before any paid run is started.
+	if err := checkProjectTools(run.dir); err != nil {
+		return startedGoal{}, err
+	}
 	// Files named with @ are read now, so a typo is reported straight away.
 	// Web links are read in the background while the goal is planned.
 	reader := newReferenceReader(run.dir)

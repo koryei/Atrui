@@ -2,7 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -17,11 +19,111 @@ func projectCheck(dir string) string {
 	case exists(filepath.Join(dir, "go.mod")):
 		return "go vet ./... && go test ./..."
 	case hasNpmTest(filepath.Join(dir, "package.json")):
-		return "npm test --silent"
+		return nodeTestCommand(nodeManager(dir))
 	case exists(filepath.Join(dir, "Cargo.toml")):
 		return "cargo test --quiet"
 	}
 	return ""
+}
+
+// nodeManager is the package manager a JavaScript project uses, told by which
+// lockfile it keeps. A project with none is treated as an npm project.
+func nodeManager(dir string) string {
+	switch {
+	case exists(filepath.Join(dir, "pnpm-lock.yaml")):
+		return "pnpm"
+	case exists(filepath.Join(dir, "yarn.lock")):
+		return "yarn"
+	}
+	return "npm"
+}
+
+// nodeTestCommand runs a JavaScript project's tests with its own manager, so a
+// pnpm project is not asked to find npm-only things (and the reverse).
+func nodeTestCommand(manager string) string {
+	if manager == "npm" {
+		return "npm test --silent"
+	}
+	return manager + " test"
+}
+
+// projectSetup is the command that makes a fresh checkout of the project able
+// to run its tests. A new git worktree contains only tracked files, so a
+// JavaScript project has no node_modules there and every test would fail
+// with "not found". It returns "" for projects whose tests need no setup.
+// Lockfiles are respected (frozen): setup must never rewrite them.
+func projectSetup(dir string) string {
+	if projectCheck(dir) != nodeTestCommand(nodeManager(dir)) {
+		return ""
+	}
+	switch nodeManager(dir) {
+	case "pnpm":
+		return "pnpm install --frozen-lockfile --prefer-offline"
+	case "yarn":
+		return "yarn install --frozen-lockfile"
+	}
+	if exists(filepath.Join(dir, "package-lock.json")) {
+		return "npm ci --prefer-offline --no-audit --no-fund"
+	}
+	return "npm install --no-audit --no-fund"
+}
+
+// projectTools lists the programs that must be installed on this computer for
+// the project's check (and its setup) to run at all.
+func projectTools(dir string) []string {
+	switch check := projectCheck(dir); {
+	case check == "":
+		return nil
+	case strings.HasPrefix(check, "go "):
+		return []string{"go"}
+	case strings.HasPrefix(check, "cargo "):
+		return []string{"cargo"}
+	}
+	return []string{"node", nodeManager(dir)}
+}
+
+// lookPath finds a program on PATH. It is a variable so tests can pretend
+// programs are (not) installed.
+var lookPath = exec.LookPath
+
+// checkProjectTools stops a goal before anything is paid for when this
+// computer cannot run the project's tests. Every task has to pass them before
+// it is merged, so without these programs each task would run, cost money,
+// and then be thrown away.
+func checkProjectTools(dir string) error {
+	var missing []string
+	for _, tool := range projectTools(dir) {
+		if _, err := lookPath(tool); err != nil {
+			missing = append(missing, tool)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	return fmt.Errorf("this computer cannot test the project yet: %s %s not installed. %s Then send the goal again",
+		strings.Join(missing, " and "), isOrAre(len(missing)), installHint(missing))
+}
+
+func isOrAre(n int) string {
+	if n == 1 {
+		return "is"
+	}
+	return "are"
+}
+
+// installHint names a way to install what is missing, in plain words.
+func installHint(missing []string) string {
+	for _, tool := range missing {
+		switch tool {
+		case "node", "npm", "pnpm", "yarn":
+			return "Install Node.js and your package manager (for example `brew install node pnpm`, or see nodejs.org), then run the install step once in the project (`pnpm install` or `npm install`)."
+		case "go":
+			return "Install Go from go.dev/dl."
+		case "cargo":
+			return "Install Rust from rustup.rs."
+		}
+	}
+	return "Install them first."
 }
 
 func exists(path string) bool {

@@ -52,14 +52,16 @@ const alertTimeout = 30 * time.Second
 // askHumanAboutFailure tells a person that a ticket failed too often. Failing to
 // send the alert is logged, never fatal: the ticket stays blocked on the board.
 func (o *orchestrator) askHumanAboutFailure(t blackboard.Ticket, attempts int, lastError string) {
+	o.alertBlocked(t, fmt.Sprintf("%q failed %d times in a row and is now blocked.\n\nLast error:\n%s", t.Title, attempts, shorten(lastError, 1200)))
+}
+
+// alertBlocked sends the alert for a blocked ticket and remembers it, so a
+// reply containing "retry" puts the ticket back on the queue.
+func (o *orchestrator) alertBlocked(t blackboard.Ticket, message string) {
 	ctx, cancel := context.WithTimeout(context.Background(), alertTimeout)
 	defer cancel()
 
-	alertID, err := o.notifier.AlertHuman(ctx, notify.Alert{
-		Kind:     notify.KindTicketFailed,
-		TicketID: t.ID,
-		Message:  fmt.Sprintf("%q failed %d times in a row and is now blocked.\n\nLast error:\n%s", t.Title, attempts, shorten(lastError, 1200)),
-	})
+	alertID, err := o.notifier.AlertHuman(ctx, notify.Alert{Kind: notify.KindTicketFailed, TicketID: t.ID, Message: message})
 	if err != nil {
 		o.logf("ticket %s: could not alert a human: %v", t.ID, err)
 		return

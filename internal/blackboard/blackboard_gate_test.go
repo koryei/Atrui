@@ -76,3 +76,63 @@ func TestMergeWithoutAGateStillWorks(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// mergeWithSetup merges a ticket whose worktree needs preparing first.
+func mergeWithSetup(f *repoFixture, id, setup string) (MergeResult, error) {
+	wt, branch := f.worktree(id)
+	writeFile(f.t, filepath.Join(wt, "pkg/a/new.txt"), "new\n")
+	return f.board.CommitAndMerge(context.Background(), MergeRequest{
+		TicketID: id, WorktreePath: wt, Branch: branch, Message: "feat(a): add work", Setup: setup,
+	})
+}
+
+func TestSetupRunsInTheWorktreeBeforeTheTests(t *testing.T) {
+	// The tests only pass because setup created the file they look for.
+	f := newFixture(t, ticket("A", "pkg/a/", "test -f prepared.txt"))
+
+	if _, err := mergeWithSetup(f, "A", "touch prepared.txt"); err != nil {
+		t.Fatalf("merge failed although setup prepares what the tests need: %v", err)
+	}
+}
+
+func TestFailedSetupStopsTheMergeAndIsNamedAsSetup(t *testing.T) {
+	f := newFixture(t, ticket("A", "pkg/a/", "true"))
+	before := f.mainSHA()
+
+	_, err := mergeWithSetup(f, "A", "echo lockfile is out of date >&2; exit 1")
+
+	var failure *AcceptanceError
+	if !errors.As(err, &failure) || !failure.Setup {
+		t.Fatalf("err = %v, want an AcceptanceError for the setup step", err)
+	}
+	if failure.Environment() {
+		t.Error("an ordinary setup failure must not be called a problem with this computer")
+	}
+	if f.mainSHA() != before {
+		t.Error("main moved although setup failed")
+	}
+}
+
+func TestACommandThatIsNotInstalledIsAProblemWithThisComputer(t *testing.T) {
+	f := newFixture(t, ticket("A", "pkg/a/", "atrui-no-such-program-installed"))
+
+	_, err := mergeWithSetup(f, "A", "")
+
+	var failure *AcceptanceError
+	if !errors.As(err, &failure) {
+		t.Fatalf("err = %v, want an AcceptanceError", err)
+	}
+	if !failure.Environment() || failure.ExitCode != 127 {
+		t.Errorf("exit code %d, environment %v; want 127 and true", failure.ExitCode, failure.Environment())
+	}
+	if failure.Output == "" {
+		t.Error("the shell's own 'not found' message should be kept")
+	}
+}
+
+func TestAFailingTestIsNotAProblemWithThisComputer(t *testing.T) {
+	failure := &AcceptanceError{Cmd: "go test ./...", ExitCode: 1}
+	if failure.Environment() {
+		t.Error("exit code 1 is a failing test, not a missing program")
+	}
+}
