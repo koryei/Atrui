@@ -38,7 +38,7 @@ func Open(path string) (Pool, error) { return nil, nil }
 func helper() time.Duration { return 0 }
 `
 
-func writeContract(t *testing.T, root, rel, body string) string {
+func writeContract(t testing.TB, root, rel, body string) string {
 	t.Helper()
 	path := filepath.Join(root, filepath.FromSlash(rel))
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
