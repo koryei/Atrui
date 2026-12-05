@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"time"
 
 	"github.com/koryei/atrui/internal/update"
@@ -48,7 +49,8 @@ func runUpdate(args []string, stdout, stderr io.Writer) error {
 	ctx, cancel := context.WithTimeout(context.Background(), updateWait)
 	defer cancel()
 
-	release, err := newUpdateChecker().Latest(ctx)
+	checker := newUpdateChecker()
+	release, err := checker.Latest(ctx)
 	switch {
 	case errors.Is(err, update.ErrNoRelease):
 		// Nothing has been published yet. Building the newest code is the
@@ -62,8 +64,25 @@ func runUpdate(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintf(stdout, "Atrui is up to date (%s).\n", update.Version)
 		return nil
 	}
+	// With no release to compare against, a build made from source can still
+	// tell whether it is behind: it knows its commit, and GitHub knows main's.
+	var behind bool
+	if release.Version == "" {
+		mine, _ := buildCommit(buildInfo())
+		if head, ok := mainHead(ctx, checker); ok && mine != "" {
+			if update.SameCommit(mine, head) {
+				fmt.Fprintf(stdout, "Atrui is on the newest code (commit %s).\n", mine)
+				return nil
+			}
+			behind = true
+			if *check {
+				fmt.Fprintf(stdout, "Newer code is available on main (commit %s). You have %s.\nRun `atrui update` to install it.\n", head[:12], mine)
+				return nil
+			}
+		}
+	}
 	if *check {
-		if release.Version == "" {
+		if release.Version == "" && !behind {
 			fmt.Fprintln(stdout, "No release has been published yet. `atrui update` builds the newest code from main.")
 			return nil
 		}
@@ -112,4 +131,21 @@ func restartProgram(target string) error {
 	cmd := exec.Command(target)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	return cmd.Run()
+}
+
+// buildInfo is the program's own build record. Tests replace it.
+var buildInfo = func() *debug.BuildInfo { info, _ := debug.ReadBuildInfo(); return info }
+
+// mainHead asks for the commit at the tip of main, when the checker can say.
+// It is quiet about failures: being offline only means no comparison is made.
+func mainHead(ctx context.Context, c update.Checker) (string, bool) {
+	hc, ok := c.(update.HeadChecker)
+	if !ok {
+		return "", false
+	}
+	head, err := hc.Head(ctx)
+	if err != nil || len(head) < 12 {
+		return "", false
+	}
+	return head, true
 }

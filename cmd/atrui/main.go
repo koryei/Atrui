@@ -25,6 +25,7 @@ Commands:
   relay    open your dashboard from a phone or anywhere, with no port opened
   status   a short summary, without the full screen
   project  work on several projects at once
+  version  which Atrui is this?
   update   install the newest Atrui
   uninstall  remove Atrui from this computer
 
@@ -95,6 +96,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		"connect":  runConnect,  // cmd:connect
 		"share":    runShare,    // cmd:share
 
+		"version":   runVersion,   // cmd:version
 		"update":    runUpdate,    // cmd:update
 		"uninstall": runUninstall, // cmd:uninstall
 
@@ -117,6 +119,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	name := args[0]
+	if name == "--version" || name == "-v" {
+		name = "version"
+	}
 	if name == "help" || name == "-h" || name == "--help" {
 		fmt.Fprint(stdout, usage)
 		return 0
