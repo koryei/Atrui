@@ -7,7 +7,7 @@ import (
 )
 
 func compute(events []bus.Event, now time.Time) Scorecard {
-	sc := Scorecard{SpendByProject: map[string]float64{}}
+	sc := Scorecard{SpendByProject: map[string]float64{}, MoneyByProject: map[string]Money{}, StageSeconds: map[string]float64{}}
 	var firstPass, promptTokens, cachedTokens int
 	earliest := now
 
@@ -34,6 +34,15 @@ func compute(events []bus.Event, now time.Time) Scorecard {
 			cachedTokens += int(number(ev.Data["cached_tokens"]))
 		}
 	}
+
+	window := make([]bus.Event, 0, len(events))
+	for _, ev := range events {
+		if !ev.At.Before(now.Add(-Window)) && !ev.At.After(now) {
+			window = append(window, ev)
+		}
+	}
+	sc.Money, sc.MoneyByProject = splitMoney(window)
+	sc.StageSeconds, sc.TimedAttempts = averageStages(window, now.Add(-Window), now)
 
 	if sc.Commits > 0 {
 		sc.FirstPassPct = 100 * float64(firstPass) / float64(sc.Commits)
