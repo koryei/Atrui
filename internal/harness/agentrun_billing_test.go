@@ -24,7 +24,7 @@ func TestAgentRunBooksTheSettledChargeNotTheHold(t *testing.T) {
 	f := newFakeAgentRun(t)
 	f.onPoll = func(n int) map[string]any {
 		if n <= 2 {
-			return runWithCost("held", 0.5) // the hold is the whole cap
+			return runWithCost("held", 2) // the hold is the whole cap
 		}
 		return runWithCost("settled", 0.107144)
 	}
@@ -36,7 +36,7 @@ func TestAgentRunBooksTheSettledChargeNotTheHold(t *testing.T) {
 		t.Fatalf("not successful: %s", res.Summary)
 	}
 	if !slices.Equal(meter.settled, []float64{0.107144}) || res.CostUSD != 0.107144 {
-		t.Errorf("settled = %v, cost = %v, want the settled 0.107144 and not the 0.5 hold", meter.settled, res.CostUSD)
+		t.Errorf("settled = %v, cost = %v, want the settled 0.107144 and not the 2 hold", meter.settled, res.CostUSD)
 	}
 }
 
@@ -56,7 +56,7 @@ func TestAgentRunBooksNothingWhenTheChargeIsReleased(t *testing.T) {
 // run is parked, to be settled later from AgentRun's own figure.
 func TestAgentRunParksTheCapWhenTheChargeIsStillHeld(t *testing.T) {
 	f := newFakeAgentRun(t)
-	f.onPoll = func(int) map[string]any { return runWithCost("held", 0.5) }
+	f.onPoll = func(int) map[string]any { return runWithCost("held", 2) }
 	meter := newRunMeter(t, 5)
 
 	res := mustRun(t, quickAdapter(), agentRunRequest(f, meter, ticketFolder(t)))
@@ -65,11 +65,11 @@ func TestAgentRunParksTheCapWhenTheChargeIsStillHeld(t *testing.T) {
 		t.Errorf("settled = %v, parked = %v, want nothing settled and the run parked", meter.settled, meter.parked)
 	}
 	for ref, held := range meter.parked {
-		if ref == "" || held != 0.5 {
-			t.Errorf("parked %q with %v, want a named run holding the full 0.5 cap", ref, held)
+		if ref == "" || held != 2 {
+			t.Errorf("parked %q with %v, want a named run holding the full 2 cap", ref, held)
 		}
 	}
-	if !res.ChargePending || res.CostUSD != 0.5 {
+	if !res.ChargePending || res.CostUSD != 2 {
 		t.Errorf("ChargePending = %v, cost = %v, want pending with the cap as the cost for now", res.ChargePending, res.CostUSD)
 	}
 	if !strings.HasPrefix(res.Summary, "[charge not settled after ") || !strings.Contains(res.Summary, "held") {

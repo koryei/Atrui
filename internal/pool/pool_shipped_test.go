@@ -74,7 +74,7 @@ func TestShippedRosterKeepsTheAgreedAccountsAndCeilings(t *testing.T) {
 		// Particle takes normal first tries, Sol the harder and retried work,
 		// Astra the moonshot and third-try work. Every account serves all three.
 		want := map[Tier]TierModel{
-			TierVolume: {Model: "particle/particle-1", DailyBudgetUSD: 1.00, RunCapUSD: 0.10,
+			TierVolume: {Model: "particle/particle-1", DailyBudgetUSD: 1.00, RunCapUSD: 1.00,
 				Prices: Prices{InputPerMTok: 0.25, CachedInputPerMTok: 0.03, OutputPerMTok: 0.50}},
 			TierBrain: {Model: "openai/gpt-6.2-sol", DailyBudgetUSD: 4.00, RunCapUSD: 1.00,
 				Prices: Prices{InputPerMTok: 2, CachedInputPerMTok: 0.10, OutputPerMTok: 10}},

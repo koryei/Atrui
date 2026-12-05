@@ -59,7 +59,7 @@ func agentRunRequest(f *fakeAgentRun, meter RunMeter, dir string) Request {
 		TicketID: "T-1", Title: "greet", Prompt: "Change the greeting.", Agent: AgentAgentRun,
 		WorkDir: dir, Endpoint: f.endpoint(), APIKey: testKey, Model: "particle/particle-1",
 		FileScope: []string{"greeting.txt", "docs/"}, Check: "test -f greeting.txt",
-		RunMeter: meter, Limits: Limits{MaxCostUSD: 0.5},
+		RunMeter: meter, Limits: Limits{MaxCostUSD: 2},
 	}
 }
 
@@ -125,11 +125,11 @@ func TestAgentRunRunsATicketFromUploadToFiles(t *testing.T) {
 	}
 	f.snapshot(func() {
 		// The cap sent to AgentRun is exactly what the ledger granted.
-		if got := f.runBodies[0]["max_cost_usd"]; got != 0.5 {
-			t.Errorf("max_cost_usd = %v, want 0.5", got)
+		if got := f.runBodies[0]["max_cost_usd"]; got != 2.0 {
+			t.Errorf("max_cost_usd = %v, want 2", got)
 		}
-		if !slices.Equal(meter.granted, []float64{0.5}) {
-			t.Errorf("granted = %v, want [0.5]", meter.granted)
+		if !slices.Equal(meter.granted, []float64{2}) {
+			t.Errorf("granted = %v, want [2]", meter.granted)
 		}
 		// Files up: the two in-scope files and the context bundle, never secrets.
 		for _, name := range []string{"greeting.txt", "docs/readme.txt", "ATRUI_CONTEXT.md"} {
@@ -215,7 +215,7 @@ func keys(m map[string]string) []string {
 
 func TestAgentRunSendsTheCapTheLedgerGrantedNotTheOneAskedFor(t *testing.T) {
 	f := newFakeAgentRun(t)
-	meter := newRunMeter(t, 0.2) // less than the 0.5 the ticket asks for
+	meter := newRunMeter(t, 1.5) // less than the 2 the ticket asks for
 
 	res := mustRun(t, quickAdapter(), agentRunRequest(f, meter, ticketFolder(t)))
 
@@ -223,8 +223,8 @@ func TestAgentRunSendsTheCapTheLedgerGrantedNotTheOneAskedFor(t *testing.T) {
 		t.Fatalf("not successful: %s", res.Summary)
 	}
 	f.snapshot(func() {
-		if got := f.runBodies[0]["max_cost_usd"]; got != 0.2 {
-			t.Errorf("max_cost_usd = %v, want the granted 0.2", got)
+		if got := f.runBodies[0]["max_cost_usd"]; got != 1.5 {
+			t.Errorf("max_cost_usd = %v, want the granted 1.5", got)
 		}
 	})
 }
@@ -475,8 +475,8 @@ func TestAgentRunStopsARunParkedAtItsSpendingCap(t *testing.T) {
 	f := newFakeAgentRun(t)
 	parked := map[string]any{
 		"run_id": "run_1", "status": "input_required", "poll_after_ms": 1,
-		"pending": map[string]any{"kind": "budget", "cap_usd": 0.5},
-		"cost":    map[string]any{"usd": 0.5, "basis": "metered"},
+		"pending": map[string]any{"kind": "budget", "cap_usd": 2},
+		"cost":    map[string]any{"usd": 2, "basis": "metered"},
 	}
 	f.onPoll = func(n int) map[string]any {
 		if n < 2 {
@@ -496,8 +496,8 @@ func TestAgentRunStopsARunParkedAtItsSpendingCap(t *testing.T) {
 			t.Errorf("cancels = %v, want the parked run cancelled", f.cancels)
 		}
 	})
-	if !slices.Equal(meter.settled, []float64{0.5}) {
-		t.Errorf("settled = %v, want the 0.5 the run spent", meter.settled)
+	if !slices.Equal(meter.settled, []float64{2}) {
+		t.Errorf("settled = %v, want the 2 the run spent", meter.settled)
 	}
 }
 
@@ -551,8 +551,8 @@ func TestAgentRunKeepsTheWholeCapHeldWhenTheCostIsUnknown(t *testing.T) {
 	if !res.Success {
 		t.Fatalf("not successful: %s", res.Summary)
 	}
-	if len(meter.parked) != 1 || res.CostUSD != 0.5 || !res.ChargePending {
-		t.Errorf("parked = %v, cost = %v, pending = %v, want the full 0.5 cap held and parked", meter.parked, res.CostUSD, res.ChargePending)
+	if len(meter.parked) != 1 || res.CostUSD != 2 || !res.ChargePending {
+		t.Errorf("parked = %v, cost = %v, pending = %v, want the full 2 cap held and parked", meter.parked, res.CostUSD, res.ChargePending)
 	}
 }
 
@@ -608,4 +608,43 @@ func TestAgentRunRequestsAreChecked(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The hosted AgentRun service refuses a run capped below $1.00 ("422
+// input_invalid ... below the $1.00 minimum"). A roster that still says $0.10
+// for a cheap model must not make every run fail: the cap is raised to $1.00.
+func TestAgentRunNeverStartsARunCappedBelowTheHostedMinimum(t *testing.T) {
+	f := newFakeAgentRun(t)
+	meter := newRunMeter(t, 5)
+	req := agentRunRequest(f, meter, ticketFolder(t))
+	req.Limits = Limits{MaxCostUSD: 0.10}
+
+	res := mustRun(t, quickAdapter(), req)
+
+	if !res.Success {
+		t.Fatalf("not successful: %s", res.Summary)
+	}
+	f.snapshot(func() {
+		if got := f.runBodies[0]["max_cost_usd"]; got != 1.0 {
+			t.Errorf("max_cost_usd = %v, want the hosted minimum of 1", got)
+		}
+	})
+}
+
+// With less than the minimum left in the day, the run is not started at all:
+// the service would refuse it, and the money would have been set aside for nothing.
+func TestAgentRunDoesNotStartWhenTheDayHasLessThanTheMinimumLeft(t *testing.T) {
+	f := newFakeAgentRun(t)
+	meter := newRunMeter(t, 0.5)
+
+	res := mustRun(t, quickAdapter(), agentRunRequest(f, meter, ticketFolder(t)))
+
+	if res.Success || !res.BudgetExhausted {
+		t.Errorf("success = %v, budget exhausted = %v; want a refusal for lack of budget", res.Success, res.BudgetExhausted)
+	}
+	f.snapshot(func() {
+		if len(f.runBodies) != 0 {
+			t.Errorf("%d run(s) were started with too little budget", len(f.runBodies))
+		}
+	})
 }
