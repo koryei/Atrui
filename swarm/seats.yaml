@@ -69,17 +69,24 @@ seats:
 # environment (copy .env.example to .env and fill it in), so this file is safe
 # to commit.
 #
-# How tickets are routed
-#   tier1_particle  every routine dev, design and qa ticket, on the cheap
-#                   particle/particle-1 model. The ten accounts take turns.
-#   tier2_openai    only orchestrator tickets, and any ticket that has already
-#                   failed once, on openai/gpt-6.2-sol (agentrun_1..5) or
-#                   openai/gpt-6.2-astra (agentrun_6..10). It never falls back
-#                   to the cheap tier.
+# How tickets are routed (the rule is Route.Tier in internal/pool)
+#   tier1_particle  a normal ticket (build, ui, docs, test) on its first try, on
+#                   particle/particle-1: $0.50 per million output tokens and
+#                   $0.03 per million cached input tokens. An ordinary commit
+#                   costs about $0.01 to $0.02, so $1 buys 50 or more of them.
+#                   The ten accounts take turns.
+#   tier2_openai    on openai/gpt-6.2-sol: complex and architecture tickets,
+#                   orchestrator work, and any ticket whose first try failed.
+#   tier3_astra     on openai/gpt-6.2-astra: kept back for moonshot projects
+#                   (their complex tickets) and for a ticket on its third try.
+#                   An account with no tier3_astra entry sends that work to
+#                   tier2_openai instead. Work never falls back to the cheap
+#                   tier once it has been sent up.
 #
 # Money safety (all amounts are US dollars; a day is a UTC day)
 #   Each account may spend   $1.00 a day on tier1_particle   (10 accounts = $10 a day)
-#                            $5.00 a day on tier2_openai     (10 accounts = $50 a day)
+#                            $4.00 a day on tier2_openai     (10 accounts = $40 a day)
+#                            $1.00 a day on tier3_astra      (10 accounts = $10 a day)
 #                            $6.00 a day in all              (10 accounts = $60 a day)
 #   global_daily_budget_usd  the hard cap for all accounts together: $60 a day.
 #   global_sleep_fraction    at 95% of that ($57) every account goes to sleep
@@ -90,12 +97,12 @@ seats:
 #                            $600 of the grant unspent. Raise the daily caps
 #                            if you want to use all of it.)
 #   run_cap_usd              the most ONE run may spend: $0.10 on tier1 and
-#                            $1.00 on tier2. Before a run starts Atrui sets that
-#                            amount aside from the day's budget and tells
-#                            AgentRun to stop the run at it. When the run ends,
-#                            the real cost AgentRun reports replaces the amount
-#                            set aside. A cost AgentRun does not report is
-#                            counted at the full cap, never as zero.
+#                            $1.00 on tier2 and tier3. Before a run starts Atrui
+#                            sets that amount aside from the day's budget and
+#                            tells AgentRun to stop the run at it. When the run
+#                            ends, the real cost AgentRun reports replaces the
+#                            amount set aside. A cost AgentRun does not report
+#                            is counted at the full cap, never as zero.
 #
 # Prices are dollars per million tokens (input, cached input, output), as
 # AgentRun listed them on 2026-12-02. AgentRun bills the runs itself, and Atrui
@@ -118,12 +125,17 @@ accounts:
         model: particle/particle-1
         daily_budget_usd: 1.00
         run_cap_usd: 0.10
-        prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 1.00 }
+        prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 0.50 }
       tier2_openai:
         model: openai/gpt-6.2-sol
-        daily_budget_usd: 5.00
+        daily_budget_usd: 4.00
         run_cap_usd: 1.00
         prices: { input_per_mtok: 2.00, cached_input_per_mtok: 0.10, output_per_mtok: 10.00 }
+      tier3_astra:
+        model: openai/gpt-6.2-astra
+        daily_budget_usd: 1.00
+        run_cap_usd: 1.00
+        prices: { input_per_mtok: 8.00, cached_input_per_mtok: 0.40, output_per_mtok: 40.00 }
     priority: 1
     max_concurrent: 3
     daily_budget_usd: 6.00
@@ -138,12 +150,17 @@ accounts:
         model: particle/particle-1
         daily_budget_usd: 1.00
         run_cap_usd: 0.10
-        prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 1.00 }
+        prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 0.50 }
       tier2_openai:
         model: openai/gpt-6.2-sol
-        daily_budget_usd: 5.00
+        daily_budget_usd: 4.00
         run_cap_usd: 1.00
         prices: { input_per_mtok: 2.00, cached_input_per_mtok: 0.10, output_per_mtok: 10.00 }
+      tier3_astra:
+        model: openai/gpt-6.2-astra
+        daily_budget_usd: 1.00
+        run_cap_usd: 1.00
+        prices: { input_per_mtok: 8.00, cached_input_per_mtok: 0.40, output_per_mtok: 40.00 }
     priority: 1
     max_concurrent: 3
     daily_budget_usd: 6.00
@@ -158,12 +175,17 @@ accounts:
         model: particle/particle-1
         daily_budget_usd: 1.00
         run_cap_usd: 0.10
-        prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 1.00 }
+        prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 0.50 }
       tier2_openai:
         model: openai/gpt-6.2-sol
-        daily_budget_usd: 5.00
+        daily_budget_usd: 4.00
         run_cap_usd: 1.00
         prices: { input_per_mtok: 2.00, cached_input_per_mtok: 0.10, output_per_mtok: 10.00 }
+      tier3_astra:
+        model: openai/gpt-6.2-astra
+        daily_budget_usd: 1.00
+        run_cap_usd: 1.00
+        prices: { input_per_mtok: 8.00, cached_input_per_mtok: 0.40, output_per_mtok: 40.00 }
     priority: 1
     max_concurrent: 3
     daily_budget_usd: 6.00
@@ -178,12 +200,17 @@ accounts:
         model: particle/particle-1
         daily_budget_usd: 1.00
         run_cap_usd: 0.10
-        prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 1.00 }
+        prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 0.50 }
       tier2_openai:
         model: openai/gpt-6.2-sol
-        daily_budget_usd: 5.00
+        daily_budget_usd: 4.00
         run_cap_usd: 1.00
         prices: { input_per_mtok: 2.00, cached_input_per_mtok: 0.10, output_per_mtok: 10.00 }
+      tier3_astra:
+        model: openai/gpt-6.2-astra
+        daily_budget_usd: 1.00
+        run_cap_usd: 1.00
+        prices: { input_per_mtok: 8.00, cached_input_per_mtok: 0.40, output_per_mtok: 40.00 }
     priority: 1
     max_concurrent: 3
     daily_budget_usd: 6.00
@@ -198,12 +225,17 @@ accounts:
         model: particle/particle-1
         daily_budget_usd: 1.00
         run_cap_usd: 0.10
-        prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 1.00 }
+        prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 0.50 }
       tier2_openai:
         model: openai/gpt-6.2-sol
-        daily_budget_usd: 5.00
+        daily_budget_usd: 4.00
         run_cap_usd: 1.00
         prices: { input_per_mtok: 2.00, cached_input_per_mtok: 0.10, output_per_mtok: 10.00 }
+      tier3_astra:
+        model: openai/gpt-6.2-astra
+        daily_budget_usd: 1.00
+        run_cap_usd: 1.00
+        prices: { input_per_mtok: 8.00, cached_input_per_mtok: 0.40, output_per_mtok: 40.00 }
     priority: 1
     max_concurrent: 3
     daily_budget_usd: 6.00
@@ -218,10 +250,15 @@ accounts:
         model: particle/particle-1
         daily_budget_usd: 1.00
         run_cap_usd: 0.10
-        prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 1.00 }
+        prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 0.50 }
       tier2_openai:
+        model: openai/gpt-6.2-sol
+        daily_budget_usd: 4.00
+        run_cap_usd: 1.00
+        prices: { input_per_mtok: 2.00, cached_input_per_mtok: 0.10, output_per_mtok: 10.00 }
+      tier3_astra:
         model: openai/gpt-6.2-astra
-        daily_budget_usd: 5.00
+        daily_budget_usd: 1.00
         run_cap_usd: 1.00
         prices: { input_per_mtok: 8.00, cached_input_per_mtok: 0.40, output_per_mtok: 40.00 }
     priority: 1
@@ -238,10 +275,15 @@ accounts:
         model: particle/particle-1
         daily_budget_usd: 1.00
         run_cap_usd: 0.10
-        prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 1.00 }
+        prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 0.50 }
       tier2_openai:
+        model: openai/gpt-6.2-sol
+        daily_budget_usd: 4.00
+        run_cap_usd: 1.00
+        prices: { input_per_mtok: 2.00, cached_input_per_mtok: 0.10, output_per_mtok: 10.00 }
+      tier3_astra:
         model: openai/gpt-6.2-astra
-        daily_budget_usd: 5.00
+        daily_budget_usd: 1.00
         run_cap_usd: 1.00
         prices: { input_per_mtok: 8.00, cached_input_per_mtok: 0.40, output_per_mtok: 40.00 }
     priority: 1
@@ -258,10 +300,15 @@ accounts:
         model: particle/particle-1
         daily_budget_usd: 1.00
         run_cap_usd: 0.10
-        prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 1.00 }
+        prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 0.50 }
       tier2_openai:
+        model: openai/gpt-6.2-sol
+        daily_budget_usd: 4.00
+        run_cap_usd: 1.00
+        prices: { input_per_mtok: 2.00, cached_input_per_mtok: 0.10, output_per_mtok: 10.00 }
+      tier3_astra:
         model: openai/gpt-6.2-astra
-        daily_budget_usd: 5.00
+        daily_budget_usd: 1.00
         run_cap_usd: 1.00
         prices: { input_per_mtok: 8.00, cached_input_per_mtok: 0.40, output_per_mtok: 40.00 }
     priority: 1
@@ -278,10 +325,15 @@ accounts:
         model: particle/particle-1
         daily_budget_usd: 1.00
         run_cap_usd: 0.10
-        prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 1.00 }
+        prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 0.50 }
       tier2_openai:
+        model: openai/gpt-6.2-sol
+        daily_budget_usd: 4.00
+        run_cap_usd: 1.00
+        prices: { input_per_mtok: 2.00, cached_input_per_mtok: 0.10, output_per_mtok: 10.00 }
+      tier3_astra:
         model: openai/gpt-6.2-astra
-        daily_budget_usd: 5.00
+        daily_budget_usd: 1.00
         run_cap_usd: 1.00
         prices: { input_per_mtok: 8.00, cached_input_per_mtok: 0.40, output_per_mtok: 40.00 }
     priority: 1
@@ -298,10 +350,15 @@ accounts:
         model: particle/particle-1
         daily_budget_usd: 1.00
         run_cap_usd: 0.10
-        prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 1.00 }
+        prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 0.50 }
       tier2_openai:
+        model: openai/gpt-6.2-sol
+        daily_budget_usd: 4.00
+        run_cap_usd: 1.00
+        prices: { input_per_mtok: 2.00, cached_input_per_mtok: 0.10, output_per_mtok: 10.00 }
+      tier3_astra:
         model: openai/gpt-6.2-astra
-        daily_budget_usd: 5.00
+        daily_budget_usd: 1.00
         run_cap_usd: 1.00
         prices: { input_per_mtok: 8.00, cached_input_per_mtok: 0.40, output_per_mtok: 40.00 }
     priority: 1

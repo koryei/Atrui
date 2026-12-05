@@ -34,7 +34,8 @@ func TestCredentialsForAnAgentRunAccountUseVendorModelsAndItsOwnKey(t *testing.T
 	}{
 		{"agentrun_1", pool.TierVolume, "particle/particle-1"},
 		{"agentrun_1", pool.TierBrain, "openai/gpt-6.2-sol"},
-		{"agentrun_6", pool.TierBrain, "openai/gpt-6.2-astra"},
+		{"agentrun_6", pool.TierBrain, "openai/gpt-6.2-sol"},
+		{"agentrun_6", pool.TierAstra, "openai/gpt-6.2-astra"},
 	}
 	for _, c := range cases {
 		creds, err := credentialsFor(byID[c.account], c.tier)
