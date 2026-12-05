@@ -193,3 +193,31 @@ func TestADamagedCacheOnlyCostsOneExtraCheck(t *testing.T) {
 		t.Fatalf("ReadCache on a damaged file = %+v, %v", c, err)
 	}
 }
+
+// A server that answers "200 OK" with an empty body must not wipe the program.
+func TestAnEmptyDownloadLeavesTheOldProgramWorking(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	target := filepath.Join(dir, "atrui")
+	if err := os.WriteFile(target, []byte("the old atrui"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := Install(context.Background(), Release{Version: "v0.2.0", URL: srv.URL}, target); err == nil {
+		t.Fatal("an empty download was reported as success")
+	}
+	data, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "the old atrui" {
+		t.Errorf("target holds %q, want the old program untouched", data)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, ".atrui-update-*")); len(left) != 0 {
+		t.Errorf("a half-written file was left behind: %v", left)
+	}
+}

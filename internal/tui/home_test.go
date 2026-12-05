@@ -294,3 +294,27 @@ func TestFuzzyScorePrefersWordStartsAndRuns(t *testing.T) {
 		t.Error("an empty pattern should match everything")
 	}
 }
+
+// Opening the command menu on the home canvas draws it once, above the
+// composer, and the whole screen still fits the terminal. It used to be drawn
+// twice, which pushed a small terminal one line past its height.
+func TestTheMenuOnTheHomeCanvasIsDrawnOnceAndFitsTheTerminal(t *testing.T) {
+	for _, size := range [][2]int{{120, 36}, {100, 30}, {70, 24}, {50, 18}} {
+		st := sample()
+		st.Threads = nil
+		var m tea.Model = loaded(t, &fileSource{fakeSource: fakeSource{status: st}, files: projectFiles()})
+		m, _ = m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		m, _ = key(m, "/")
+
+		view := m.View()
+		if got := strings.Count(view, "Commands"); got != 1 {
+			t.Errorf("%dx%d: the menu is drawn %d times, want once", size[0], size[1], got)
+		}
+		if got := lipgloss.Height(view); got > size[1] {
+			t.Errorf("%dx%d: the screen is %d lines tall, past the terminal's %d", size[0], size[1], got, size[1])
+		}
+		if !strings.Contains(view, "/new") {
+			t.Errorf("%dx%d: the menu shows no command", size[0], size[1])
+		}
+	}
+}

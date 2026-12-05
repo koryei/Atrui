@@ -66,8 +66,13 @@ func (m model) home(room int) string {
 	composerW := min(max(m.width-8, 24), 72)
 	composer := m.composer(composerW)
 
+	// While a menu is open the home canvas gives its room to the menu and the
+	// composer, so the menu is drawn once, above the composer, and fits.
+	menuOpen := m.pop.kind != popoverNone
+
 	var body []string
 	switch {
+	case menuOpen:
 	case room >= 16:
 		body = append(body, m.wordmarkBlock(m.width)...)
 		body = append(body, "")
@@ -75,19 +80,23 @@ func (m model) home(room int) string {
 		// A short terminal keeps the mark, just not the block letters.
 		body = append(body, center(amberStyle.Render("◈")+" "+boldStyle.Render("Atrui"), m.width), "")
 	}
-	if room >= 12 {
+	if room >= 12 && !menuOpen {
 		body = append(body, center(m.tagline(), m.width))
 		body = append(body, "")
 	}
-	if pop := m.popoverView(composerW); pop != "" {
+	if menuOpen {
+		// A menu box spends four lines on its border, title and count; what is
+		// left after the composer is how many rows it may list.
+		rows := min(max(room-lipgloss.Height(composer)-4, 1), popoverRows)
+		pop := m.popoverViewRows(composerW, rows)
 		body = append(body, centerBlock(strings.Split(pop, "\n"), m.width)...)
 	}
 	body = append(body, centerBlock(strings.Split(composer, "\n"), m.width)...)
-	if chips := m.starterChips(m.width); len(chips) > 0 {
+	if chips := m.starterChips(m.width); len(chips) > 0 && !menuOpen {
 		body = append(body, "")
 		body = append(body, chips...)
 	}
-	if pills := m.homePills(m.width); pills != "" {
+	if pills := m.homePills(m.width); pills != "" && !menuOpen {
 		body = append(body, "")
 		body = append(body, pills)
 	}
