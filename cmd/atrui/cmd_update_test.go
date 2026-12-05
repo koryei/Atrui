@@ -145,3 +145,47 @@ func TestUninstallPurgeRemovesSettingsToo(t *testing.T) {
 		t.Error("--purge left the settings folder behind")
 	}
 }
+
+// ATRUI_HOME can point anywhere, so --purge must refuse folders that are not
+// Atrui's own, and must refuse before it removes the program.
+func TestPurgeRefusesFoldersThatAreNotAtruis(t *testing.T) {
+	userHome, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip("no home folder")
+	}
+	repo := t.TempDir()
+	if err := os.Mkdir(filepath.Join(repo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cwd, _ := os.Getwd()
+
+	for name, dir := range map[string]string{
+		"the top of the disk":   string(filepath.Separator),
+		"the home folder":       userHome,
+		"the folder you are in": cwd,
+		"a folder above it":     filepath.Dir(cwd),
+		"a git repository":      repo,
+	} {
+		t.Run(name, func(t *testing.T) {
+			target := filepath.Join(t.TempDir(), "atrui")
+			if err := os.WriteFile(target, []byte("atrui"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			withProgram(t, target)
+			t.Setenv("ATRUI_HOME", dir)
+			var out, errOut bytes.Buffer
+			if err := runUninstall([]string{"--purge", "--yes"}, &out, &errOut); err == nil {
+				t.Fatalf("--purge accepted %s", dir)
+			}
+			if _, err := os.Stat(target); err != nil {
+				t.Error("the program was removed even though the purge was refused")
+			}
+		})
+	}
+	if err := checkPurgeable(""); err == nil {
+		t.Error("an empty folder name was accepted")
+	}
+	if err := checkPurgeable(filepath.Join(t.TempDir(), ".atrui")); err != nil {
+		t.Errorf("an ordinary settings folder was refused: %v", err)
+	}
+}
