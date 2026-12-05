@@ -375,6 +375,7 @@ func (b *accountBook) snapshot(s *accountState, now time.Time, spend spendSummar
 	}
 
 	view.SpentTodayUSD, view.SpentTotalUSD = usdOf(spend.todayMicro), usdOf(spend.totalMicro)
+	view.HeldTodayUSD = usdOf(min(spend.heldTodayMicro, spend.todayMicro))
 	// Subtract in whole micro-dollars so the result is exact (0.05 - 0.02 is
 	// 0.03, not 0.030000000000000002).
 	view.RemainingTodayUSD = usdOf(max(0, microOf(view.DailyBudgetUSD)-spend.todayMicro))
