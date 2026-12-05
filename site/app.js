@@ -13,7 +13,7 @@
      Copy the install command
      --------------------------------------------------------------------- */
 
-  const INSTALL_CMD = "go install github.com/koryei/atrui/cmd/atrui@latest";
+  const INSTALL_CMD = "curl -fsSL https://atrui.tech/install.sh | sh";
   const install = $("[data-copy]");
   const copyLabel = $("[data-copy-label]");
   const copyStatus = $("[data-copy-status]");
