@@ -15,6 +15,30 @@ import (
 // "" when the project has no tests Atrui knows how to run; tasks then merge
 // without a check, and the feed does not claim they were tested.
 func projectCheck(dir string) string {
+	if custom := customCheck(dir); custom != "" {
+		return custom
+	}
+	return detectedCheck(dir)
+}
+
+// testCmdFile holds a person's own test command for a project, one line, in
+// the project's .atrui folder. It wins over what Atrui works out by itself, for
+// projects whose full test run cannot pass on this computer (a test that needs
+// a screen or a browser, say) or is far too slow to run for every task.
+const testCmdFile = "test-cmd"
+
+// customCheck reads the person's own test command, or "" when there is none.
+func customCheck(dir string) string {
+	data, err := os.ReadFile(filepath.Join(dir, stateDirName, testCmdFile))
+	if err != nil {
+		return ""
+	}
+	line, _, _ := strings.Cut(strings.TrimSpace(string(data)), "\n")
+	return strings.TrimSpace(line)
+}
+
+// detectedCheck is the test command worked out from the project's own files.
+func detectedCheck(dir string) string {
 	switch {
 	case exists(filepath.Join(dir, "go.mod")):
 		return "go vet ./... && go test ./..."
@@ -53,7 +77,7 @@ func nodeTestCommand(manager string) string {
 // with "not found". It returns "" for projects whose tests need no setup.
 // Lockfiles are respected (frozen): setup must never rewrite them.
 func projectSetup(dir string) string {
-	if projectCheck(dir) != nodeTestCommand(nodeManager(dir)) {
+	if detectedCheck(dir) != nodeTestCommand(nodeManager(dir)) {
 		return ""
 	}
 	switch nodeManager(dir) {
@@ -71,7 +95,7 @@ func projectSetup(dir string) string {
 // projectTools lists the programs that must be installed on this computer for
 // the project's check (and its setup) to run at all.
 func projectTools(dir string) []string {
-	switch check := projectCheck(dir); {
+	switch check := detectedCheck(dir); {
 	case check == "":
 		return nil
 	case strings.HasPrefix(check, "go "):

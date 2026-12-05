@@ -621,6 +621,30 @@ with no data says "no data yet" instead of showing zero.
 - `complex`: optional; marks a hard ticket that may be sent to the stronger
   model in moonshot or catch-up mode.
 
+## The test command for goals
+
+Every task planned from a goal must pass your project's tests before it is
+merged. Atrui works the command out from the project: `go vet ./... && go test
+./...` for Go, `pnpm test`, `yarn test` or `npm test --silent` for JavaScript
+(by lockfile), `cargo test --quiet` for Rust. A JavaScript task also gets a
+frozen install of its dependencies first, because a new git worktree has none.
+
+Before it plans a goal (the first paid step), Atrui runs that command once on
+your project as it stands. If the tests already fail, or cannot start because
+Node, pnpm or the dependencies are missing, the goal stops with a plain
+sentence and nothing is spent. A commit whose tests passed is not run again.
+
+To use a different command (a test that needs a screen or a browser, or a full
+run that takes too long), write it on one line into `.atrui/test-cmd` in the
+project folder:
+
+```
+echo 'pnpm vitest run --exclude "**/serve-link.test.ts"' > .atrui/test-cmd
+```
+
+It replaces the detected command for every task and for that first check.
+Try it by hand first: it must pass on your own checkout.
+
 ## Alerts (optional)
 
 Without any setup, alerts are printed to the terminal. To get them in chat, set

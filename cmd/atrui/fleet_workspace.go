@@ -152,6 +152,16 @@ func (sw *fleet) plan(run *projectRun, log *goalLog, rec goalRecord, text string
 	if parent == nil {
 		parent = context.Background()
 	}
+	if failure := sw.checkBaseline(parent, run, rec.ID); failure != nil {
+		rec.State, rec.Error = goalFailed, failure.Message
+		run.orch.logf("goal %s was not started: %s", rec.ID, failure.Message)
+		run.orch.publish(eventGoalFailed, "", rec.Error, map[string]any{"thread": rec.ID, "detail": failure.Detail})
+		if err := log.append(rec); err != nil {
+			run.orch.logf("could not save goal %s: %v", rec.ID, err)
+		}
+		return
+	}
+
 	ctx, cancel := context.WithTimeout(parent, planTimeout)
 	defer cancel()
 
@@ -177,6 +187,28 @@ func (sw *fleet) plan(run *projectRun, log *goalLog, rec goalRecord, text string
 	if err := log.append(rec); err != nil {
 		run.orch.logf("could not save the plan for goal %s: %v", rec.ID, err)
 	}
+}
+
+// checkBaseline runs the project's tests once on the code as it stands, before
+// the planner (a paid run) is asked anything. It returns nil when they pass,
+// or when the project has no tests Atrui can run. A commit whose tests already
+// passed is not tested again.
+func (sw *fleet) checkBaseline(ctx context.Context, run *projectRun, thread string) *baselineError {
+	command := projectCheck(run.dir)
+	if command == "" {
+		return nil
+	}
+	head, _ := run.orch.run(ctx, "git", "rev-parse", "HEAD")
+	head = strings.TrimSpace(head)
+	if run.baseline.seen(head) {
+		return nil
+	}
+	run.orch.publish(eventGoalCheck, "", "Checking that the project's tests pass before starting (this can take a few minutes)", map[string]any{"thread": thread})
+	if failure := runBaseline(ctx, run.dir, command); failure != nil {
+		return failure
+	}
+	run.baseline.remember(head)
+	return nil
 }
 
 // plainPlanError turns a planning failure into one sentence a person can act

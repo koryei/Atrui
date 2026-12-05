@@ -29,6 +29,8 @@ type projectRun struct {
 	dir       string
 	orch      *orchestrator
 	contracts contract.Cache
+	// baseline remembers which commit's tests already passed.
+	baseline baselineMemo
 }
 
 func newDaemon(b bus.Bus) *daemon {
