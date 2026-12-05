@@ -63,3 +63,25 @@ func TestBuildPrefixCarriesTheBrandKit(t *testing.T) {
 		t.Errorf("a project with no BRAND_KIT.md must not get one (err %v)", err)
 	}
 }
+
+func TestThePrefixOpensWithWhatTheProjectIsFor(t *testing.T) {
+	root := t.TempDir()
+	must(t, os.WriteFile(filepath.Join(root, "README.md"), []byte("# x\n\nA service that turns receipts into spreadsheets for small shops.\n"), 0o644))
+	must(t, os.MkdirAll(filepath.Join(root, ".atrui"), 0o755))
+	must(t, os.WriteFile(filepath.Join(root, ".atrui", "about.md"), []byte("Never touch the billing folder."), 0o644))
+
+	got, err := buildPrefix(root, "", nil)
+	must(t, err)
+
+	contract, about := strings.Index(got, "# Worker CLI Contract"), strings.Index(got, "# About this project")
+	if contract != 0 || about < 0 || about > len(workerContract)+10 {
+		t.Fatalf("the project's description should follow the contract directly (contract at %d, about at %d)", contract, about)
+	}
+	if !strings.Contains(got, "Never touch the billing folder.") {
+		t.Errorf("the owner's words are missing from the prefix")
+	}
+	again, _ := buildPrefix(root, "", nil)
+	if again != got {
+		t.Error("the same project must give the same prefix, byte for byte, or the cache is lost")
+	}
+}
