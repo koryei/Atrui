@@ -52,6 +52,15 @@ func newVerifyFixture(t *testing.T, files ...string) *verifyFixture {
 
 	f.o.repo = f.repo
 	f.o.cfg.Stage, f.o.cfg.Remote, f.o.cfg.FullCheck = "stage", "origin", "full tests"
+	// A run that undoes a commit asks for another one in the background. The test
+	// must not end while it is still going, or it would write to a finished test.
+	t.Cleanup(func() {
+		waitFor(t, "the background verification to finish", func() bool {
+			f.o.verifier.mu.Lock()
+			defer f.o.verifier.mu.Unlock()
+			return !f.o.verifier.running
+		})
+	})
 	return v
 }
 
@@ -168,3 +177,40 @@ func TestACommitThatCannotBeUndoneIsReportedAndNothingIsPushed(t *testing.T) {
 }
 
 func lessonsOf(f *swarmFixture) ([]lessons.Lesson, error) { return lessons.Open(f.repo).List() }
+
+// The real run: a checkout of the project at the commit, kept between runs, with
+// the project's own command run inside it.
+func TestTheRealSuiteRunsInAKeptCheckoutOfTheCommit(t *testing.T) {
+	v := newVerifyFixture(t, "T-1.txt", "T-2.txt")
+	v.f.o.cfg.FullSetup = "echo setup > setup-ran.txt"
+	v.f.o.cfg.FullCheck = "test -f T-2.txt"
+
+	v.f.o.verifyOnce(context.Background())
+
+	if got := v.remoteStage(); got != v.shas[1] {
+		t.Fatalf("the project's own check passed on the tip, but stage on the remote is %q, want %q", got, v.shas[1])
+	}
+	checkout := filepath.Join(v.f.repo, ".atrui", "verify")
+	if _, err := os.Stat(filepath.Join(checkout, "setup-ran.txt")); err != nil {
+		t.Errorf("the setup step did not run in the checkout: %v", err)
+	}
+
+	// An earlier commit lacks T-2.txt, so the same command must fail there, in the same checkout.
+	if _, err := v.f.o.fullSuiteAt(context.Background(), v.shas[0]); err == nil {
+		t.Error("the check passed on a commit that lacks the file it looks for")
+	}
+	if head := git(t, checkout, "rev-parse", "HEAD"); head != v.shas[0] {
+		t.Errorf("the kept checkout is on %s, want the commit just checked, %s", head, v.shas[0])
+	}
+}
+
+func TestTheRealSuiteFailingKeepsStageOffTheRemote(t *testing.T) {
+	v := newVerifyFixture(t, "T-1.txt")
+	v.f.o.cfg.FullCheck = "echo 'FAIL: it broke' >&2; exit 1"
+
+	v.f.o.verifyOnce(context.Background())
+
+	if v.remoteStage() != "" {
+		t.Error("work that fails the project's own suite was pushed")
+	}
+}
