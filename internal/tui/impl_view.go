@@ -297,6 +297,10 @@ func (m model) threadsColumn(width, height int) string {
 		if i != m.thread {
 			continue
 		}
+		if t.Progress != "" {
+			// Which wave the goal is in and what it is doing, in one quiet line.
+			lines = append(lines, "  "+mutedStyle.Render("│ "+clip(t.Progress, width-6)))
+		}
 		for _, task := range t.Tasks {
 			lines = append(lines, "  "+mutedStyle.Render("│ ")+taskGlyph(task.State)+" "+clip(task.Title, width-8))
 		}

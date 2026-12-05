@@ -66,6 +66,16 @@ func describeEvent(ev bus.Event, titleOf func(ticket string) string) (web.Activi
 		line.Kind, line.Text = kindProblem, "No new tasks will start: this computer cannot run the tests ("+ev.Message+")"
 	case eventGoalPaused:
 		line.Kind, line.Text = kindProblem, "Paused the rest of this goal: "+ev.Message
+	case eventGoalWave:
+		line.Kind, line.Text = kindPlan, ev.Message
+	case eventGoalAudit, eventGoalQA:
+		line.Kind, line.Text = kindPlan, ev.Message
+	case eventGoalWaiting:
+		line.Kind, line.Text = kindPlan, ev.Message
+	case eventGoalStalled:
+		line.Kind, line.Text = kindProblem, ev.Message
+	case bus.EventGoalCompleted:
+		line.Kind, line.Text = kindPlan, "Finished and checked: "+quote(ev.Message)
 	case eventGoalChecklist:
 		line.Kind, line.Text = kindProblem, "Needs a person: "+ev.Message
 	case eventGoalFailed:
