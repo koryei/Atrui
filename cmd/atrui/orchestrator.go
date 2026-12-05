@@ -140,6 +140,9 @@ type orchestrator struct {
 
 	replies replyTracker
 
+	// waste warns when too much money buys work that never merges.
+	waste wasteWatch
+
 	// hold stops the project's workers after repeated environment failures.
 	hold projectHold
 

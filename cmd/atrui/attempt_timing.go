@@ -44,6 +44,7 @@ func (r *ticketRun) publishTiming() {
 	if outcome == "" {
 		outcome = outcomeRequeued // ended without a verdict, for instance on shutdown
 	}
+	defer r.o.checkWaste(time.Now()) // after this attempt's events are recorded
 	r.o.publish(bus.EventAttemptTimed, r.ticket.ID, outcome, map[string]any{
 		"attempt":      r.o.attemptsOf(r.ticket.ID),
 		"outcome":      outcome,
