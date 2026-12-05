@@ -135,11 +135,20 @@ var (
 // Tier says how capable (and how expensive) an account's model is.
 type Tier string
 
-// The two tiers. Everyday work uses the volume tier; the brain tier is kept
-// for orchestration and for tickets that already failed once.
+// The three tiers, from cheapest to strongest.
+//
+//	TierVolume  everyday work on the first attempt (particle/particle-1).
+//	TierBrain   orchestration, high-complexity and architecture tickets, and any
+//	            ticket that failed once (openai/gpt-6.2-sol).
+//	TierAstra   kept back for moonshot projects and for a ticket on its third
+//	            attempt (openai/gpt-6.2-astra).
+//
+// A roster that has no account for TierAstra still works: that work goes to
+// TierBrain instead. Nothing ever falls back down to a cheaper tier.
 const (
 	TierVolume Tier = "tier1_particle"
 	TierBrain  Tier = "tier2_openai"
+	TierAstra  Tier = "tier3_astra"
 )
 
 // ProviderType says how an account is reached.
@@ -232,26 +241,37 @@ type Route struct {
 	// counts against that project's daily budget (see SetProjectDailyBudget).
 	TicketID string
 	Role     Role
-	// Retries is how many times this ticket has already failed.
+	// Retries is how many times this ticket has already failed: 0 on the first
+	// attempt, 1 on the second, and so on.
 	Retries int
+	// Complex marks high-complexity work, such as architecture tickets.
+	Complex bool
+	// Moonshot says the ticket's project is in moonshot mode, where complex
+	// work goes straight to the strongest model.
+	Moonshot bool
 	// Force, when set, picks the tier directly instead of the rule in Tier.
-	// It is how the caller sends routine workers to a stronger model, or the
-	// orchestrator to the cheap one.
+	// It is how the caller sends the orchestrator's questions to the cheap tier.
 	Force Tier
 	// Model, when set, only accepts accounts whose model for the tier
-	// contains this text, for example "sol" or "astra". It keeps the
-	// expensive model for escalations only.
+	// contains this text, for example "sol" or "astra".
 	Model string
 }
 
-// Tier applies the routing rule: Force when it is set; otherwise
-// orchestrator work, and any ticket that has already failed once, may use the
-// brain tier, and everything else uses the cheap volume tier.
+// Tier applies the routing rule. Force wins when it is set. Otherwise:
+//
+//   - a ticket on its third attempt (or later) goes to TierAstra: two tries
+//     have failed, so it gets the strongest model;
+//   - complex work in a moonshot project goes to TierAstra at once;
+//   - orchestrator work, other complex work, and a ticket on its second
+//     attempt go to TierBrain;
+//   - everything else, the usual first attempt, uses the cheap TierVolume.
 func (r Route) Tier() Tier {
-	if r.Force != "" {
+	switch {
+	case r.Force != "":
 		return r.Force
-	}
-	if r.Role == RoleOrchestrator || r.Retries >= 1 {
+	case r.Retries >= 2, r.Complex && r.Moonshot:
+		return TierAstra
+	case r.Role == RoleOrchestrator, r.Complex, r.Retries >= 1:
 		return TierBrain
 	}
 	return TierVolume

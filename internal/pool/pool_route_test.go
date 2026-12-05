@@ -13,41 +13,38 @@ func TestForceOverridesTheTierRule(t *testing.T) {
 	if got := (Route{Role: RoleDev, Force: TierBrain}).Tier(); got != TierBrain {
 		t.Errorf("forced worker tier = %s", got)
 	}
+	if got := (Route{Role: RoleDev, Force: TierAstra}).Tier(); got != TierAstra {
+		t.Errorf("forced astra tier = %s", got)
+	}
 }
 
-// The shipped roster serves tier 2 with Sol on accounts 1-5 and Astra on 6-10.
-func TestModelFamilyKeepsWorkersOnSolAndAstraForEscalations(t *testing.T) {
+// In the shipped roster every account serves Sol on tier 2 and Astra on tier 3,
+// so an escalation finds the right model whatever the model hint says.
+func TestShippedRosterServesEachTierWithItsOwnModel(t *testing.T) {
 	p, err := Load("../../swarm/seats.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer p.Close()
 
-	seen := map[string]bool{}
-	for i := 0; ; i++ {
-		lease, err := p.AcquireAccount(Route{TicketID: "w" + string(rune('a'+i)), Role: RoleDev, Force: TierBrain, Model: "sol"})
-		if errors.Is(err, ErrNoAccountAvailable) {
-			break
-		}
+	for _, c := range []struct {
+		name  string
+		route Route
+		model string
+	}{
+		{"a normal first try", Route{TicketID: "a", Role: RoleDev}, "particle-1"},
+		{"a complex ticket", Route{TicketID: "b", Role: RoleDev, Complex: true}, "sol"},
+		{"a ticket on its second try", Route{TicketID: "c", Role: RoleDev, Retries: 1}, "sol"},
+		{"a ticket on its third try", Route{TicketID: "d", Role: RoleDev, Retries: 2}, "astra"},
+		{"a complex ticket in a moonshot project", Route{TicketID: "e", Role: RoleDev, Complex: true, Moonshot: true}, "astra"},
+	} {
+		lease, err := p.AcquireAccount(c.route)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("%s: %v", c.name, err)
 		}
-		if !strings.Contains(lease.Model, "sol") {
-			t.Fatalf("a Sol route got model %q on %s", lease.Model, lease.Account.ID)
+		if !strings.Contains(lease.Model, c.model) {
+			t.Errorf("%s got model %q, want one containing %q", c.name, lease.Model, c.model)
 		}
-		seen[lease.Account.ID] = true
-		if i > 200 {
-			t.Fatal("never ran out of Sol accounts")
-		}
-	}
-	if len(seen) != 5 {
-		t.Errorf("Sol work spread over %d accounts, want 5", len(seen))
-	}
-
-	// Sol is full, but an escalation still finds Astra.
-	lease, err := p.AcquireAccount(Route{TicketID: "esc", Role: RoleDev, Force: TierBrain, Model: "astra"})
-	if err != nil || !strings.Contains(lease.Model, "astra") {
-		t.Fatalf("escalation lease = %+v, err = %v", lease, err)
 	}
 }
 

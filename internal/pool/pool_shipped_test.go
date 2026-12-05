@@ -27,7 +27,7 @@ func TestShippedRosterKeepsTheAgreedAccountsAndCeilings(t *testing.T) {
 
 	accounts := map[string]Account{}
 	slots := 0
-	var daily, total, tier1, tier2 float64
+	var daily, total, tier1, tier2, tier3 float64
 	for _, a := range p.ListAccounts() {
 		accounts[a.ID] = a
 		slots += a.MaxConcurrent
@@ -35,6 +35,7 @@ func TestShippedRosterKeepsTheAgreedAccountsAndCeilings(t *testing.T) {
 		total += a.TotalBudgetUSD
 		tier1 += a.Tiers[TierVolume].DailyBudgetUSD
 		tier2 += a.Tiers[TierBrain].DailyBudgetUSD
+		tier3 += a.Tiers[TierAstra].DailyBudgetUSD
 	}
 
 	if len(accounts) != 10 {
@@ -49,7 +50,8 @@ func TestShippedRosterKeepsTheAgreedAccountsAndCeilings(t *testing.T) {
 	for name, got := range map[string]struct{ got, want float64 }{
 		"daily caps":      {daily, 60.00},
 		"tier1_particle":  {tier1, 10.00},
-		"tier2_openai":    {tier2, 50.00},
+		"tier2_openai":    {tier2, 40.00},
+		"tier3_astra":     {tier3, 10.00},
 		"total (90 days)": {total, 6000.00},
 	} {
 		if math.Abs(got.got-got.want) > 1e-9 {
@@ -69,21 +71,20 @@ func TestShippedRosterKeepsTheAgreedAccountsAndCeilings(t *testing.T) {
 		if a.ProviderType != ProviderAgentRun {
 			t.Errorf("%s provider_type = %q, want %q", id, a.ProviderType, ProviderAgentRun)
 		}
-		cheap, brain := a.Tiers[TierVolume], a.Tiers[TierBrain]
-		wantCheap := TierModel{Model: "particle/particle-1", DailyBudgetUSD: 1.00, RunCapUSD: 0.10,
-			Prices: Prices{InputPerMTok: 0.25, CachedInputPerMTok: 0.03, OutputPerMTok: 1.00}}
-		if cheap != wantCheap {
-			t.Errorf("%s tier1_particle = %+v, want %+v", id, cheap, wantCheap)
+		// Particle takes normal first tries, Sol the harder and retried work,
+		// Astra the moonshot and third-try work. Every account serves all three.
+		want := map[Tier]TierModel{
+			TierVolume: {Model: "particle/particle-1", DailyBudgetUSD: 1.00, RunCapUSD: 0.10,
+				Prices: Prices{InputPerMTok: 0.25, CachedInputPerMTok: 0.03, OutputPerMTok: 0.50}},
+			TierBrain: {Model: "openai/gpt-6.2-sol", DailyBudgetUSD: 4.00, RunCapUSD: 1.00,
+				Prices: Prices{InputPerMTok: 2, CachedInputPerMTok: 0.10, OutputPerMTok: 10}},
+			TierAstra: {Model: "openai/gpt-6.2-astra", DailyBudgetUSD: 1.00, RunCapUSD: 1.00,
+				Prices: Prices{InputPerMTok: 8, CachedInputPerMTok: 0.40, OutputPerMTok: 40}},
 		}
-		// Sol and Astra are the two brain models; Astra is the dearer one.
-		wantBrain := TierModel{Model: "openai/gpt-6.2-sol", DailyBudgetUSD: 5.00, RunCapUSD: 1.00,
-			Prices: Prices{InputPerMTok: 2, CachedInputPerMTok: 0.10, OutputPerMTok: 10}}
-		if n > 5 {
-			wantBrain.Model = "openai/gpt-6.2-astra"
-			wantBrain.Prices = Prices{InputPerMTok: 8, CachedInputPerMTok: 0.40, OutputPerMTok: 40}
-		}
-		if brain != wantBrain {
-			t.Errorf("%s tier2_openai = %+v, want %+v", id, brain, wantBrain)
+		for tier, w := range want {
+			if got := a.Tiers[tier]; got != w {
+				t.Errorf("%s %s = %+v, want %+v", id, tier, got, w)
+			}
 		}
 	}
 	if len(p.ListSeats()) != 20 {
@@ -93,7 +94,7 @@ func TestShippedRosterKeepsTheAgreedAccountsAndCeilings(t *testing.T) {
 
 // The point of the whole ledger: however hard the agents spend, one day can
 // never cost more than the daily caps allow. This spends as fast as it can, on
-// every account and both tiers of the shipped roster, with every request using
+// every account and all three tiers of the shipped roster, with every request using
 // its full worst case, until the ledger refuses.
 func TestShippedRosterCannotSpendMoreThanItsDailyCapsInOneDay(t *testing.T) {
 	p, err := Load("../../swarm/seats.yaml")
@@ -136,8 +137,8 @@ func TestShippedRosterCannotSpendMoreThanItsDailyCapsInOneDay(t *testing.T) {
 	if spent < 57.00 || !sawSleep {
 		t.Errorf("one day cost $%.2f (sleep seen: %v): the loop should reach the $57.00 sleep line", spent, sawSleep)
 	}
-	if spentOn[TierVolume] > 10.00+1e-9 || spentOn[TierBrain] > 50.00+1e-9 {
-		t.Errorf("by tier: $%.2f on tier1_particle (cap $10), $%.2f on tier2_openai (cap $50)", spentOn[TierVolume], spentOn[TierBrain])
+	if spentOn[TierVolume] > 10.00+1e-9 || spentOn[TierBrain] > 40.00+1e-9 || spentOn[TierAstra] > 10.00+1e-9 {
+		t.Errorf("by tier: $%.2f on tier1_particle (cap $10), $%.2f on tier2_openai (cap $40), $%.2f on tier3_astra (cap $10)", spentOn[TierVolume], spentOn[TierBrain], spentOn[TierAstra])
 	}
 	for _, a := range p.ListAccounts() {
 		if a.SpentTodayUSD > a.DailyBudgetUSD+1e-9 {
