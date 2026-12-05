@@ -330,6 +330,10 @@ func (m model) providersView() string {
 		b.WriteString("\n" + mutedStyle.Render("Last 24 hours") + "\n")
 		b.WriteString(wrap(fmt.Sprintf("%d committed · %.0f%% right the first time · $%.2f per commit · +%d / −%d lines",
 			k.Commits, k.FirstPassPct, k.CostPerCommitUSD, k.LinesAdded, k.LinesRemoved), m.width) + "\n")
+		if k.WastedUSD > 0 || k.HeldUSD > 0 {
+			b.WriteString(wrap(fmt.Sprintf("$%.2f spent on work that did not merge (%.0f%%) · $%.2f set aside, not spent yet",
+				k.WastedUSD, k.WastePct, k.HeldUSD), m.width) + "\n")
+		}
 	}
 	return b.String()
 }

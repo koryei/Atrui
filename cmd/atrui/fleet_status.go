@@ -55,7 +55,7 @@ func (sw *fleet) projectViews() []web.ProjectView {
 // scorecard reads the last day of events and computes the Wrapped figures.
 func (sw *fleet) scorecard(now time.Time) (kpi.Scorecard, error) {
 	events, err := sw.bus.Query(bus.Filter{
-		Types: []string{bus.EventTicketMerged, bus.EventRunUsage},
+		Types: []string{bus.EventTicketMerged, bus.EventRunUsage, bus.EventAttemptTimed},
 		Since: now.Add(-kpi.Window), Limit: 10000,
 	})
 	if err != nil {
@@ -73,5 +73,7 @@ func (sw *fleet) kpiView(now time.Time) *web.KPIView {
 		Commits: sc.Commits, CommitsPerHour: sc.CommitsPerHour, FirstPassPct: sc.FirstPassPct,
 		CacheHitPct: sc.CacheHitPct, HasCacheData: sc.HasCacheData, CostPerCommitUSD: sc.CostPerCommitUSD,
 		LinesAdded: sc.LinesAdded, LinesRemoved: sc.LinesRemoved, SpendByProject: sc.SpendByProject,
+		MergedUSD: sc.Money.MergedUSD, WastedUSD: sc.Money.WastedUSD, HeldUSD: sc.Money.HeldUSD,
+		WastePct: sc.Money.WastePct(), StageSeconds: sc.StageSeconds,
 	}
 }
