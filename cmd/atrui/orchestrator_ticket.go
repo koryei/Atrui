@@ -372,6 +372,9 @@ func (r *ticketRun) fail(reason error) {
 // attemptsOf reads how many times a ticket has been started, fresh from the
 // board. A claim has already counted the current attempt.
 func (o *orchestrator) attemptsOf(id string) int {
+	if o.board == nil {
+		return 1
+	}
 	tickets, err := o.board.ListTickets()
 	if err != nil {
 		return 1
