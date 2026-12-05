@@ -183,3 +183,25 @@ var (
 	// ErrUnknownOp means the daemon has no handler for the requested operation.
 	ErrUnknownOp = errors.New("unknown operation")
 )
+
+// OpProbe is an operation every server answers by itself, with no work behind
+// it. Timing it measures the socket and nothing else.
+const OpProbe = "probe"
+
+// LatencyBudget is the promise made about the local socket: a round trip (connect,
+// send, answer, hang up) takes under half a millisecond.
+const LatencyBudget = 500 * time.Microsecond
+
+// Latency summarises how long round trips to the daemon take.
+type Latency struct {
+	// Samples is how many round trips the figures come from. Zero means "not
+	// measured": the other fields are then zero too.
+	Samples int           `json:"samples"`
+	P50     time.Duration `json:"p50"`
+	P95     time.Duration `json:"p95"`
+	Max     time.Duration `json:"max"`
+}
+
+// WithinBudget is true when the slow end (the 95th percentile) is inside
+// LatencyBudget. An unmeasured Latency is not within budget.
+func (l Latency) WithinBudget() bool { return l.Samples > 0 && l.P95 < LatencyBudget }
