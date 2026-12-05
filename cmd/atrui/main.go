@@ -24,6 +24,8 @@ Commands:
   relay    open your dashboard from a phone or anywhere, with no port opened
   status   a short summary, without the full screen
   project  work on several projects at once
+  update   install the newest Atrui
+  uninstall  remove Atrui from this computer
 
 More commands, for setting up by hand:
   init     create swarm/seats.yaml and swarm/TASKS.jsonl in this project
@@ -70,6 +72,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		"project":  runProject,  // cmd:project
 		"connect":  runConnect,  // cmd:connect
 		"share":    runShare,    // cmd:share
+
+		"update":    runUpdate,    // cmd:update
+		"uninstall": runUninstall, // cmd:uninstall
 
 		"relay":       runRelay,      // cmd:relay
 		"serve-relay": runServeRelay, // cmd:serve-relay
