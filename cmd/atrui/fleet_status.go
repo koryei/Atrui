@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/koryei/atrui/internal/blackboard"
 	"github.com/koryei/atrui/internal/bus"
 	"github.com/koryei/atrui/internal/kpi"
+	"github.com/koryei/atrui/internal/profile"
 	"github.com/koryei/atrui/internal/web"
 )
 
@@ -35,6 +37,9 @@ func (sw *fleet) projectViews() []web.ProjectView {
 			v.Mode = "moonshot"
 		}
 		v.DailyBudgetUSD = r.orch.dailyTarget()
+		// The saved copy is used: the status is asked for every two seconds.
+		prof, _ := profile.Load(r.orch.repo)
+		v.Purpose, v.Stack = prof.Summary(), strings.Join(prof.Stack, ", ")
 		for _, t := range r.orch.ticketList() {
 			switch t.Status {
 			case blackboard.StatusTodo:
