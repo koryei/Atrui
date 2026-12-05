@@ -60,9 +60,12 @@ func newAgentRunAdapter() *agentRunAdapter {
 func (*agentRunAdapter) Agent() Agent { return AgentAgentRun }
 
 const (
-	// minRunCapUSD is the least a run is worth starting with. A run that can
-	// only be given less than this would stop before doing anything useful.
-	minRunCapUSD = 0.02
+	// minRunCapUSD is the least a run may be started with. The hosted AgentRun
+	// service refuses a cheaper one outright ("max_cost_usd of $0.10 is below
+	// the $1.00 minimum"), whatever the model costs, so a configured cap below
+	// this is raised to it. Only the money a run really uses is billed; the cap
+	// is a ceiling, not a price.
+	minRunCapUSD = 1.00
 	// maxPollFailures is how many reads of a run may fail one after another
 	// before Atrui gives up on it and cancels it.
 	maxPollFailures = 5
@@ -142,8 +145,8 @@ func definitionFor(model string) agentDefinition {
 // run is the whole life of one ticket's run.
 func (j *agentRunJob) run(ctx context.Context) (Result, error) {
 	limits := j.req.Limits.withDefaults()
-	want := limits.MaxCostUSD
-	reservation, err := j.req.RunMeter.ReserveRun(want, min(want, minRunCapUSD))
+	want := max(limits.MaxCostUSD, minRunCapUSD)
+	reservation, err := j.req.RunMeter.ReserveRun(want, minRunCapUSD)
 	switch {
 	case errors.Is(err, ErrBudgetExhausted):
 		res := failure("the account has no budget left for a run")
