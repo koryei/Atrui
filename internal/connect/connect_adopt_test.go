@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/koryei/atrui/internal/pool"
 )
 
 func writeEnvFile(t *testing.T, dir, text string) {
@@ -94,5 +96,32 @@ func TestAdoptingTwiceAddsNothingTheSecondTime(t *testing.T) {
 	}
 	if got := len(loadRoster(t, dir).ListAccounts()); got != 2 {
 		t.Errorf("the roster has %d accounts, want 2", got)
+	}
+}
+
+func TestAMistralKeyInDotEnvIsRecognisedAndAddedBesideAgentRun(t *testing.T) {
+	dir := t.TempDir()
+	writeEnvFile(t, dir, "AGENTRUN_KEY_1=ar_live_a\nMISTRAL_API_KEY=mk-test\n")
+
+	for _, f := range Detect(dir) {
+		if _, err := Adopt(dir, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	accounts := loadRoster(t, dir).ListAccounts()
+	byID := map[string]pool.Account{}
+	for _, a := range accounts {
+		byID[a.ID] = a
+	}
+	m, ok := byID["mistral_1"]
+	if !ok {
+		t.Fatalf("no mistral_1 account among %v", accounts)
+	}
+	if m.BaseURL != "https://api.mistral.ai/v1" || m.APIKeyEnv != "MISTRAL_API_KEY" {
+		t.Errorf("mistral account points at %q / %q", m.BaseURL, m.APIKeyEnv)
+	}
+	if byID["agentrun_1"].ProviderType != pool.ProviderAgentRun || m.ProviderType != pool.ProviderOpenAICompatible {
+		t.Error("the two providers did not keep their own kinds in one roster")
 	}
 }
