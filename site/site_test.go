@@ -117,6 +117,28 @@ func TestPageHasTheInstallCommandThreeTabsAndTheCredit(t *testing.T) {
 	}
 }
 
+// The one-line command is only worth pasting if the page says what the
+// installer does with the download and how to undo it. These are the promises
+// a stranger reads before running a script from the internet, so they stay.
+func TestPageSaysWhatTheInstallerDoes(t *testing.T) {
+	html := read(t, "index.html")
+	for _, want := range []string{
+		"Download checked against SHA256SUMS",
+		"atrui update",
+		"atrui uninstall",
+		"64-bit Intel or ARM",
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("index.html no longer says %q", want)
+		}
+	}
+	// A version badge has to name a version that exists. Nothing has been
+	// tagged or released, so the badge shows the licence alone.
+	if strings.Contains(html, ">v1.0") {
+		t.Error("index.html claims v1.0; no such release exists")
+	}
+}
+
 // The installer is the first thing most people run, so it has to stay plain
 // POSIX shell: a minimal Linux box has no bash, and a script that only works
 // in bash would fail there with a confusing error.
