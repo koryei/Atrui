@@ -134,6 +134,11 @@ func (m model) bottom() string {
 		}
 	}
 	lines = append(lines, mutedStyle.Width(m.width).Render(m.help()))
+	// A newer Atrui is worth one quiet line, never a pop-up: the work on
+	// screen matters more than the program's own housekeeping.
+	if v := m.status.UpdateAvailable; v != "" {
+		lines = append(lines, clip(amberStyle.Render("↑ ")+mutedStyle.Render("Update available ("+v+") · run /update"), m.width))
+	}
 	lines = append(lines, mutedStyle.Render(creditLine(m.width)))
 	return strings.Join(lines, "\n")
 }
