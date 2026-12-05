@@ -50,9 +50,12 @@ async function route(request, env) {
   if (path === "/healthz") return text("ok\n");
   if (path === "/robots.txt") return text(ROBOTS);
   if (path === "/") {
-    return new Response(HOME, {
+    return new Response(HOME.replaceAll("{{origin}}", env.PUBLIC_URL || url.origin), {
       headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300" },
     });
+  }
+  if (isBrandFile(path) && (request.method === "GET" || request.method === "HEAD")) {
+    return brandFile(request, env, url);
   }
 
   const folder = path.match(/^\/r\/([0-9a-f]{24})(\/.*)?$/);
@@ -64,6 +67,19 @@ async function route(request, env) {
     return forward(request, env, room, `/r/${room}`, rest + url.search);
   }
   return text("not found\n", 404);
+}
+
+// The logo, icons, fonts, share image and web manifest (relay-worker/public)
+// are the same files the landing page uses, so the relay looks like Atrui.
+function isBrandFile(path) {
+  return path.startsWith("/assets/") || path.startsWith("/fonts/") ||
+    path === "/site.webmanifest" || path === "/favicon.ico";
+}
+
+function brandFile(request, env, url) {
+  // Browsers ask for /favicon.ico on their own; answer with the 32px icon.
+  const target = url.pathname === "/favicon.ico" ? new URL("/assets/favicon-32.png", url) : url;
+  return env.ASSETS.fetch(new Request(target, request));
 }
 
 // authorize checks the room secret and the registration key that a computer

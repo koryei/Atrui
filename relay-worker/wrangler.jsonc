@@ -12,6 +12,9 @@
   "name": "atrui-relay",
   "main": "src/index.js",
   "compatibility_date": "2026-12-01",
+  // The logo, icons and fonts the home page uses. The Worker answers every
+  // request first and hands these files out itself (see brandFile).
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
   "routes": [{ "pattern": "app.atrui.tech", "custom_domain": true }],
   "vars": { "PUBLIC_URL": "https://app.atrui.tech" },
   "durable_objects": {
