@@ -20,11 +20,22 @@ across several accounts so a rate limit never stops you.
 **1. Install it**
 
 ```bash
+curl -fsSL https://atrui.tech/install.sh | sh
+```
+
+That puts one program, `atrui`, in `/usr/local/bin` (or `~/.local/bin` when
+that folder is not writable). It works on macOS and Linux, on 64-bit Intel and
+ARM computers, and installs nothing else.
+
+If you already have [Go](https://go.dev/dl/) 1.26 or newer, you can build it
+yourself instead:
+
+```bash
 go install github.com/koryei/atrui/cmd/atrui@latest
 ```
 
-This needs [Go](https://go.dev/dl/) (version 1.26 or newer) and
-[git](https://git-scm.com/). Atrui is one program with nothing else to install.
+You also need [git](https://git-scm.com/), which Atrui uses to save finished
+work.
 
 **2. Run `atrui` in your project**
 
