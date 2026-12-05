@@ -324,3 +324,25 @@ Slices 0, 1 and 2 first (they decide everything else and carry most of the money
 ### Done means
 
 Replaying the Remy overnight run's three failures as tests: the "real outside service" task stops after one try, becomes a smaller testable task plus a person's check, and costs less than a third of what it did; `atrui projects` shows Remy's purpose, goals and spend; the report shows wasted money as its own number.
+
+
+## Pass 11 - Goals that keep going until they are really done (built)
+
+Branch `feat/continuous-goal-loop`. Details for people are in `docs/ADVANCED.md`
+("Goals that run in waves until they are really done").
+
+- A goal record carries `Wave`, `Phase` (building, auditing, qa, paused, stalled,
+  verified), the goal's own words (`Text`) and loop bookkeeping. `Phase != ""`
+  means the goal is run by the loop; older goals keep the old rule (done when the
+  last task merged).
+- `cmd/atrui/goal_loop.go` is the loop: `advanceGoal` is called by the worker that
+  merged a wave's last task and by a background ticker (`goalLoop`, every 30 s,
+  not in `--once` runs) that carries goals on after a restart or a pause.
+  `goal_facts.go` gathers what the reviewer sees; `goal_audit.go` holds the two
+  reviewer questions; `goal_qa.go` has the build, test and leftover checks.
+- "Done" (`Completed`) is set only after the final check, so ship and rollback
+  stay locked until then.
+- Persistence is the goal log (`.atrui/goals.jsonl`), the ticket board and the
+  event log in SQLite; goals themselves are not stored in SQLite.
+- Not run against a live provider or a live daemon: tested with scripted
+  reviewers, a stand-in AgentRun service and real git repositories.
