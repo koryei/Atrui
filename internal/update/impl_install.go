@@ -114,9 +114,17 @@ func replace(target string, r io.Reader) error {
 	// failure.
 	defer os.Remove(tmpName)
 
-	if _, err := io.Copy(tmp, r); err != nil {
+	written, err := io.Copy(tmp, r)
+	if err != nil {
 		tmp.Close()
 		return fmt.Errorf("write the new program: %w", err)
+	}
+	// A server can answer "200 OK" with nothing in it. Swapping that in would
+	// replace a working program with an empty file, so it is refused and the
+	// old program stays exactly as it was.
+	if written == 0 {
+		tmp.Close()
+		return errors.New("the download was empty, so Atrui was not changed; try again in a minute")
 	}
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("write the new program: %w", err)
