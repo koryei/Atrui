@@ -200,10 +200,16 @@ func (r *ticketRun) merge(ctx context.Context) {
 	merged, err := o.board.CommitAndMerge(ctx, blackboard.MergeRequest{
 		TicketID: t.ID, WorktreePath: r.env.Path, Branch: r.env.Branch, Message: o.messageFor(t),
 		TestGate: o.testGate, Target: o.cfg.Stage, FailedCheck: r.failedCheck,
+		Setup: projectSetup(r.env.Path),
 	})
 	if err != nil {
 		if ctx.Err() != nil {
 			r.requeue("interrupted by shutdown")
+			return
+		}
+		var gate *blackboard.AcceptanceError
+		if errors.As(err, &gate) && gate.Environment() {
+			r.blockForEnvironment(gate)
 			return
 		}
 		err = describeMergeError(err)
@@ -231,9 +237,44 @@ func (r *ticketRun) merge(ctx context.Context) {
 func describeMergeError(err error) error {
 	var acceptance *blackboard.AcceptanceError
 	if errors.As(err, &acceptance) {
-		return fmt.Errorf("%v. Its output ended with:\n%s", acceptance, tailOf(acceptance.Output, 1000))
+		// The last line of output goes on the first line, because that is the
+		// only part the feed shows, and it usually says what went wrong.
+		return fmt.Errorf("%v%s. Its output ended with:\n%s", acceptance, lastOutputLine(acceptance.Output), tailOf(acceptance.Output, 1000))
 	}
 	return err
+}
+
+// lastOutputLine is ": <the last line a command printed>", or nothing when it
+// printed nothing, ready to follow a sentence.
+func lastOutputLine(output string) string {
+	lines := strings.Split(strings.TrimSpace(output), "\n")
+	if line := strings.TrimSpace(lines[len(lines)-1]); line != "" {
+		return ": " + shorten(line, 160)
+	}
+	return ""
+}
+
+// blockForEnvironment stops a ticket whose tests cannot run on this computer.
+// Another try, by this or any other agent, would only spend money and fail the
+// same way, so the ticket is blocked at once and a person is asked to fix the
+// computer. Replying "retry" puts it back on the queue afterwards.
+func (r *ticketRun) blockForEnvironment(failure *blackboard.AcceptanceError) {
+	o, t := r.o, r.ticket
+	what := "the tests"
+	if failure.Setup {
+		what = "the step that prepares the project"
+	}
+	text := fmt.Sprintf("This computer could not run %s (%q exited with code %d%s). Install what it needs, then reply \"retry\" and this task starts again. No more tries were spent on it.",
+		what, failure.Cmd, failure.ExitCode, lastOutputLine(failure.Output))
+	text = shorten(text, maxNoteLength)
+
+	o.publish(bus.EventTicketFailed, t.ID, firstLine(text), map[string]any{"attempt": o.attemptsOf(t.ID), "environment": true})
+	o.collab(t.ID, orchestratorName, "You", "Stopped: this computer cannot run the tests")
+	o.logf("ticket %s: %s", t.ID, text)
+	if err := o.board.MarkStatus(t.ID, blackboard.StatusBlocked, "blocked: "+text); err != nil {
+		o.logf("ticket %s: could not block it: %v", t.ID, err)
+	}
+	o.alertBlocked(t, fmt.Sprintf("%q is blocked.\n\n%s", t.Title, text))
 }
 
 // requeue puts the ticket back without counting the attempt against it.
