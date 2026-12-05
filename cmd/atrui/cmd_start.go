@@ -26,7 +26,7 @@ func runStart(args []string, stdout, stderr io.Writer) error {
 	addr := flags.String("addr", web.DefaultAddr, "address for the status dashboard")
 	cfg := orchestratorConfig{}
 	flags.IntVar(&cfg.Workers, "workers", autoWorkersFlag,
-		"how many tickets to work on at the same time (default: one per API-account slot, or 2 with seats; 0 = dashboard only)")
+		"the most tickets to work on at the same time. Atrui starts one agent and adds more while tickets are waiting, up to this number (default: one per API-account slot, or 2 with seats; 0 = dashboard only)")
 	flags.IntVar(&cfg.MaxConcurrentTests, "max-concurrent-tests", defaultMaxConcurrentTests,
 		"how many acceptance/check commands (such as go test -race) may run at the same time")
 	flags.BoolVar(&cfg.Drain, "once", false, "stop when no ticket is left to run, instead of waiting for new ones")
