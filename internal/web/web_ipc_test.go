@@ -37,3 +37,30 @@ func TestThePageShowsTheSocketSpeedInItsFooterAndHidesItUntilMeasured(t *testing
 		}
 	}
 }
+
+func TestThePageSpeaksPlainlyWhenItCannotLoadOrIsLookOnly(t *testing.T) {
+	srv := startTestServer(t, fakeProvider{})
+	_, page := get(t, "http://"+srv.Addr()+"/")
+	for _, want := range []string{
+		"Cannot reach Atrui yet. Check that it is running",
+		"Goals the owner adds will appear here as they happen. You can watch, but not add.",
+		"text: plainError(err)",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page is missing %q", want)
+		}
+	}
+	if strings.Contains(page, "text: err.message") {
+		t.Error("a raw error message reaches the page")
+	}
+}
+
+// Principle: numbers never move the layout. One rule sets tabular figures for
+// every element, and the IPC line in the footer is in that family.
+func TestTabularFiguresAreSetOnceForEveryElement(t *testing.T) {
+	srv := startTestServer(t, fakeProvider{})
+	_, page := get(t, "http://"+srv.Addr()+"/")
+	if !strings.Contains(page, "*, *::before, *::after { font-variant-numeric: tabular-nums !important; }") {
+		t.Error("the global tabular-nums rule is gone")
+	}
+}

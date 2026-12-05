@@ -466,7 +466,9 @@
       if (!goals.length) {
         return [h("div", { class: "empty" },
           h("p", null, h("strong", { text: "Nothing here yet." })),
-          h("p", { text: "Type what you want built in the box below and press Enter. Atrui splits it into small tasks and works through them." }))];
+          h("p", { text: state.me.can_submit
+            ? "Type what you want built in the box below and press Enter. Atrui splits it into small tasks and works through them."
+            : "Goals the owner adds will appear here as they happen. You can watch, but not add." }))];
       }
       return [h("ul", { class: "goals" }, ...goals.map((t) => {
         const isOpen = t.id === state.open;
@@ -1032,7 +1034,7 @@
       render();
     } catch (e) {
       state.failures++;
-      if (!state.status) $("goals").replaceChildren(h("p", { class: "empty", text: e.message === "denied" ? "This link is not valid any more. Ask the owner for a new one." : "Loading…" }));
+      if (!state.status) $("goals").replaceChildren(h("p", { class: "empty", text: e.message === "denied" ? "This link is not valid any more. Ask the owner for a new one." : state.failures > 2 ? "Cannot reach Atrui yet. Check that it is running on the computer you expect. Still trying…" : "Loading…" }));
     }
     drawLive();
   }
@@ -1109,7 +1111,7 @@
       if (!res.ok) throw new Error(res.status === 404 ? "No replay was saved for this goal." : "The replay cannot be shown right now.");
       replay.data = await res.json();
     } catch (err) {
-      body.replaceChildren(h("p", { class: "dlg-msg", text: err.message }));
+      body.replaceChildren(h("p", { class: "dlg-msg", text: plainError(err) }));
       return;
     }
     replay.t = 0; replay.idx = -1;
