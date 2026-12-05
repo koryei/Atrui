@@ -249,7 +249,7 @@ func (m model) pane(sw web.SwarmView, a web.SwarmAgentView, width int) string {
 	for _, line := range paneNotes(sw, a, paneLines-len(lines)) {
 		lines = append(lines, clip(line, inner))
 	}
-	border := mutedStyle.GetForeground()
+	border := hairline
 	style := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Width(width - 2).Height(paneLines)
 	if a.State == "working" || a.State == "testing" {
 		style = style.BorderForeground(amber)

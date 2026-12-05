@@ -65,6 +65,7 @@ func describeEvent(ev bus.Event, titleOf func(ticket string) string) (web.Activi
 			return web.ActivityView{}, false
 		}
 		line.Kind, line.Text = kindWork, spentText(cost)+" on "+quote(title)
+		line.CostUSD = cost
 	case bus.EventTicketFailed:
 		line.Kind, line.Detail = kindProblem, detailOf(ev.Message)
 		if dataInt(ev, "attempt") >= maxAttempts {

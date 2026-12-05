@@ -94,6 +94,12 @@ func key(m tea.Model, s string) (tea.Model, tea.Cmd) {
 		return m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
 	case "ctrl+d":
 		return m.Update(tea.KeyMsg{Type: tea.KeyCtrlD})
+	case "ctrl+b":
+		return m.Update(tea.KeyMsg{Type: tea.KeyCtrlB})
+	case "ctrl+u":
+		return m.Update(tea.KeyMsg{Type: tea.KeyCtrlU})
+	case "backspace":
+		return m.Update(tea.KeyMsg{Type: tea.KeyBackspace})
 	}
 	return m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)})
 }
@@ -310,8 +316,10 @@ func TestSharingShowsTheLink(t *testing.T) {
 
 func TestEmptyStatesSayWhatToDo(t *testing.T) {
 	m := loaded(t, &fakeSource{})
-	if !strings.Contains(m.View(), "Type a goal below") {
-		t.Errorf("empty workspace gives no hint:\n%s", m.View())
+	for _, want := range []string{"What do you want to build?", "Add sign-in with email", "Type a goal"} {
+		if !strings.Contains(m.View(), want) {
+			t.Errorf("empty workspace lacks %q:\n%s", want, m.View())
+		}
 	}
 	m, _ = key(m, "2")
 	if !strings.Contains(m.View(), "Nothing connected yet") {

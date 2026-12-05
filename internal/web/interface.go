@@ -204,6 +204,9 @@ type ActivityView struct {
 	// Detail is the raw text behind a line (an error message, for example). It
 	// is kept out of the sentence and shown only when the person asks.
 	Detail string `json:"detail,omitempty"`
+	// CostUSD is what this step cost, when it is known. Zero means free or
+	// not measured, and is never shown as "$0.00".
+	CostUSD float64 `json:"cost_usd,omitempty"`
 	// Commit lets the page offer the change this line is about.
 	Commit string `json:"commit,omitempty"`
 }

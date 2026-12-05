@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -14,7 +15,16 @@ const (
 	refreshEvery = time.Second
 	commandWait  = 30 * time.Second
 	maxPrompt    = 2000
+	// spinEvery is how often the working spinner turns. It is fast enough to
+	// read as motion and slow enough to cost nothing.
+	spinEvery = 90 * time.Millisecond
+	// maxDiffFetches is how many changes ctrl+d reads at once, so opening the
+	// details never turns into a burst of git calls.
+	maxDiffFetches = 8
 )
+
+// errNoFileList is what the @ picker says when the source cannot list files.
+var errNoFileList = errors.New("this source cannot list files")
 
 type view int
 
@@ -28,12 +38,26 @@ const (
 
 var viewNames = [viewCount]string{"Workspace", "Providers", "Projects", "Swarm"}
 
+// focus is which pane the next key press acts on, and so which border is
+// amber.
+type focus int
+
+const (
+	focusGoals focus = iota
+	focusFeed
+	focusComposer
+)
+
 // Messages the model reacts to besides key presses.
 type (
 	tickMsg     time.Time
+	spinMsg     struct{}
 	snapshotMsg struct {
 		status web.Status
 		err    error
+		// took is how long the status call itself took, which is the only
+		// latency the screen is allowed to show.
+		took time.Duration
 	}
 	commandDoneMsg struct {
 		text  string
@@ -41,6 +65,15 @@ type (
 		share bool // the text is an invite link
 	}
 	connectDoneMsg struct{ err error }
+	filesMsg       struct {
+		files []string
+		err   error
+	}
+	diffMsg struct {
+		commit string
+		text   string
+		err    error
+	}
 )
 
 type model struct {
@@ -53,6 +86,8 @@ type model struct {
 	prompt  string // what is typed in the workspace prompt
 	thread  int    // the selected goal
 	project int    // the selected project
+	// starter is the picked way to start on the home canvas, or -1 for none.
+	starter int
 	// active names the project new goals go to ("" until one is chosen).
 	active  string
 	flash   string // the last answer or problem, shown once
@@ -70,14 +105,32 @@ type model struct {
 	replayAt    time.Time
 	replayLast  time.Time
 	replayGen   int
-	// details shows the raw text behind feed lines (such as error messages),
-	// which is hidden by default.
+	// details shows the raw text and the change behind feed lines, which are
+	// hidden by default.
 	details bool
+
+	// frame turns the working spinner, and spinning says whether its tick is
+	// running, so an idle screen costs nothing.
+	frame    int
+	spinning bool
+	// latency is the last measured round trip to the source, in milliseconds.
+	latency float64
+
+	// pop is the open @file or /command menu above the composer.
+	pop popover
+	// files is the project's file list, read once for the @ picker.
+	files      []string
+	filesErr   error
+	filesAsked bool
+	// diffs is the change behind each commit, read when ctrl+d asks for it.
+	diffs map[string]diffResult
 
 	width, height int
 }
 
-func newModel(src Source) model { return model{src: src, width: 100, height: 30} }
+func newModel(src Source) model {
+	return model{src: src, width: 100, height: 30, starter: -1, diffs: map[string]diffResult{}}
+}
 
 func (m model) Init() tea.Cmd { return tea.Batch(m.fetch(), tick()) }
 
@@ -85,12 +138,17 @@ func tick() tea.Cmd {
 	return tea.Tick(refreshEvery, func(t time.Time) tea.Msg { return tickMsg(t) })
 }
 
+func spin() tea.Cmd {
+	return tea.Tick(spinEvery, func(time.Time) tea.Msg { return spinMsg{} })
+}
+
 func (m model) fetch() tea.Cmd {
 	return func() tea.Msg {
+		start := time.Now()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		s, err := m.src.Snapshot(ctx)
-		return snapshotMsg{status: s, err: err}
+		return snapshotMsg{status: s, err: err, took: time.Since(start)}
 	}
 }
 
@@ -103,15 +161,77 @@ func (m model) submit(command string, share bool) tea.Cmd {
 	}
 }
 
+// loadFiles reads the project's file list for the @ picker.
+func (m model) loadFiles() tea.Cmd {
+	return func() tea.Msg {
+		lister, ok := m.src.(FileLister)
+		if !ok {
+			return filesMsg{err: errNoFileList}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		files, err := lister.Files(ctx)
+		return filesMsg{files: files, err: err}
+	}
+}
+
+// loadDiffs reads the change behind every step that has one and has not been
+// read yet, up to maxDiffFetches at a time.
+func (m model) loadDiffs() tea.Cmd {
+	differ, ok := m.src.(Differ)
+	if !ok {
+		return nil
+	}
+	var cmds []tea.Cmd
+	for _, a := range m.status.Activity {
+		if a.Commit == "" || len(cmds) == maxDiffFetches {
+			continue
+		}
+		if res, seen := m.diffs[a.Commit]; seen && res.loaded {
+			continue
+		}
+		cmds = append(cmds, m.loadDiff(differ, a.Commit))
+	}
+	return tea.Batch(cmds...)
+}
+
+func (m model) loadDiff(differ Differ, commit string) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), commandWait)
+		defer cancel()
+		text, err := differ.Diff(ctx, commit)
+		return diffMsg{commit: commit, text: text, err: err}
+	}
+}
+
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tickMsg:
 		return m, tea.Batch(m.fetch(), tick())
+	case spinMsg:
+		if !m.busy() {
+			m.spinning = false
+			return m, nil
+		}
+		m.frame++
+		return m, spin()
 	case replayTickMsg:
 		return m.onReplayTick(msg)
 	case snapshotMsg:
 		m.status, m.loadErr, m.loaded = msg.status, msg.err, true
+		m.latency = float64(msg.took) / float64(time.Millisecond)
 		m = m.clamp()
+		if m.busy() && !m.spinning {
+			m.spinning = true
+			return m, spin()
+		}
+	case filesMsg:
+		m.files, m.filesErr, m.filesAsked = msg.files, msg.err, true
+	case diffMsg:
+		if m.diffs == nil {
+			m.diffs = map[string]diffResult{}
+		}
+		m.diffs[msg.commit] = diffResult{text: msg.text, err: msg.err, loaded: true}
 	case commandDoneMsg:
 		return m.onCommandDone(msg), nil
 	case connectDoneMsg:
@@ -168,9 +288,42 @@ func (m model) threads() []web.ThreadView {
 	return out
 }
 
+// busy says whether anything is happening right now, which is when the
+// spinner turns.
+func (m model) busy() bool {
+	for _, t := range m.status.Threads {
+		if t.State == "working" || t.State == "planning" {
+			return true
+		}
+	}
+	for _, a := range m.status.Swarm.Agents {
+		if a.State == "working" || a.State == "testing" {
+			return true
+		}
+	}
+	return false
+}
+
+// focus is the pane the next key press acts on: the composer while something
+// is typed or a menu is open, the timeline while the details are unfolded,
+// and the goals otherwise.
+func (m model) focus() focus {
+	switch {
+	case m.pop.kind != popoverNone || m.prompt != "":
+		return focusComposer
+	case m.details:
+		return focusFeed
+	}
+	return focusGoals
+}
+
 func (m model) onKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if k.Type == tea.KeyCtrlC {
 		return m, tea.Quit
+	}
+	// An open popover takes tab and the arrows before the views do.
+	if m.view == viewWorkspace && m.pop.kind != popoverNone {
+		return m.onWorkspaceKey(k)
 	}
 	switch k.String() {
 	case "tab":
@@ -209,34 +362,64 @@ func (m model) switchTo(key string) (model, bool) {
 }
 
 func (m model) onWorkspaceKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+	// An open popover takes the arrows, tab, enter and esc before the
+	// workspace does.
+	if m.pop.kind != popoverNone {
+		if next, cmd, handled := m.onPopoverKey(k); handled {
+			return next, cmd
+		}
+	}
 	switch k.Type {
 	case tea.KeyEnter:
+		// On the home canvas, enter takes the picked starter into the prompt
+		// so it can be changed before it is sent.
+		if m.homeShown() && m.prompt == "" && m.starter >= 0 {
+			m.prompt, m.starter = starterPrompts[m.starter], -1
+			return m, nil
+		}
 		goal := strings.TrimSpace(m.prompt)
 		if goal == "" {
 			return m, nil
 		}
-		m.prompt, m.flash, m.flashOK = "", "Sending your goal…", true
+		m.prompt, m.flash, m.flashOK, m.pop = "", "Sending your goal…", true, popover{}
 		command := "goal " + goal
 		if len(m.status.Projects) > 1 && m.active != "" {
 			command = "goal @" + m.active + " " + goal
 		}
 		return m, m.submit(command, false)
 	case tea.KeyEsc:
-		m.prompt, m.flash = "", ""
+		m.prompt, m.flash, m.pop, m.starter = "", "", popover{}, -1
 	case tea.KeyUp:
+		if m.homeShown() {
+			m.starter = max(m.starter-1, 0)
+			break
+		}
 		m.thread = max(m.thread-1, 0)
 	case tea.KeyDown:
+		if m.homeShown() {
+			m.starter = min(m.starter+1, len(starterPrompts)-1)
+			break
+		}
 		m.thread = min(m.thread+1, max(len(m.threads())-1, 0))
 	case tea.KeyBackspace:
 		if r := []rune(m.prompt); len(r) > 0 {
 			m.prompt = string(r[:len(r)-1])
 		}
+		m = m.syncPopover()
 	case tea.KeyCtrlU:
-		m.prompt = ""
+		m.prompt, m.pop = "", popover{}
 	case tea.KeyCtrlD:
 		m.details = !m.details
+		if m.details {
+			return m, m.loadDiffs()
+		}
+	case tea.KeyCtrlB:
+		// The one command with no other key: change a project's daily cap.
+		m.prompt = "/budget "
+		m = m.syncPopover()
 	case tea.KeySpace:
 		m.prompt = appendPrompt(m.prompt, " ")
+		m = m.syncPopover()
 	case tea.KeyRunes:
 		// With nothing typed yet, 1, 2, 3 and 4 switch views, as on the others.
 		if m.prompt == "" && len(k.Runes) == 1 {
@@ -244,10 +427,21 @@ func (m model) onWorkspaceKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return next, nil
 			}
 		}
-		m.flash = ""
+		m.flash, m.starter = "", -1
 		m.prompt = appendPrompt(m.prompt, string(k.Runes))
+		m = m.syncPopover()
 	}
-	return m, nil
+	m, cmd := m.startFileFetch()
+	return m, cmd
+}
+
+// startFileFetch reads the project's files the first time the @ picker opens.
+func (m model) startFileFetch() (model, tea.Cmd) {
+	if m.pop.kind != popoverFiles || m.filesAsked {
+		return m, nil
+	}
+	m.filesAsked = true
+	return m, m.loadFiles()
 }
 
 // appendPrompt adds typed or pasted text, turning line breaks into spaces so a
