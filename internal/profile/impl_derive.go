@@ -174,6 +174,19 @@ func tomlDescription(path string) string {
 	return ""
 }
 
+// wasmMark is what a Rust project's settings say when it is built for the
+// browser as WebAssembly.
+var wasmMark = regexp.MustCompile(`wasm32|wasm-bindgen|wasm-pack|wasm_bindgen`)
+
+// readText reads a small settings file, or "" when it cannot be read.
+func readText(file string) string {
+	data, err := os.ReadFile(file)
+	if err != nil || len(data) > 1<<20 {
+		return ""
+	}
+	return string(data)
+}
+
 // deriveStack names the languages and tools a project's files show.
 func deriveStack(dir string) []string {
 	has := func(names ...string) bool {
@@ -206,6 +219,13 @@ func deriveStack(dir string) []string {
 	}
 	if has("Cargo.toml") {
 		add("Rust")
+		manifest := readText(filepath.Join(dir, "Cargo.toml"))
+		if strings.Contains(manifest, "[workspace") {
+			add("Cargo workspace")
+		}
+		if wasmMark.MatchString(manifest) || wasmMark.MatchString(readText(filepath.Join(dir, ".cargo", "config.toml"))) {
+			add("WebAssembly")
+		}
 	}
 	if has("pyproject.toml", "requirements.txt", "setup.py") {
 		add("Python")
