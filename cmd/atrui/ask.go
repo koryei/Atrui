@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -53,7 +54,7 @@ func (o *orchestrator) sliceGoal(ctx context.Context, thread, question string, d
 const sliceInstructions = `You are the orchestrator. Cut the goal into small tickets, each touching one or two files.
 Use the project's existing files and folders where they fit, and any attached reference material.
 Reply with one line per ticket and nothing else: NEW_TICKET: <title> | <file1,file2>
-Put interface files first, so workers can build on them.`
+Put interface files first, so workers can build on them.` + "\n" + provableRule
 
 // askParticle puts a question to the orchestrator. Tickets it asks for are
 // added to the board under thread (empty for a worker's question) and their ids
@@ -120,6 +121,7 @@ func (o *orchestrator) ask(ctx context.Context, spec askSpec) (string, []string,
 // applyAnswer adds the prerequisite tickets named in an answer and returns
 // the answer with those lines replaced by a note.
 func (o *orchestrator) applyAnswer(asker, thread string, defaults ticketDefaults, text string) (string, []string) {
+	text, checks := splitPersonChecks(text)
 	var kept, queued []string
 	for i, line := range strings.Split(text, "\n") {
 		rest, found := strings.CutPrefix(strings.TrimSpace(line), newTicketMarker)
@@ -128,6 +130,13 @@ func (o *orchestrator) applyAnswer(asker, thread string, defaults ticketDefaults
 			continue
 		}
 		title, files, _ := strings.Cut(rest, "|")
+		if thread != "" && needsPerson(title) {
+			// A task that asks an agent to prove something live can never pass
+			// its gate; it goes on the person's list instead of the queue.
+			checks = append(checks, strings.TrimSpace(title))
+			kept = append(kept, "(left for a person: "+strings.TrimSpace(title)+")")
+			continue
+		}
 		t := blackboard.Ticket{
 			ID: fmt.Sprintf("%s-%d-%d", asker, i+1, time.Now().Unix()), Title: strings.TrimSpace(title),
 			Role: "dev", FileScope: splitFiles(files), Thread: thread,
@@ -140,7 +149,33 @@ func (o *orchestrator) applyAnswer(asker, thread string, defaults ticketDefaults
 		queued = append(queued, t.ID)
 		kept = append(kept, "(queued prerequisite ticket "+t.ID+": "+t.Title+")")
 	}
+	if thread != "" {
+		o.addChecks(thread, checks)
+	}
 	return strings.TrimSpace(strings.Join(kept, "\n")), queued
+}
+
+// addChecks puts things only a person can check on the goal's list and tells
+// the feed about each, once.
+func (o *orchestrator) addChecks(thread string, checks []string) {
+	if len(checks) == 0 {
+		return
+	}
+	var fresh []string
+	_, err := newGoalLog(o.repo).update(thread, func(r *goalRecord) {
+		for _, c := range checks {
+			if !slices.Contains(r.Checks, c) {
+				r.Checks = append(r.Checks, c)
+				fresh = append(fresh, c)
+			}
+		}
+	})
+	if err != nil {
+		fresh = checks // an unknown goal: still tell the person
+	}
+	for _, c := range fresh {
+		o.publish(eventGoalChecklist, "", c, map[string]any{"thread": thread})
+	}
 }
 
 func splitFiles(list string) []string {
