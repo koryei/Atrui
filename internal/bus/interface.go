@@ -37,11 +37,17 @@ const (
 	// however it ends. Its Data holds how long each stage took, in
 	// milliseconds (workspace_ms, agent_ms, gate_ms, total_ms), the attempt
 	// number, and the outcome ("merged", "failed", "requeued" or "blocked").
-	EventAttemptTimed     = "attempt.timed"
-	EventAsk              = "ask"
-	EventAnswer           = "answer"
-	EventStagePushed      = "stage.pushed"
-	EventStagePromoted    = "stage.promoted"
+	EventAttemptTimed  = "attempt.timed"
+	EventAsk           = "ask"
+	EventAnswer        = "answer"
+	EventStagePushed   = "stage.pushed"
+	EventStagePromoted = "stage.promoted"
+	// EventStageVerifying, EventStageVerified and EventStageReverted track the
+	// full test run on the stage branch before it is pushed: started, passed, and
+	// a commit undone because it broke the full tests.
+	EventStageVerifying   = "stage.verifying"
+	EventStageVerified    = "stage.verified"
+	EventStageReverted    = "stage.reverted"
 	EventMilestoneShipped = "milestone.shipped"
 	EventNote             = "note"
 )
