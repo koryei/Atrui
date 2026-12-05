@@ -47,6 +47,7 @@ func NewServer(opts Options) Server {
 	s.mux = http.NewServeMux()
 	s.mux.HandleFunc("/connect", s.handleConnect)
 	s.mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "ok\n") })
+	s.mux.HandleFunc("/robots.txt", s.handleRobots)
 	s.mux.HandleFunc("/r/{room}/{rest...}", s.handleFolder)
 	s.mux.HandleFunc("/r/{room}", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, r.URL.Path+"/"+querySuffix(r), http.StatusPermanentRedirect)
@@ -77,6 +78,9 @@ func (s *server) Rooms() int {
 // ServeHTTP sends a request to the right room when the address names one (in
 // subdomain mode), and otherwise to the relay's own pages.
 func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Whatever a relay shows is somebody's private dashboard or a notice: none
+	// of it belongs in a search engine.
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 	if id, ok := s.roomFromHost(r.Host); ok {
 		s.forward(w, r, id, "", r.URL.EscapedPath())
 		return
@@ -109,9 +113,7 @@ func (s *server) handleRoot(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	io.WriteString(w, "This is an Atrui relay. It connects a private dashboard to a browser.\n"+
-		"To use it, run `atrui relay` on the computer that runs Atrui.\n")
+	serveHome(w)
 }
 
 // handleFolder serves "/r/<room>/...": the path after the room is what the
