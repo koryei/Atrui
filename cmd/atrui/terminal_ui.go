@@ -26,3 +26,16 @@ func (f *fleet) ConnectCommand() *exec.Cmd {
 	cmd.Dir = f.dir
 	return cmd
 }
+
+// UpdateCommand makes the fleet a tui.Updater: the command menu runs
+// `atrui update` with the screen stepped aside, so the person sees what it
+// says and can answer it.
+func (f *fleet) UpdateCommand() *exec.Cmd {
+	self, err := os.Executable()
+	if err != nil {
+		self = "atrui"
+	}
+	cmd := exec.Command(self, "update")
+	cmd.Dir = f.dir
+	return cmd
+}
