@@ -430,6 +430,21 @@ atrui project list
 atrui project remove game
 ```
 
+### What each project is for
+
+`atrui projects` prints how many projects there are and, for each one, what it
+is for, what it is made of, how many goals it has had and what the last 24
+hours cost (split into money behind commits, wasted money and money set aside).
+It reads only local files and the event log, so it is free.
+
+Atrui works out a project's purpose by itself, with no model call: the first
+paragraph of `README.md` (or the description in `package.json`, `Cargo.toml` or
+`pyproject.toml`) and the tools it finds (Go, pnpm, Rust, and so on). To say it
+in your own words, write `.atrui/about.md` (up to 2,000 characters); it wins over
+the guess. The result is saved in `.atrui/profile.json` and put at the very
+front of every agent's instructions, before the task. It only changes when the
+project's description changes, so the provider's cache keeps working.
+
 The list lives in `~/.atrui/projects.yaml` (or `$ATRUI_HOME/projects.yaml`).
 One daemon runs one work loop per project. They all spend from the same
 accounts and the same ledger. Each project has its own daily budget, which can
