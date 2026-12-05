@@ -334,7 +334,7 @@ func TestTheRelaysFrontPageExplainsItselfAndStaysOutOfSearchEngines(t *testing.T
 	if resp.StatusCode != http.StatusOK || !strings.Contains(resp.Header.Get("Content-Type"), "text/html") {
 		t.Fatalf("front page: status %d, type %q", resp.StatusCode, resp.Header.Get("Content-Type"))
 	}
-	for _, want := range []string{"This is an Atrui relay", "atrui relay", "https://atrui.tech"} {
+	for _, want := range []string{"Open an Atrui dashboard", "atrui share --code", "https://atrui.tech"} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("front page lacks %q", want)
 		}
