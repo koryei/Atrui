@@ -332,7 +332,7 @@ svg {
 
 .headline {
   margin: 0;
-  max-width: 16ch;
+  max-width: 18ch;
   font-size: clamp(calc(var(--u) * 34), 4vw, calc(var(--u) * 60));
   font-weight: 500;
   line-height: 1.02;

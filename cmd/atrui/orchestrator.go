@@ -21,8 +21,13 @@ import (
 // by sensible defaults (see withDefaults), except Workers: 0 means "run no
 // tickets", which is how `atrui start --workers 0` serves only the dashboard.
 type orchestratorConfig struct {
-	// Workers is how many tickets may run at the same time.
+	// Workers is the most tickets that may run at the same time. Atrui does not
+	// start them all at once: it starts one and adds more while tickets are
+	// waiting (see orchestrator_scale.go).
 	Workers int
+	// IdleRetire is how long an extra worker may find nothing to do before it
+	// stops. The last worker never stops.
+	IdleRetire time.Duration
 	// PollInterval is how long an idle worker waits before looking again.
 	PollInterval time.Duration
 	// TicketTimeout stops one agent run that takes too long.
@@ -85,6 +90,9 @@ func (c orchestratorConfig) withDefaults() orchestratorConfig {
 	if c.MaxConcurrentTests <= 0 {
 		c.MaxConcurrentTests = defaultMaxConcurrentTests
 	}
+	if c.IdleRetire <= 0 {
+		c.IdleRetire = 30 * time.Second
+	}
 	if c.ReplyPollInterval <= 0 {
 		c.ReplyPollInterval = 15 * time.Second
 	}
@@ -115,6 +123,9 @@ type orchestrator struct {
 	// then runs through them (cheap tier first, see pool.Route) and the
 	// command-line seats are not used.
 	accountMode bool
+
+	// scale counts the workers that are alive; they grow and shrink with the work.
+	scale workerCount
 
 	// claimMu makes "pick a ticket, take a seat, mark it started" one step, so
 	// two workers can never claim the same ticket or the same seat.
@@ -165,12 +176,8 @@ func (o *orchestrator) Run(ctx context.Context) error {
 	}
 
 	var workers sync.WaitGroup
-	for i := 0; i < o.cfg.Workers; i++ {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
-			o.worker(ctx)
-		}()
+	if o.cfg.Workers > 0 {
+		o.startWorker(ctx, &workers) // the rest follow when tickets are waiting
 	}
 
 	replyCtx, stopReplies := context.WithCancel(ctx)
@@ -232,17 +239,34 @@ type job struct {
 	route  pool.Route
 }
 
-func (o *orchestrator) worker(ctx context.Context) {
+func (o *orchestrator) worker(ctx context.Context, workers *sync.WaitGroup) {
+	counted := true // false once retire() has already given this worker's place back
+	defer func() {
+		if counted {
+			o.scale.leave()
+		}
+	}()
+
+	idleSince := time.Now()
 	for ctx.Err() == nil {
 		j, result := o.claim()
 		switch result {
 		case claimed:
+			o.growWithBacklog(ctx, workers)
 			o.runTicket(ctx, j)
+			idleSince = time.Now()
 			continue
 		case claimDrained:
 			if o.cfg.Drain {
 				return
 			}
+		}
+		// Nothing to do. An extra worker that has been idle for a while goes
+		// home; the last one stays to notice new tickets.
+		if time.Since(idleSince) >= o.cfg.IdleRetire && o.scale.retire() {
+			counted = false
+			o.logf("the queue is quiet: one agent stopped (%d working now)", o.scale.count())
+			return
 		}
 		sleep(ctx, o.cfg.PollInterval)
 	}

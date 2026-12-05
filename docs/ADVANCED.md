@@ -140,11 +140,19 @@ atrui start
 Open <http://localhost:3000> to watch. Press Ctrl-C to stop: running tickets go
 back on the queue and their worktrees are removed.
 
-Handy options: `--workers 4` (tickets at the same time; by default one per
-API-account slot up to 24, or 2 with seats), `--max-concurrent-tests 4` (how
+Handy options: `--workers 4` (the most tickets at the same time; by default one
+per API-account slot up to 24, or 2 with seats), `--max-concurrent-tests 4` (how
 many `go test`-style commands may run together), `--once` (stop when nothing is
 left to do), `--codex-model`, `--codex-reasoning`, `--claude-model`.
 `atrui seats` lists every seat and its state; `atrui status` prints a summary.
+
+**Agents follow the workload.** Atrui does not start every agent up front. It
+starts one; each time that agent takes a ticket and more are still waiting, it
+starts one more agent per waiting ticket, up to the `--workers` ceiling. When the
+queue goes quiet, extra agents stop after 30 seconds and one stays. The ceiling
+is also limited by `max_concurrent` on each account in `swarm/seats.yaml`, the
+daily budgets, and `--max-concurrent-tests`, so raise those if you want a wider
+wave.
 
 Using paid API accounts instead of seats? Skip step 2 and read
 [API accounts and budgets](#api-accounts-and-budgets).
