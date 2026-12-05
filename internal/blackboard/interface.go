@@ -88,6 +88,11 @@ type MergeRequest struct {
 	// and was never followed by a passing one. The harness records exit codes;
 	// this field lets Go refuse the work instead of trusting the agent's word.
 	FailedCheck string
+	// Setup, when not empty, runs in the ticket's worktree just before the
+	// acceptance command, inside the same test-gate place. It makes a fresh
+	// checkout able to run the tests, for example by installing the project's
+	// dependencies, which a new git worktree never has.
+	Setup string
 }
 
 // MergeResult describes a landed ticket.
@@ -241,19 +246,35 @@ func (e *BlockerError) Error() string {
 
 func (e *BlockerError) Unwrap() error { return ErrUnresolvedBlocker }
 
-// AcceptanceError reports a failed acceptance command. Output holds the end of
-// what the command printed, which usually names the failing test.
+// AcceptanceError reports a failed acceptance command (or the setup step that
+// comes before it). Output holds the end of what the command printed, which
+// usually names the failing test.
 type AcceptanceError struct {
 	Cmd      string
 	ExitCode int // -1 when the command timed out
 	Output   string
+	// Setup is true when Cmd was the worktree's setup step, not the tests.
+	Setup bool
 }
 
 func (e *AcceptanceError) Error() string {
-	if e.ExitCode < 0 {
-		return fmt.Sprintf("acceptance command %q timed out", e.Cmd)
+	what := "acceptance command"
+	if e.Setup {
+		what = "setup command"
 	}
-	return fmt.Sprintf("acceptance command %q exited with code %d", e.Cmd, e.ExitCode)
+	if e.ExitCode < 0 {
+		return fmt.Sprintf("%s %q timed out", what, e.Cmd)
+	}
+	return fmt.Sprintf("%s %q exited with code %d", what, e.Cmd, e.ExitCode)
+}
+
+// Environment is true when the command failed because this computer cannot run
+// it (a program it needs is not installed or not allowed to start), not
+// because the agent's work is wrong. Shells report that as exit code 127
+// ("command not found") or 126 ("cannot execute"). Trying again, or asking
+// an agent to try again, can never fix it; only the person at this computer can.
+func (e *AcceptanceError) Environment() bool {
+	return e.ExitCode == 127 || e.ExitCode == 126
 }
 
 func (e *AcceptanceError) Unwrap() error { return ErrAcceptanceFailed }

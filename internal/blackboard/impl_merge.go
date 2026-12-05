@@ -304,5 +304,10 @@ func runGatedAcceptance(ctx context.Context, req MergeRequest, command string) e
 		}
 		defer release()
 	}
+	if req.Setup != "" {
+		if err := runCommand(ctx, req.WorktreePath, req.Setup, true); err != nil {
+			return err
+		}
+	}
 	return runAcceptance(ctx, req.WorktreePath, command)
 }

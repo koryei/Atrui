@@ -23,6 +23,12 @@ const acceptanceOutputLimit = 16 * 1024
 // CGO is switched off for the command, matching the project's rule that every
 // build and test is pure Go.
 func runAcceptance(ctx context.Context, dir, command string) error {
+	return runCommand(ctx, dir, command, false)
+}
+
+// runCommand runs one command for the merge gate. setup says it is the
+// worktree's preparation step, which only changes how a failure is described.
+func runCommand(ctx context.Context, dir, command string, setup bool) error {
 	ctx, cancel := context.WithTimeout(ctx, acceptanceTimeout)
 	defer cancel()
 
@@ -37,7 +43,7 @@ func runAcceptance(ctx context.Context, dir, command string) error {
 	if err == nil {
 		return nil
 	}
-	failure := &AcceptanceError{Cmd: command, ExitCode: -1, Output: out.String()}
+	failure := &AcceptanceError{Cmd: command, ExitCode: -1, Output: out.String(), Setup: setup}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) && ctx.Err() == nil {
 		failure.ExitCode = exitErr.ExitCode()
