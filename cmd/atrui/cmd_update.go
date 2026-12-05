@@ -63,11 +63,18 @@ func runUpdate(args []string, stdout, stderr io.Writer) error {
 		return nil
 	}
 	if *check {
+		if release.Version == "" {
+			fmt.Fprintln(stdout, "No release has been published yet. `atrui update` builds the newest code from main.")
+			return nil
+		}
 		fmt.Fprintf(stdout, "A newer Atrui is available: %s (you have %s).\nRun `atrui update` to install it.\n",
 			release.Version, update.Version)
 		return nil
 	}
 
+	if release.Version == "" {
+		fmt.Fprintln(stdout, "No release has been published yet; building the newest code from main.")
+	}
 	fmt.Fprintf(stdout, "Updating Atrui at %s…\n", target)
 	result, err := update.Install(ctx, release, target)
 	if err != nil {

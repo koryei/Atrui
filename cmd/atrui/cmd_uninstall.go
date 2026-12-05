@@ -14,12 +14,12 @@ import (
 // variable so tests can answer without a terminal.
 var askYes = func(out io.Writer) (bool, error) {
 	if !isTerminal(os.Stdin) {
-		return false, errors.New("no terminal to ask on")
+		return false, errors.New("there is no terminal to ask on")
 	}
 	fmt.Fprint(out, "\nType yes to continue: ")
 	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
 	if err != nil && line == "" {
-		return false, fmt.Errorf("read your answer: %w", err)
+		return false, errors.New("no answer was given")
 	}
 	return strings.ToLower(strings.TrimSpace(line)) == "yes", nil
 }
@@ -56,7 +56,7 @@ func runUninstall(args []string, stdout, stderr io.Writer) error {
 	if !*yes {
 		ok, err := askYes(stdout)
 		if err != nil {
-			return fmt.Errorf("nothing was removed: run `atrui uninstall --yes` to skip the question (%w)", err)
+			return fmt.Errorf("nothing was removed: %w. Run `atrui uninstall --yes` to skip the question", err)
 		}
 		if !ok {
 			fmt.Fprintln(stdout, "Nothing was removed.")
