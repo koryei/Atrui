@@ -142,7 +142,7 @@ If a file name does not exist, Atrui tells you right away instead of guessing.
 
 ## The web dashboard
 
-While Atrui runs, open <http://localhost:3000>. It shows the same four views
+While Atrui runs, open <http://localhost:28784> (if another program already uses that port, Atrui takes the next free one and prints the exact address). It shows the same four views
 as the terminal, and you can type goals into it from your phone or another
 computer.
 
@@ -281,9 +281,9 @@ plain web addresses:
 atrui share --collaborator --label Remy --for 0
 curl -H "Authorization: Bearer <token>" -H "Content-Type: application/json" \
      -d '{"text":"Add a sign-in page","project":"my-site","request_id":"abc"}' \
-     http://localhost:3000/api/v1/remy/dispatch
+     http://localhost:28784/api/v1/remy/dispatch
 curl -H "Authorization: Bearer <token>" \
-     "http://localhost:3000/api/v1/remy/digest?goal=<goal_id>"
+     "http://localhost:28784/api/v1/remy/digest?goal=<goal_id>"
 ```
 
 The digest answers in plain sentences (a `summary`, and a shorter `speech` that

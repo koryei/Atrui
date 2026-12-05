@@ -53,7 +53,7 @@ type Config struct {
 	// with NewSecret and kept in a file only the owner can read.
 	Secret string
 	// Upstream is where the local dashboard listens, for example
-	// "http://127.0.0.1:3000".
+	// "http://127.0.0.1:28784".
 	Upstream string
 	// Key is the relay's registration key, when the relay asks for one.
 	Key string

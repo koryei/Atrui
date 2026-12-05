@@ -130,7 +130,7 @@ func printInvite(stdout io.Writer, inv share.Invite, link string, listening bool
 	fmt.Fprintln(stdout, "  Send it only to people you trust: anyone who has it can open your dashboard.")
 	if !listening {
 		fmt.Fprintln(stdout, "\n  Note: Atrui is not running right now, or it is only listening on this computer.")
-		fmt.Fprintln(stdout, "  Start it with `atrui` (or `atrui start --addr :3000`) so the link can be opened from elsewhere.")
+		fmt.Fprintln(stdout, "  Start it with `atrui` (or `atrui start --addr :"+web.DefaultPort+"`) so the link can be opened from elsewhere.")
 	}
 }
 
@@ -143,7 +143,7 @@ func printRemoteLink(stdout io.Writer, link string) {
 // dashboardAddress works out the host:port others should use. The running
 // daemon records where it listens; without it the usual port is assumed.
 func dashboardAddress(dir, host string) (address string, listeningEverywhere bool) {
-	port, listeningEverywhere := "3000", false
+	port, listeningEverywhere := web.DefaultPort, false
 	if data, err := os.ReadFile(filepath.Join(dir, stateDirName, dashboardAddrFS)); err == nil {
 		if h, p, err := net.SplitHostPort(strings.TrimSpace(string(data))); err == nil {
 			port = p
