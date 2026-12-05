@@ -149,6 +149,9 @@ type orchestrator struct {
 	// breaker pauses a goal whose first tasks fail the same way.
 	breaker goalBreaker
 
+	// verifier runs the project's full tests on stage before it is pushed, for
+	// projects whose tasks get the quick check (see stage_verify.go).
+	verifier stageVerifier
 	// failures remembers what each ticket's last failed attempt looked like.
 	failures failureMemory
 
