@@ -80,6 +80,9 @@ func (o *orchestrator) checkMilestone() {
 			return
 		}
 	}
+	if o.goalsOpen() {
+		return // a goal that is still being audited may add a wave
+	}
 
 	o.replies.mu.Lock()
 	already := o.replies.milestoneAtDone >= len(tickets)

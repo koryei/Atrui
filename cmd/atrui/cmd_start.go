@@ -32,6 +32,7 @@ func runStart(args []string, stdout, stderr io.Writer) error {
 		"how many acceptance/check commands (such as go test -race) may run at the same time")
 	flags.Float64Var(&cfg.TicketCapUSD, "ticket-cap", 0,
 		"the most one task may cost across all its tries, in dollars (default 0.50; negative turns the cap off)")
+	flags.IntVar(&cfg.MaxWaves, "max-waves", 0, "most audit-and-build rounds one goal may take before it asks you to look (default 15)")
 	flags.BoolVar(&cfg.Drain, "once", false, "stop when no ticket is left to run, instead of waiting for new ones")
 	flags.DurationVar(&cfg.TicketTimeout, "ticket-timeout", 0, "longest one agent run may take (default 30m)")
 	flags.StringVar(&cfg.CodexModel, "codex-model", "", "model for Codex seats (default: Codex's own default)")
