@@ -253,7 +253,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.flash, m.flashOK = "Atrui is up to date. Restart it to use the new version.", true
 		return m, m.fetch()
 	case tea.WindowSizeMsg:
-		m.width, m.height = max(msg.Width, 60), max(msg.Height, 16)
+		// The real size is used down to a small floor; drawing wider or taller
+		// than the terminal would wrap lines and push the prompt off screen.
+		m.width, m.height = max(msg.Width, minWidth), max(msg.Height, minHeight)
 	case tea.KeyMsg:
 		return m.onKey(msg)
 	}
