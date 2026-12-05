@@ -148,6 +148,37 @@ func TestInstallerIsPlainPosixShell(t *testing.T) {
 	}
 }
 
+// A variable name must be braced when a non-ASCII character follows it. Under
+// a non-UTF-8 locale, which is the default on many minimal Linux servers, the
+// shell reads the bytes of the character as part of the name: "$cpu…" becomes
+// the variable "cpu…", which is unset, and `set -u` stops the install with a
+// message nobody can act on.
+func TestInstallerBracesVariablesBeforeNonAsciiText(t *testing.T) {
+	script := read(t, "install.sh")
+	for i, line := range strings.Split(script, "\n") {
+		for j := 0; j < len(line); j++ {
+			if line[j] != '$' {
+				continue
+			}
+			// Walk the name the shell would read.
+			k := j + 1
+			for k < len(line) && (isShellNameByte(line[k])) {
+				k++
+			}
+			if k == j+1 || k >= len(line) || line[k] < 0x80 {
+				continue
+			}
+			t.Errorf("line %d: %q ends a variable name with a non-ASCII byte; brace it as ${...}",
+				i+1, line[j:k])
+		}
+	}
+}
+
+// isShellNameByte reports whether b can be part of a variable name.
+func isShellNameByte(b byte) bool {
+	return b == '_' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
 // A syntax error in the installer would only show up on a stranger's computer,
 // so it is checked here instead.
 func TestInstallerParsesAsShell(t *testing.T) {
