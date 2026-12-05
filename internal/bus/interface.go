@@ -29,10 +29,15 @@ import (
 // Well-known event types. Any other string may be used too ("atrui emit" lets
 // agents invent their own), but these are the ones Atrui itself reads.
 const (
-	EventTicketStarted    = "ticket.started"
-	EventTicketMerged     = "ticket.merged"
-	EventTicketFailed     = "ticket.failed"
-	EventRunUsage         = "run.usage"
+	EventTicketStarted = "ticket.started"
+	EventTicketMerged  = "ticket.merged"
+	EventTicketFailed  = "ticket.failed"
+	EventRunUsage      = "run.usage"
+	// EventAttemptTimed is published once when an attempt at a ticket ends,
+	// however it ends. Its Data holds how long each stage took, in
+	// milliseconds (workspace_ms, agent_ms, gate_ms, total_ms), the attempt
+	// number, and the outcome ("merged", "failed", "requeued" or "blocked").
+	EventAttemptTimed     = "attempt.timed"
 	EventAsk              = "ask"
 	EventAnswer           = "answer"
 	EventStagePushed      = "stage.pushed"
