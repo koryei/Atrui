@@ -70,7 +70,7 @@ tmp=$(mktemp "${TMPDIR:-/tmp}/atrui-install.XXXXXX") || fail "could not make a t
 trap 'rm -f "$tmp"' EXIT INT TERM
 
 url="https://github.com/$REPO/releases/latest/download/${NAME}_${os}_${cpu}"
-say "Downloading Atrui for $os/$cpu…"
+say "Downloading Atrui for ${os}/${cpu}…"
 
 if ! fetch "$url" "$tmp" 2>/dev/null || [ ! -s "$tmp" ]; then
 	# No release has been published yet, or it has no build for this computer.
