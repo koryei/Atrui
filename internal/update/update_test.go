@@ -2,12 +2,16 @@ package update
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -92,12 +96,28 @@ func TestLatestLeavesTheURLOutWhenTheReleaseHasNoBuildForThisComputer(t *testing
 	}
 }
 
+// releaseServer serves one build and a SHA256SUMS file for it, and returns the
+// release that points at both. sumOf is what the checksum file claims the
+// build contains, which a test changes to simulate a tampered download.
+func releaseServer(t *testing.T, build, sumOf string) Release {
+	t.Helper()
+	const asset = "atrui_test_build"
+	sum := sha256.Sum256([]byte(sumOf))
+	mux := http.NewServeMux()
+	mux.HandleFunc("/build", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte(build)) })
+	mux.HandleFunc("/sums", func(w http.ResponseWriter, _ *http.Request) {
+		// Two builds are listed, as in a real release, so the right line is
+		// the one that must be picked.
+		fmt.Fprintf(w, "%s  atrui_other_build\n%s  %s\n", strings.Repeat("0", 64), hex.EncodeToString(sum[:]), asset)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return Release{Version: "v0.2.0", URL: srv.URL + "/build", Asset: asset, ChecksumsURL: srv.URL + "/sums"}
+}
+
 func TestInstallSwapsTheProgramInOneStep(t *testing.T) {
 	const newProgram = "#!/bin/sh\necho the new atrui\n"
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Write([]byte(newProgram))
-	}))
-	defer srv.Close()
+	release := releaseServer(t, newProgram, newProgram)
 
 	dir := t.TempDir()
 	target := filepath.Join(dir, "atrui")
@@ -105,7 +125,7 @@ func TestInstallSwapsTheProgramInOneStep(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := Install(context.Background(), Release{Version: "v0.2.0", URL: srv.URL}, target)
+	got, err := Install(context.Background(), release, target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +169,9 @@ func TestAFailedDownloadLeavesTheOldProgramWorking(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := Install(context.Background(), Release{Version: "v0.2.0", URL: srv.URL}, target); err == nil {
+	release := releaseServer(t, "new", "new")
+	release.URL = srv.URL // the build itself fails; the checksums are fine
+	if _, err := Install(context.Background(), release, target); err == nil {
 		t.Fatal("a failed download was reported as success")
 	}
 	data, err := os.ReadFile(target)
@@ -207,7 +229,9 @@ func TestAnEmptyDownloadLeavesTheOldProgramWorking(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := Install(context.Background(), Release{Version: "v0.2.0", URL: srv.URL}, target); err == nil {
+	release := releaseServer(t, "new", "new")
+	release.URL = srv.URL // the build comes back empty
+	if _, err := Install(context.Background(), release, target); err == nil {
 		t.Fatal("an empty download was reported as success")
 	}
 	data, err := os.ReadFile(target)
@@ -219,5 +243,93 @@ func TestAnEmptyDownloadLeavesTheOldProgramWorking(t *testing.T) {
 	}
 	if left, _ := filepath.Glob(filepath.Join(dir, ".atrui-update-*")); len(left) != 0 {
 		t.Errorf("a half-written file was left behind: %v", left)
+	}
+}
+
+// installOver puts an "old" program in a folder and tries to install release
+// over it, returning the error and what the program file holds afterwards.
+func installOver(t *testing.T, release Release) (error, string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	target := filepath.Join(dir, "atrui")
+	if err := os.WriteFile(target, []byte("the old atrui"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Install(context.Background(), release, target)
+	data, readErr := os.ReadFile(target)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	return err, string(data), dir
+}
+
+func TestATamperedDownloadIsRefusedAndTheOldProgramStays(t *testing.T) {
+	// The checksum file describes one program; the server hands out another.
+	err, held, dir := installOver(t, releaseServer(t, "a different program", "the program the release was built from"))
+	if !errors.Is(err, ErrChecksumMismatch) {
+		t.Fatalf("error = %v, want ErrChecksumMismatch", err)
+	}
+	if held != "the old atrui" {
+		t.Errorf("target holds %q, want the old program untouched", held)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, ".atrui-update-*")); len(left) != 0 {
+		t.Errorf("the rejected download was left behind: %v", left)
+	}
+}
+
+func TestAReleaseWithoutChecksumsIsRefused(t *testing.T) {
+	release := releaseServer(t, "new", "new")
+	release.ChecksumsURL = ""
+	err, held, _ := installOver(t, release)
+	if !errors.Is(err, ErrNoChecksum) {
+		t.Fatalf("error = %v, want ErrNoChecksum", err)
+	}
+	if held != "the old atrui" {
+		t.Errorf("target holds %q, want the old program untouched", held)
+	}
+}
+
+func TestABuildThatTheChecksumsDoNotListIsRefused(t *testing.T) {
+	release := releaseServer(t, "new", "new")
+	release.Asset = "atrui_not_in_the_list"
+	err, held, _ := installOver(t, release)
+	if !errors.Is(err, ErrNoChecksum) {
+		t.Fatalf("error = %v, want ErrNoChecksum", err)
+	}
+	if held != "the old atrui" {
+		t.Errorf("target holds %q, want the old program untouched", held)
+	}
+}
+
+func TestFindChecksumReadsWhatSha256sumPrints(t *testing.T) {
+	good := strings.Repeat("ab", 32)
+	sums := "# comment line\n" + good + "  atrui_linux_amd64\n" + strings.Repeat("CD", 32) + " *atrui_windows_amd64.exe\n"
+	if got, err := findChecksum(sums, "atrui_linux_amd64"); err != nil || got != good {
+		t.Errorf("linux = %q, %v", got, err)
+	}
+	if got, err := findChecksum(sums, "atrui_windows_amd64.exe"); err != nil || got != strings.Repeat("cd", 32) {
+		t.Errorf("windows (binary mark, upper case) = %q, %v", got, err)
+	}
+	if _, err := findChecksum(sums, "atrui_plan9_mips"); !errors.Is(err, ErrNoChecksum) {
+		t.Errorf("an unlisted build gave %v, want ErrNoChecksum", err)
+	}
+	if _, err := findChecksum("abc  atrui_linux_amd64\n", "atrui_linux_amd64"); err == nil {
+		t.Error("a checksum that is not 64 hex digits was accepted")
+	}
+}
+
+func TestLatestFindsTheChecksumsFileAndThisBuildsName(t *testing.T) {
+	want := assetName(runtime.GOOS, runtime.GOARCH)
+	c := checkerFor(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Write([]byte(`{"tag_name":"v0.2.0","assets":[
+			{"name":"SHA256SUMS","browser_download_url":"https://example.invalid/sums"},
+			{"name":"` + want + `","browser_download_url":"https://example.invalid/build"}]}`))
+	})
+	release, err := c.Latest(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if release.ChecksumsURL != "https://example.invalid/sums" || release.Asset != want {
+		t.Errorf("release = %+v", release)
 	}
 }
