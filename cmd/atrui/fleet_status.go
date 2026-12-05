@@ -23,6 +23,7 @@ func (sw *fleet) Status(ctx context.Context) (web.Status, error) {
 		status.Swarm = sw.swarm.SwarmWithHistory()
 	}
 	status.KPIs = sw.kpiView(time.Now())
+	status.UpdateAvailable = updateAvailable()
 	return status, nil
 }
 
