@@ -49,6 +49,10 @@ func NewServer(opts Options) Server {
 	s.mux.HandleFunc("/connect", s.handleConnect)
 	s.mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "ok\n") })
 	s.mux.HandleFunc("/robots.txt", s.handleRobots)
+	s.mux.HandleFunc("GET /assets/{file}", s.serveStatic(""))
+	s.mux.HandleFunc("GET /fonts/{file}", s.serveStatic(""))
+	s.mux.HandleFunc("GET /site.webmanifest", s.serveStatic("site.webmanifest"))
+	s.mux.HandleFunc("GET /favicon.ico", s.serveStatic("assets/favicon-32.png"))
 	s.mux.HandleFunc("POST "+pairPath, s.handlePair)
 	s.mux.HandleFunc("POST "+redeemPath, s.handleRedeem)
 	s.mux.HandleFunc("/r/{room}/{rest...}", s.handleFolder)
@@ -116,7 +120,7 @@ func (s *server) handleRoot(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	serveHome(w)
+	s.serveHome(w, r)
 }
 
 // handleFolder serves "/r/<room>/...": the path after the room is what the
@@ -127,8 +131,8 @@ func (s *server) handleFolder(w http.ResponseWriter, r *http.Request) {
 	s.forward(w, r, id, prefix, strings.TrimPrefix(r.URL.EscapedPath(), prefix))
 }
 
-// publicAddress is where visitors reach a room, told to the computer on hello.
-func (s *server) publicAddress(r *http.Request, id string) string {
+// origin is the address visitors use to reach this relay, without a path.
+func (s *server) origin(r *http.Request) string {
 	base := s.public
 	if base == nil {
 		scheme := "https"
@@ -137,10 +141,17 @@ func (s *server) publicAddress(r *http.Request, id string) string {
 		}
 		base = &url.URL{Scheme: scheme, Host: r.Host}
 	}
-	if s.opts.Subdomains {
-		return base.Scheme + "://" + id + "." + base.Host + "/"
+	return base.Scheme + "://" + base.Host
+}
+
+// publicAddress is where visitors reach a room, told to the computer on hello.
+func (s *server) publicAddress(r *http.Request, id string) string {
+	origin := s.origin(r)
+	if !s.opts.Subdomains {
+		return origin + "/r/" + id + "/"
 	}
-	return base.Scheme + "://" + base.Host + "/r/" + id + "/"
+	base, _ := url.Parse(origin)
+	return base.Scheme + "://" + id + "." + base.Host + "/"
 }
 
 // handleConnect is where a computer opens its room: a WebSocket that stays up.
