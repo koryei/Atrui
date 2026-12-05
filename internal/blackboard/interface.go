@@ -278,3 +278,62 @@ func (e *AcceptanceError) Environment() bool {
 }
 
 func (e *AcceptanceError) Unwrap() error { return ErrAcceptanceFailed }
+
+// FailureKind says why an attempt at a ticket failed, so that each cause gets
+// the right response instead of the same three tries.
+type FailureKind string
+
+// The kinds of failure.
+const (
+	// FailureImpossible: the agent did no work and said, in its own words, that
+	// the task cannot be done here (for example it needs a real outside
+	// service). More tries would only repeat the same answer and cost money.
+	FailureImpossible FailureKind = "impossible_task"
+	// FailureTestRepeat: the same test failed in two attempts running. A third
+	// attempt without a new idea would fail the same way.
+	FailureTestRepeat FailureKind = "test_repeat"
+	// FailureEnvironment: this computer cannot run the tests or the setup step
+	// (a missing program). Only a person can fix it.
+	FailureEnvironment FailureKind = "env_error"
+	// FailureTransient: a hiccup that is likely to pass by itself, such as a
+	// network error, a timeout or a provider outage.
+	FailureTransient FailureKind = "transient"
+	// FailureOther: anything else, including a first-time failing test. These
+	// keep the ordinary retries.
+	FailureOther FailureKind = "other"
+)
+
+// Stops says whether a failure of this kind should end the retries now.
+func (k FailureKind) Stops() bool {
+	return k == FailureImpossible || k == FailureTestRepeat || k == FailureEnvironment
+}
+
+// Failure is a classified failed attempt.
+type Failure struct {
+	Kind FailureKind
+	// Signature identifies what failed (the failing test or message, without
+	// numbers or timings), so two attempts can be compared. Empty when the
+	// failure has no stable identity.
+	Signature string
+}
+
+// ClassifyFailure decides what kind of failure an attempt ended in.
+//
+// err is why the attempt failed. agentWords is what the agent said when it
+// finished (empty if it never ran). previous is the Signature of the ticket's
+// last failed attempt, or empty on the first.
+func ClassifyFailure(err error, agentWords, previous string) Failure {
+	return classifyFailure(err, agentWords, previous)
+}
+
+// TellingLine picks the one line of a command's output that best says what
+// went wrong. The last line is often only a tip or a summary footer (vitest
+// ends with a hint about worker reuse), so, looking back from the end, a line
+// that names a failed test wins, then one that mentions an error, and
+// otherwise the last line with any words in it. It returns "" for empty output.
+func TellingLine(output string) string { return tellingLine(output) }
+
+// SignatureOfNote returns the Signature of the failure that a ticket's Note
+// describes, or "" when the note holds none. It lets a repeated failure be
+// spotted even after the program has restarted.
+func SignatureOfNote(note string) string { return signatureOfNote(note) }

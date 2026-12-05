@@ -133,6 +133,9 @@ type orchestrator struct {
 
 	replies replyTracker
 
+	// failures remembers what each ticket's last failed attempt looked like.
+	failures failureMemory
+
 	// outages counts, per account, the times in a row AgentRun could not answer.
 	outages outageTracker
 
