@@ -186,10 +186,10 @@
 
   const FEED_LINES = [
     { time: "14:02", glyph: "›", tone: "run", text: "Planned 5 tasks" },
-    { time: "14:02", glyph: "•", tone: "run", text: "Building “Add the query layer”" },
-    { time: "14:03", glyph: "✓", tone: "ok", text: "Tests passed · Committed “Add the query layer”" },
-    { time: "14:03", glyph: "•", tone: "run", text: "Building “Dashboard view with CSV export”" },
-    { time: "14:04", glyph: "$", tone: "dim", text: "$0.14 spent on “Dashboard view”" },
+    { time: "14:02", glyph: "•", tone: "run", text: "Building “Add daily totals query”" },
+    { time: "14:03", glyph: "✓", tone: "ok", text: "Tests passed · Committed “Add daily totals query”" },
+    { time: "14:03", glyph: "•", tone: "run", text: "Building “Build the dashboard”" },
+    { time: "14:04", glyph: "$", tone: "dim", text: "$0.14 spent on “Build the dashboard”" },
     { time: "14:04", glyph: "•", tone: "run", text: "Dev-01 editing src/usage/dashboard.tsx" },
     { time: "14:05", glyph: "✓", tone: "ok", text: "PR #128 opened · 41 tests green" },
   ];
@@ -247,7 +247,7 @@
   }
 
   function finishScene1() {
-    if (typed) typed.textContent = "add a usage dashboard with CSV export";
+    if (typed) typed.textContent = "add a usage dashboard with daily totals";
     FEED_LINES.forEach(addFeedLine);
     tasks.forEach((task) => {
       task.dataset.state = "done";
@@ -264,7 +264,7 @@
       return;
     }
 
-    typeInto(typed, "add a usage dashboard with CSV export", 26);
+    typeInto(typed, "add a usage dashboard with daily totals", 26);
 
     at(1350, () => prompt && prompt.classList.add("is-sending"));
     at(1550, () => {
@@ -322,8 +322,8 @@
   const statTests = $("[data-stat-tests]");
 
   const MESSAGES = [
-    { from: "Orchestrator", to: "Dev-01", text: "task 2: query layer", time: "14:02" },
-    { from: "Orchestrator", to: "Dev-01", text: "task 3: dashboard view", time: "14:02" },
+    { from: "Orchestrator", to: "Dev-01", text: "task 2: daily totals query", time: "14:02" },
+    { from: "Orchestrator", to: "Dev-01", text: "task 3: build the dashboard", time: "14:02" },
     { from: "Dev-01", to: "QA-01", text: "ready · 3 files", time: "14:03" },
     { from: "QA-01", to: "Dev-01", text: "race in query_test.go:41", time: "14:03" },
     { from: "Dev-01", to: "QA-01", text: "fixed · re-running", time: "14:04" },
