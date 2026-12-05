@@ -65,6 +65,7 @@ type (
 		share bool // the text is an invite link
 	}
 	connectDoneMsg struct{ err error }
+	updateDoneMsg  struct{ err error }
 	filesMsg       struct {
 		files []string
 		err   error
@@ -242,6 +243,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.flashRaw = msg.err.Error()
 		}
 		return m, m.fetch()
+	case updateDoneMsg:
+		m.flashRaw = ""
+		if msg.err != nil {
+			m.flash, m.flashOK = "The update did not finish. Press ctrl+d for details.", false
+			m.flashRaw = msg.err.Error()
+			return m, m.fetch()
+		}
+		m.flash, m.flashOK = "Atrui is up to date. Restart it to use the new version.", true
+		return m, m.fetch()
 	case tea.WindowSizeMsg:
 		m.width, m.height = max(msg.Width, 60), max(msg.Height, 16)
 	case tea.KeyMsg:
@@ -321,6 +331,14 @@ func (m model) onKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if k.Type == tea.KeyCtrlC {
 		return m, tea.Quit
 	}
+	// ctrl+k opens the command menu from any view, which is the point of it:
+	// a person who cannot remember which view holds an action should not have
+	// to visit all four to find it.
+	if k.Type == tea.KeyCtrlK {
+		m.view = viewWorkspace
+		m.pop = popover{kind: popoverCommands, standalone: true}
+		return m, nil
+	}
 	// An open popover takes tab and the arrows before the views do.
 	if m.view == viewWorkspace && m.pop.kind != popoverNone {
 		return m.onWorkspaceKey(k)
@@ -377,16 +395,16 @@ func (m model) onWorkspaceKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.prompt, m.starter = starterPrompts[m.starter], -1
 			return m, nil
 		}
-		goal := strings.TrimSpace(m.prompt)
-		if goal == "" {
+		line := strings.TrimSpace(m.prompt)
+		if line == "" {
 			return m, nil
 		}
-		m.prompt, m.flash, m.flashOK, m.pop = "", "Sending your goal…", true, popover{}
-		command := "goal " + goal
-		if len(m.status.Projects) > 1 && m.active != "" {
-			command = "goal @" + m.active + " " + goal
+		// A line that starts with / is a command, not a goal. Without this
+		// check a typed /connect would be sent as the goal "/connect".
+		if strings.HasPrefix(line, "/") {
+			return m.runCommandLine(line)
 		}
-		return m, m.submit(command, false)
+		return m.sendGoal(line)
 	case tea.KeyEsc:
 		m.prompt, m.flash, m.pop, m.starter = "", "", popover{}, -1
 	case tea.KeyUp:
@@ -402,6 +420,12 @@ func (m model) onWorkspaceKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.thread = min(m.thread+1, max(len(m.threads())-1, 0))
 	case tea.KeyBackspace:
+		if m.pop.standalone {
+			if r := []rune(m.pop.query); len(r) > 0 {
+				m.pop.query = string(r[:len(r)-1])
+			}
+			break
+		}
 		if r := []rune(m.prompt); len(r) > 0 {
 			m.prompt = string(r[:len(r)-1])
 		}
@@ -418,9 +442,17 @@ func (m model) onWorkspaceKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.prompt = "/budget "
 		m = m.syncPopover()
 	case tea.KeySpace:
+		if m.pop.standalone {
+			m.pop.query += " "
+			break
+		}
 		m.prompt = appendPrompt(m.prompt, " ")
 		m = m.syncPopover()
 	case tea.KeyRunes:
+		if m.pop.standalone {
+			m.pop.query += string(k.Runes)
+			break
+		}
 		// With nothing typed yet, 1, 2, 3 and 4 switch views, as on the others.
 		if m.prompt == "" && len(k.Runes) == 1 {
 			if next, ok := m.switchTo(string(k.Runes)); ok {
