@@ -666,7 +666,8 @@ with no data says "no data yet" instead of showing zero.
 Every task planned from a goal must pass your project's tests before it is
 merged. Atrui works the command out from the project: `go vet ./... && go test
 ./...` for Go, `pnpm test`, `yarn test` or `npm test --silent` for JavaScript
-(by lockfile), `cargo test --quiet` for Rust. A JavaScript task also gets a
+(by lockfile), `cargo test --workspace --message-format=short` for Rust (see
+"Rust and WebAssembly" below). A JavaScript task also gets a
 frozen install of its dependencies first, because a new git worktree has none.
 
 Before it plans a goal (the first paid step), Atrui runs that command once on
@@ -710,6 +711,82 @@ your computer:
 
 To turn it off, put the word `off` in `.atrui/quick-cmd`. A project that has its
 own `.atrui/test-cmd` is left as it is unless it also has a `quick-cmd`.
+
+### Rust and WebAssembly
+
+A folder with a `Cargo.toml` is a Rust project. Atrui recognises a **Cargo
+workspace** (a `[workspace]` table, several crates built together) and a
+**WebAssembly** project (`wasm32` or `wasm-bindgen` in its settings, its
+`.cargo/config.toml`, its toolchain file or one of its crates), and shows both
+in the project's "what it is for" line.
+
+- **Full runs:** `cargo test --workspace --message-format=short` for tests and
+  `cargo build --workspace --message-format=short` for the build the final
+  quality check runs. The short format prints each compiler problem on one
+  line. A single crate uses the same commands. A crate for the browser that does
+  not build for it by default is also built with
+  `--target wasm32-unknown-unknown`.
+- **WebAssembly tests:** if `.cargo/config.toml` makes `wasm32` the default
+  target and names no `runner`, `cargo test` cannot run on this computer, so
+  Atrui compiles everything including the tests (`cargo check --workspace
+  --all-targets`) instead. Set up a runner (for example
+  `wasm-bindgen-test-runner`), or write your own command in `.atrui/test-cmd`,
+  to run the tests for real.
+- **Quick checks per task:** in a workspace each task is tested on just its own
+  crates (`cargo test -p <crate> ...`), found from the nearest `Cargo.toml` above
+  each of the task's files. For your own quick command, `{pkg}` stands for those
+  crate names and `-p {pkg}` becomes one `-p` per crate, for example
+  `.atrui/quick-cmd` containing `cargo test -p {pkg}`. A task whose files belong
+  to no crate keeps the full command.
+- **Failures:** the failing line Atrui shows and remembers is the first compiler
+  error (with its `E0425`-style code, never the closing "could not compile") or
+  the first failed test. Two different compiler errors are never mistaken for
+  one error repeated, and the same error on a different line still counts as a
+  repeat, so a task stops early only when it is truly stuck. Lessons use the
+  same line.
+
+### Choosing the model for some work
+
+Most work starts on the cheap model and climbs when a try fails. Some work is
+worth the strongest model from the start: a physics step, a shader, rendering
+code. Two ways to say so; both only raise the model, never lower it, so a
+retry still climbs.
+
+- **For one goal:** write `tier:astra` (or `tier:sol`, `tier:particle`) anywhere
+  in the goal, for example `Add rigid body physics tier:astra`. Every task of that
+  goal, including later waves, starts on that tier.
+- **For a whole project:** `.atrui/tiers`, one rule per line, a tier then the
+  words that call for it:
+
+  ```
+  astra: graphics, physics, shader, engine
+  sol: auth, payments
+  ```
+
+  A task matches when one of the words is in its title, its role or the names of
+  its files (`src/physics/body.rs` matches `physics`; `shaders` matches
+  `shader`; `engineering` does not match `engine`). Boilerplate and wiring match
+  nothing and stay on the cheap tier. If a roster has no account for the chosen
+  tier, the work goes to the next one down that exists, as always.
+
+### How fast the agents' commands are
+
+`atrui contract`, `lock`, `ping` and the other agent commands talk to the
+running program over a local socket. The promise is that a whole round trip
+(connect, ask, answer, hang up) takes under half a millisecond (0.5 ms). It is
+checked, not just claimed:
+
+```
+go test -run xxx -bench 'SocketIPC' ./internal/bus
+go test -run xxx -bench 'ContractRegistry' ./internal/contract
+```
+
+Both benchmarks stop with an error if the 95th percentile reaches 500 µs, and
+ordinary `go test` runs the same check (skipped under `-race`, which slows
+everything down and measures nothing real). The running program also times its
+own socket every few seconds. `atrui status` shows `IPC:` with the typical (p50)
+and slow-end (p95) round trip measured at that moment, and the dashboard shows
+the same in its footer once there is a measurement.
 
 ### Planning and money while tests run
 
