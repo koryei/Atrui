@@ -178,6 +178,11 @@ type ThreadView struct {
 	State   string     `json:"state"`
 	Created time.Time  `json:"created,omitzero"`
 	Tasks   []TaskView `json:"tasks"`
+	// Wave is the round the goal is in, and Progress one line saying where it
+	// stands ("Wave 3 · 18 tasks merged · Auditing remaining gaps…"). Both are
+	// empty for goals that are not built in waves.
+	Wave     int    `json:"wave,omitempty"`
+	Progress string `json:"progress,omitempty"`
 	// Frames is how many moments of this goal's build were saved. When it is
 	// above zero the page offers "Replay build".
 	Frames int `json:"frames,omitempty"`
