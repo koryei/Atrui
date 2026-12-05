@@ -624,7 +624,7 @@
         const btn = h("button", { class: "pill", type: "button", "aria-pressed": String(on), text: on ? "Showing" : "Show goals" });
         btn.addEventListener("click", () => { state.project = on ? "" : p.name; state.open = null; state.shown = {}; render(); });
         const note = [p.todo + " waiting", p.in_progress + " working", p.done + " done", p.blocked ? p.blocked + " need you" : ""].filter(Boolean).join(" · ");
-        return h("li", { class: "project" }, h("div", null, h("h3", { text: p.name }), h("p", { text: note })), btn);
+        return h("li", { class: "project" }, h("div", null, h("h3", { text: p.name }), p.purpose ? h("p", { text: p.purpose + (p.stack ? " (" + p.stack + ")" : "") }) : null, h("p", { text: note })), btn);
       });
     });
   }
