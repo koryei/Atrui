@@ -33,6 +33,9 @@ type chargeReconciler struct {
 	check    chargeChecker
 	every    time.Duration
 	log      *log.Logger
+	// onSettled, when set, is told each run's real cost once it is booked, so
+	// the feed, the swarm and the scorecard can show it.
+	onSettled func(p pool.ParkedCharge, usd float64)
 
 	mu     sync.Mutex
 	warned map[string]bool // runs already reported as unreachable, to keep the log short
@@ -109,6 +112,9 @@ func (r *chargeReconciler) settleOne(ctx context.Context, p pool.ParkedCharge, a
 		return false
 	}
 	r.log.Printf("ticket %s: cost settled on account %s: $%.4f (the $%.4f cap was held until now)", p.TicketID, p.AccountID, charge.USD, p.CapUSD)
+	if r.onSettled != nil {
+		r.onSettled(p, charge.USD)
+	}
 	return true
 }
 
