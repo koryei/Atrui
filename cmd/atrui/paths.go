@@ -1,9 +1,11 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // atruiHome is the folder Atrui keeps its own settings in: $ATRUI_HOME when it
@@ -29,4 +31,44 @@ func updateCachePath() string {
 		return ""
 	}
 	return filepath.Join(home, "update.json")
+}
+
+// checkPurgeable refuses to delete a folder that is plainly not Atrui's own.
+// ATRUI_HOME can point anywhere, so a typo or a stray export must never turn
+// "remove Atrui's settings" into "remove my home folder" or my project.
+func checkPurgeable(dir string) error {
+	if dir == "" {
+		return errors.New("Atrui's settings folder is not set")
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return fmt.Errorf("find %s: %w", dir, err)
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = real
+	}
+	if abs == filepath.Dir(abs) { // "/" or a drive root
+		return fmt.Errorf("%s is the top of the disk, not an Atrui folder", abs)
+	}
+
+	// The folder must not be, or contain, a place the person works in.
+	protected := map[string]string{}
+	if home, err := os.UserHomeDir(); err == nil {
+		protected["your home folder"] = home
+	}
+	if cwd, err := os.Getwd(); err == nil {
+		protected["the folder you are in"] = cwd
+	}
+	for what, path := range protected {
+		if real, err := filepath.EvalSymlinks(path); err == nil {
+			path = real
+		}
+		if abs == path || strings.HasPrefix(path, abs+string(filepath.Separator)) {
+			return fmt.Errorf("%s is %s or holds it, so it will not be deleted", abs, what)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(abs, ".git")); err == nil {
+		return fmt.Errorf("%s is a git repository, so it will not be deleted", abs)
+	}
+	return nil
 }

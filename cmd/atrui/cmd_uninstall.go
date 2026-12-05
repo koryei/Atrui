@@ -47,6 +47,14 @@ func runUninstall(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 
+	// Checked before anything is removed, so a refusal leaves the computer
+	// exactly as it was.
+	if *purge {
+		if err := checkPurgeable(home); err != nil {
+			return fmt.Errorf("nothing was removed: %w", err)
+		}
+	}
+
 	fmt.Fprintf(stdout, "This removes the Atrui program:\n  %s\n", target)
 	if *purge {
 		fmt.Fprintf(stdout, "and Atrui's own settings, logs and spending ledger:\n  %s\n", home)
