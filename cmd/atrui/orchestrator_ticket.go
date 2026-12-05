@@ -242,6 +242,7 @@ func (r *ticketRun) merge(ctx context.Context) {
 		o.logf("ticket %s: merged as %s but could not be marked done: %v", t.ID, sha, err)
 		return
 	}
+	o.learnFromRecovery(t.ID, o.attemptsOf(t.ID)) // before the failure is forgotten
 	o.failures.forget(t.ID)
 	o.hold.worked()
 	o.noteResult(t, "")
