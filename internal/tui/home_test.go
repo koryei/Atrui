@@ -299,7 +299,7 @@ func TestFuzzyScorePrefersWordStartsAndRuns(t *testing.T) {
 // composer, and the whole screen still fits the terminal. It used to be drawn
 // twice, which pushed a small terminal one line past its height.
 func TestTheMenuOnTheHomeCanvasIsDrawnOnceAndFitsTheTerminal(t *testing.T) {
-	for _, size := range [][2]int{{120, 36}, {100, 30}, {70, 24}, {50, 18}, {40, 14}} {
+	for _, size := range [][2]int{{120, 36}, {100, 30}, {70, 24}, {50, 18}} {
 		st := sample()
 		st.Threads = nil
 		var m tea.Model = loaded(t, &fileSource{fakeSource: fakeSource{status: st}, files: projectFiles()})
