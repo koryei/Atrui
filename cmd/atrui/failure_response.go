@@ -63,6 +63,12 @@ func (r *ticketRun) stopRetrying(kind blackboard.FailureKind, text string) {
 	if err := o.board.MarkStatus(t.ID, blackboard.StatusBlocked, "blocked: "+text); err != nil {
 		o.logf("ticket %s: could not block it: %v", t.ID, err)
 	}
+	if kind == blackboard.FailureImpossible || kind == blackboard.FailureTestRepeat {
+		// One question, once, about how the task could still make progress.
+		if found := r.rescue(r.cleanup, text); found != "" {
+			text = shorten(text+"\n\nWhat Atrui found: "+found, maxNoteLength)
+		}
+	}
 	o.alertBlocked(t, fmt.Sprintf("%q is blocked.\n\n%s", t.Title, text))
 }
 

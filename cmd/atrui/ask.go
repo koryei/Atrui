@@ -76,6 +76,8 @@ type askSpec struct {
 	// maxCostUSD and maxAnswerTokens cap the answer; zero keeps the defaults.
 	maxCostUSD      float64
 	maxAnswerTokens int
+	// maxTickets limits how many NEW_TICKET lines are acted on; zero is no limit.
+	maxTickets int
 }
 
 // ask puts a question to an account of the chosen tier and queues any tickets
@@ -114,7 +116,7 @@ func (o *orchestrator) ask(ctx context.Context, spec askSpec) (string, []string,
 	case ans.RateLimited || ans.BudgetExhausted:
 		return "", nil, errors.New("the orchestrator account is resting; carry on with your best guess")
 	}
-	text, queued := o.applyAnswer(ticketID, thread, defaults, ans.Text)
+	text, queued := o.applyAnswer(ticketID, thread, defaults, limitTickets(ans.Text, spec.maxTickets))
 	return text, queued, nil
 }
 
@@ -186,4 +188,23 @@ func splitFiles(list string) []string {
 		}
 	}
 	return files
+}
+
+// limitTickets drops every NEW_TICKET line after the first max of them (all are
+// kept when max is zero), so a question that should add one task cannot add many.
+func limitTickets(answer string, max int) string {
+	if max <= 0 {
+		return answer
+	}
+	var kept []string
+	seen := 0
+	for _, line := range strings.Split(answer, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), newTicketMarker) {
+			if seen++; seen > max {
+				continue
+			}
+		}
+		kept = append(kept, line)
+	}
+	return strings.Join(kept, "\n")
 }
