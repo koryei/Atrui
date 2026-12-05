@@ -240,6 +240,7 @@ func (r *ticketRun) merge(ctx context.Context) {
 		return
 	}
 	o.failures.forget(t.ID)
+	o.hold.worked()
 	o.noteResult(t, "")
 	o.logf("ticket %s: done, merged as %s", t.ID, sha)
 	r.outcome = outcomeMerged
@@ -297,6 +298,9 @@ func (r *ticketRun) blockForEnvironment(failure *blackboard.AcceptanceError) {
 	}
 	o.alertBlocked(t, fmt.Sprintf("%q is blocked.\n\n%s", t.Title, text))
 	o.noteResult(t, failureWay(blackboard.Failure{Kind: blackboard.FailureEnvironment}))
+	if o.hold.failedHere(environmentCause(failure.Cmd, failure.ExitCode)) {
+		o.holdProject(t, environmentCause(failure.Cmd, failure.ExitCode))
+	}
 }
 
 // requeue puts the ticket back without counting the attempt against it.

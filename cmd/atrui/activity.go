@@ -24,6 +24,9 @@ const (
 	// eventGoalPaused says the rest of a goal was held back because its first
 	// tasks failed the same way. Its message is the reason.
 	eventGoalPaused = "goal.paused"
+	// eventProjectHeld says the project's workers stopped taking new tasks
+	// because its computer cannot run the tests. Its message is the cause.
+	eventProjectHeld = "project.held"
 )
 
 // maxAttempts is how many times a task is tried before a person is asked.
@@ -59,6 +62,8 @@ func describeEvent(ev bus.Event, titleOf func(ticket string) string) (web.Activi
 		}
 	case eventGoalCheck:
 		line.Kind, line.Text = kindPlan, ev.Message
+	case eventProjectHeld:
+		line.Kind, line.Text = kindProblem, "No new tasks will start: this computer cannot run the tests ("+ev.Message+")"
 	case eventGoalPaused:
 		line.Kind, line.Text = kindProblem, "Paused the rest of this goal: "+ev.Message
 	case eventGoalChecklist:

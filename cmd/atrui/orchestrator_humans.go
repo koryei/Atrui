@@ -132,6 +132,10 @@ func (o *orchestrator) applyReply(ticketID string, reply notify.Reply) {
 		if o.resumePausedGoal(ticketID) {
 			return
 		}
+		if o.hold.release() {
+			o.logf("a human asked to resume; the project's workers are free to start tasks again")
+			return
+		}
 	}
 	if !strings.Contains(strings.ToLower(reply.Text), "retry") {
 		o.logf("ticket %s: a human replied %q; leaving it blocked", ticketID, shorten(reply.Text, 80))
@@ -165,4 +169,12 @@ func (o *orchestrator) resumePausedGoal(ticketID string) bool {
 		return true
 	}
 	return false
+}
+
+// holdProject stops the project's workers from starting new tasks and tells a
+// person. Replying "resume" to the alert lets them carry on.
+func (o *orchestrator) holdProject(trigger blackboard.Ticket, cause string) {
+	o.logf("project held: %s failed twice in a row, so no new task will start until a person replies", cause)
+	o.publish(eventProjectHeld, "", cause, map[string]any{"cause": cause})
+	o.alertBlocked(trigger, fmt.Sprintf("No new tasks will start for this project.\n\nTwo tasks in a row could not run the tests on this computer: %s. Another task would only fail the same way and cost money. Fix the computer, then reply \"resume\".", cause))
 }

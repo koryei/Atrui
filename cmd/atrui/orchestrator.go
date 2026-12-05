@@ -140,6 +140,9 @@ type orchestrator struct {
 
 	replies replyTracker
 
+	// hold stops the project's workers after repeated environment failures.
+	hold projectHold
+
 	// breaker pauses a goal whose first tasks fail the same way.
 	breaker goalBreaker
 
@@ -291,6 +294,12 @@ func (o *orchestrator) claim() (job, claimResult) {
 	o.claimMu.Lock()
 	defer o.claimMu.Unlock()
 
+	if o.hold.holding() != "" {
+		if o.cfg.Drain {
+			return job{}, claimDrained // a one-off run ends instead of waiting for a person
+		}
+		return job{}, claimNothing
+	}
 	if o.accountMode {
 		return o.claimOnAccount()
 	}
