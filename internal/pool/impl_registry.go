@@ -55,6 +55,8 @@ type registry struct {
 	order []string // seat IDs in roster order
 	seats map[string]*seatState
 	store *sqliteStore // nil for a purely in-memory pool
+	// heldRunCostUSD is OpenOptions.HeldRunCostUSD, kept until the ledger is built.
+	heldRunCostUSD float64
 
 	// book is the API-account router and ledger; nil when seats.yaml lists no
 	// accounts. ownedDB is the in-memory ledger database of a pool that has no

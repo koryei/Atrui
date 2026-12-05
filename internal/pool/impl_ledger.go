@@ -81,6 +81,10 @@ type ledger struct {
 	// the next UTC day; zero means no sleep threshold. It is below globalDaily,
 	// so a day that reaches it still has a margin before the hard cap.
 	globalSleep int64
+	// expectedHeld is what an unsettled booking counts as against the daily,
+	// tier, project and global limits (see OpenOptions.HeldRunCostUSD). Zero
+	// counts it in full.
+	expectedHeld int64
 
 	// projectDaily caps each project's spending per day (micro-dollars).
 	projectMu    sync.Mutex
@@ -224,10 +228,19 @@ func (l *ledger) reserve(accountID, ticketID string, tier Tier, limit budgetLimi
 		}
 		grant = want
 		for _, c := range ceilings {
-			if c.room < least {
+			// The daily-style limits count this booking at its expected cost, not
+			// its whole hold, so that is all the room it needs from them and they
+			// never shrink the hold. Only the account's total balance does.
+			need, shrinks := least, true
+			if l.expectedHeld > 0 && c.scope != "total" && c.scope != "sleep" {
+				need, shrinks = min(least, l.expectedHeld), false
+			}
+			if c.room < need {
 				return &BudgetError{AccountID: accountID, Scope: c.scope}
 			}
-			grant = min(grant, c.room)
+			if shrinks {
+				grant = min(grant, c.room)
+			}
 		}
 		res, err := tx.Exec(`INSERT INTO ledger (account_id, ticket_id, tier, model, day, at, cost_micro)
 			VALUES (?, ?, ?, ?, ?, ?, ?)`, accountID, ticketID, tier, tm.Model, day, now.UnixNano(), grant)
@@ -247,11 +260,22 @@ func (l *ledger) reserve(accountID, ticketID string, tier Tier, limit budgetLimi
 	return &reservation{l: l, id: rowID, worst: grant, prices: tm.Prices}, nil
 }
 
+// counted is the SQL for what a booking counts as against the daily-style
+// limits: its own amount, except that an unsettled booking larger than the
+// expected cost counts as the expected cost. The number comes from this
+// program, never from outside, so it is written into the query text.
+func (l *ledger) counted() string {
+	if l.expectedHeld <= 0 {
+		return "cost_micro"
+	}
+	return fmt.Sprintf("CASE WHEN settled = 0 AND cost_micro > %d THEN %d ELSE cost_micro END", l.expectedHeld, l.expectedHeld)
+}
+
 // ceilings lists, in the order they are reported, the room left under each
 // limit that applies to this account and tier today. Money that is only
 // reserved counts as spent, so the room can never be promised twice.
 func (l *ledger) ceilings(tx *sql.Tx, accountID, ticketID string, tier Tier, limit budgetLimits, day string) ([]ceiling, error) {
-	today, total, err := sums(tx, accountID, day)
+	today, total, err := sums(tx, accountID, day, l.counted())
 	if err != nil {
 		return nil, err
 	}
@@ -259,7 +283,7 @@ func (l *ledger) ceilings(tx *sql.Tx, accountID, ticketID string, tier Tier, lim
 
 	if cap, capped := limit.tierDaily[tier]; capped {
 		var onTier int64
-		if err := tx.QueryRow(`SELECT COALESCE(SUM(cost_micro), 0) FROM ledger WHERE account_id = ? AND tier = ? AND day = ?`,
+		if err := tx.QueryRow(`SELECT COALESCE(SUM(`+l.counted()+`), 0) FROM ledger WHERE account_id = ? AND tier = ? AND day = ?`,
 			accountID, tier, day).Scan(&onTier); err != nil {
 			return nil, err
 		}
@@ -267,7 +291,7 @@ func (l *ledger) ceilings(tx *sql.Tx, accountID, ticketID string, tier Tier, lim
 	}
 	if l.globalDaily > 0 {
 		var all int64
-		if err := tx.QueryRow(`SELECT COALESCE(SUM(cost_micro), 0) FROM ledger WHERE day = ?`, day).Scan(&all); err != nil {
+		if err := tx.QueryRow(`SELECT COALESCE(SUM(`+l.counted()+`), 0) FROM ledger WHERE day = ?`, day).Scan(&all); err != nil {
 			return nil, err
 		}
 		if l.asleep(all) {
@@ -278,7 +302,7 @@ func (l *ledger) ceilings(tx *sql.Tx, accountID, ticketID string, tier Tier, lim
 	if project, cap, capped := l.projectCap(ticketID); capped {
 		var spent int64
 		prefix := project + "/"
-		if err := tx.QueryRow(`SELECT COALESCE(SUM(cost_micro), 0) FROM ledger WHERE day = ? AND substr(ticket_id, 1, ?) = ?`,
+		if err := tx.QueryRow(`SELECT COALESCE(SUM(`+l.counted()+`), 0) FROM ledger WHERE day = ? AND substr(ticket_id, 1, ?) = ?`,
 			day, len(prefix), prefix).Scan(&spent); err != nil {
 			return nil, err
 		}
@@ -291,9 +315,9 @@ func (l *ledger) ceilings(tx *sql.Tx, accountID, ticketID string, tier Tier, lim
 // that is merely reserved at its worst-case value.
 func sums(q interface {
 	QueryRow(string, ...any) *sql.Row
-}, accountID, day string) (today, total int64, err error) {
+}, accountID, day, counted string) (today, total int64, err error) {
 	err = q.QueryRow(`SELECT
-			COALESCE(SUM(CASE WHEN day = ? THEN cost_micro ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN day = ? THEN `+counted+` ELSE 0 END), 0),
 			COALESCE(SUM(cost_micro), 0)
 		FROM ledger WHERE account_id = ?`, day, accountID).Scan(&today, &total)
 	return today, total, err

@@ -33,6 +33,7 @@ func openWithClock(rosterPath string, opts OpenOptions, now func() time.Time) (*
 
 	r := newRegistry(file.Seats, now)
 	r.store = store
+	r.heldRunCostUSD = opts.HeldRunCostUSD
 	if err := restoreFromStore(r, file.Seats, opts.ResetBusy); err != nil {
 		store.Close()
 		return nil, fmt.Errorf("restore seat state: %w", err)

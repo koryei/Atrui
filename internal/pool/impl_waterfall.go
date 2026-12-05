@@ -85,6 +85,7 @@ func (r *registry) attachAccounts(file roster, db *sql.DB) error {
 		return err
 	}
 	spending.setSleepFraction(file.GlobalSleepFraction)
+	spending.expectedHeld = microOf(r.heldRunCostUSD)
 
 	book := &accountBook{
 		now: r.now, db: db, ledger: spending,
