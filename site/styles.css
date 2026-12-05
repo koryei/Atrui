@@ -484,6 +484,27 @@ svg {
   color: var(--dim);
 }
 
+/* What the installer does with the download, and how to undo it. Three quiet
+   facts, so the one-line command is worth trusting before it is pasted. */
+.install-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--u) * 5) calc(var(--u) * 18);
+  max-width: calc(var(--u) * 560);
+  margin: calc(var(--u) * 12) 0 0;
+  font-family: var(--mono);
+  font-size: calc(var(--u) * 12);
+  letter-spacing: 0.01em;
+  color: var(--dim);
+}
+
+.install-facts code {
+  font-family: var(--mono);
+  font-size: inherit;
+  color: var(--text-2);
+}
+
 /* Providers --------------------------------------------------------------- */
 
 .providers {
