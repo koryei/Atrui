@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -33,15 +34,35 @@ func TestAMissingTestProgramBlocksTheTicketAfterOneTry(t *testing.T) {
 	}
 }
 
-// An ordinary failing test is the agent's problem and still gets its retries.
+// An ordinary failing test is the agent's problem and still gets its retries,
+// as long as each try fails in a new way.
 func TestAFailingTestIsStillRetried(t *testing.T) {
+	counter := filepath.Join(t.TempDir(), "count")
 	tk := devTicket("T-1", "out.txt")
-	tk.AcceptanceCmd = "echo 'FAIL: TestSomething' >&2; exit 1"
+	// Each run prints a different test name: the digits of a counter, as letters.
+	tk.AcceptanceCmd = "echo x >> '" + counter + "'; echo \"FAIL: Test$(wc -c < '" + counter + "' | tr -d ' ' | tr 0-9 a-j)\" >&2; exit 1"
 	f := newSwarm(t, tk)
 	f.run()
 
 	if got := f.ticket("T-1"); got.Attempts != blackboard.MaxAttempts {
 		t.Errorf("ticket was tried %d times, want %d", got.Attempts, blackboard.MaxAttempts)
+	}
+}
+
+// The same test failing twice means a third try would fail the same way: the
+// ticket is blocked at once and a person is told.
+func TestTheSameFailingTestTwiceStopsTheRetries(t *testing.T) {
+	tk := devTicket("T-1", "out.txt")
+	tk.AcceptanceCmd = "echo 'FAIL: TestSomething' >&2; exit 1"
+	f := newSwarm(t, tk)
+	f.run()
+
+	got := f.ticket("T-1")
+	if got.Attempts != 2 || got.Status != blackboard.StatusBlocked {
+		t.Fatalf("ticket tried %d times and is %s, want blocked after 2", got.Attempts, got.Status)
+	}
+	if !strings.Contains(got.Note, "same check failed in two tries") {
+		t.Errorf("note = %q", got.Note)
 	}
 }
 
