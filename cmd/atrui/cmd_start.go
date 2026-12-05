@@ -23,7 +23,8 @@ const autoWorkersFlag = -1
 // ticket board until Ctrl-C (or, with --once, until nothing is left to do).
 func runStart(args []string, stdout, stderr io.Writer) error {
 	flags, dir := newFlagSet("start", stderr)
-	addr := flags.String("addr", web.DefaultAddr, "address for the status dashboard")
+	addr := flags.String("addr", "",
+		"address for the status dashboard (default: port "+web.DefaultPort+", or the next free port if something else is using it)")
 	cfg := orchestratorConfig{}
 	flags.IntVar(&cfg.Workers, "workers", autoWorkersFlag,
 		"the most tickets to work on at the same time. Atrui starts one agent and adds more while tickets are waiting, up to this number (default: one per API-account slot, or 2 with seats; 0 = dashboard only)")
