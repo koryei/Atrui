@@ -440,10 +440,11 @@ func (j *agentRunJob) settleAnd(ctx context.Context, res Result, err error) (Res
 		cost = *run.Cost.USD
 	case run.RunID != "":
 		// The cost is not final yet (still held, or unknown). The cap stays
-		// booked for now and is replaced when AgentRun settles. Said first in
-		// the summary, with exactly what AgentRun showed.
-		res.Summary = fmt.Sprintf("[charge not settled after %d reads over %s: AgentRun showed %s; the cap is held until it settles] ",
-			j.settleReads, j.settleWaited.Round(time.Second), run.Cost.describe()) + res.Summary
+		// booked for now and is replaced when AgentRun settles. Said last in
+		// the summary, with exactly what AgentRun showed, so what the agent
+		// itself reported comes first.
+		res.Summary = strings.TrimSpace(res.Summary + fmt.Sprintf(" [charge not settled after %d reads over %s: AgentRun showed %s; the cap is held until it settles]",
+			j.settleReads, j.settleWaited.Round(time.Second), run.Cost.describe()))
 	}
 	booked, settleErr := j.bookCost(&res, run, cost, usage)
 	if settleErr != nil {
