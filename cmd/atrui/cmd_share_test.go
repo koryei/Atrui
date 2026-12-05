@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/koryei/atrui/internal/web"
 )
 
 func runShareCmd(t *testing.T, dir string, args ...string) (string, int) {
@@ -27,7 +29,7 @@ func TestShareMakesALookOnlyLinkByDefault(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, out)
 	}
 	match := inviteLink.FindStringSubmatch(out)
-	if match == nil || !strings.Contains(out, "http://box.local:3000/?token=") {
+	if match == nil || !strings.Contains(out, "http://box.local:"+web.DefaultPort+"/?token=") {
 		t.Fatalf("no link in:\n%s", out)
 	}
 	for _, want := range []string{"look only", "atrui share --revoke", "Send it only to people you trust"} {
