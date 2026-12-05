@@ -234,8 +234,11 @@ type ProviderView struct {
 	// State is "ready", "busy", "resting" or "out of budget".
 	State string `json:"state"`
 	// Active is how many tasks it is working on right now.
-	Active        int     `json:"active"`
+	Active int `json:"active"`
+	// SpentTodayUSD is money actually paid; HeldTodayUSD is money only set aside
+	// for runs that are in flight or not priced yet. They are never added up.
 	SpentTodayUSD float64 `json:"spent_today_usd"`
+	HeldTodayUSD  float64 `json:"held_today_usd"`
 	// DailyCapUSD is zero for a subscription, which has no dollar cap.
 	DailyCapUSD float64 `json:"daily_cap_usd"`
 }
@@ -285,6 +288,7 @@ type AccountView struct {
 
 	DailyBudgetUSD    float64 `json:"daily_budget_usd"`
 	SpentTodayUSD     float64 `json:"spent_today_usd"`
+	HeldTodayUSD      float64 `json:"held_today_usd"`
 	RemainingTodayUSD float64 `json:"remaining_today_usd"`
 	TotalBudgetUSD    float64 `json:"total_budget_usd"`
 	SpentTotalUSD     float64 `json:"spent_total_usd"`
@@ -302,6 +306,7 @@ type AccountView struct {
 type BudgetView struct {
 	DailyBudgetUSD    float64 `json:"daily_budget_usd"`
 	SpentTodayUSD     float64 `json:"spent_today_usd"`
+	HeldTodayUSD      float64 `json:"held_today_usd"`
 	RemainingTodayUSD float64 `json:"remaining_today_usd"`
 	TotalBudgetUSD    float64 `json:"total_budget_usd"`
 	SpentTotalUSD     float64 `json:"spent_total_usd"`
