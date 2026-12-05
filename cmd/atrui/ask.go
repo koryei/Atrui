@@ -59,10 +59,32 @@ Put interface files first, so workers can build on them.`
 // added to the board under thread (empty for a worker's question) and their ids
 // are returned.
 func (o *orchestrator) askParticle(ctx context.Context, ticketID, thread, instructions, question string, defaults ticketDefaults) (string, []string, error) {
+	return o.ask(ctx, askSpec{
+		ticketID: ticketID, thread: thread, instructions: instructions, question: question, defaults: defaults,
+		tier: pool.TierVolume, model: "particle",
+	})
+}
+
+// askSpec says who is asking what, of which tier of model.
+type askSpec struct {
+	ticketID, thread, instructions, question string
+	defaults                                 ticketDefaults
+	tier                                     pool.Tier
+	// model, when set, only accepts accounts whose model contains this text.
+	model string
+	// maxCostUSD and maxAnswerTokens cap the answer; zero keeps the defaults.
+	maxCostUSD      float64
+	maxAnswerTokens int
+}
+
+// ask puts a question to an account of the chosen tier and queues any tickets
+// the answer asks for.
+func (o *orchestrator) ask(ctx context.Context, spec askSpec) (string, []string, error) {
+	ticketID, thread, instructions, question, defaults := spec.ticketID, spec.thread, spec.instructions, spec.question, spec.defaults
 	ctx, cancel := context.WithTimeout(ctx, askTimeout)
 	defer cancel()
 
-	route := pool.Route{TicketID: o.ledgerTicket("ask-" + ticketID), Role: pool.RoleOrchestrator, Force: pool.TierVolume, Model: "particle"}
+	route := pool.Route{TicketID: o.ledgerTicket("ask-" + ticketID), Role: pool.RoleOrchestrator, Force: spec.tier, Model: spec.model}
 	lease, err := o.pool.AcquireAccount(route)
 	if err != nil {
 		return "", nil, errors.New("no orchestrator account is free right now; carry on with your best guess")
@@ -76,6 +98,7 @@ func (o *orchestrator) askParticle(ctx context.Context, ticketID, thread, instru
 	q := harness.Question{
 		Agent: harness.AgentGateway, Text: question, Context: instructions,
 		Endpoint: creds.Endpoint, APIKey: creds.APIKey, Model: creds.Model,
+		MaxCostUSD: spec.maxCostUSD, MaxAnswerTokens: spec.maxAnswerTokens,
 	}
 	if lease.Account.ProviderType == pool.ProviderAgentRun {
 		q.Agent = harness.AgentAgentRun
