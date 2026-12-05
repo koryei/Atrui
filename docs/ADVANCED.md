@@ -723,6 +723,44 @@ budget does not cap you at three runs at once. Money that has really been spent
 always counts in full, and an account's total balance is still checked against
 the full hold.
 
+### Goals that run in waves until they are really done
+
+A goal is not finished when its first tasks have merged. Atrui works in
+**waves**: build, audit, plan the next wave, build again.
+
+1. **Audit.** When every task of a wave is over, the strong model (the
+   orchestrator's brain tier, at most $0.25 and 900 tokens a question) reads
+   your goal, any `@file` you attached (such as `@SPEC.md`), the files the goal
+   changed, the state of every task (including why a stuck one is stuck) and the
+   result of the project's build and full test run. It answers `COMPLETE` or
+   lists the smallest missing, unwired or failing pieces. Those become the next
+   wave.
+2. **Final quality check.** Before a goal counts as done, Atrui checks, without
+   asking a model: the build passes (`go build ./...`, `npm run build`,
+   `cargo build`), the whole test suite passes, there are no `TODO`, `FIXME`,
+   "not implemented", "lorem ipsum" or "coming soon" marks left in what the
+   goal added, no new screen or component that nothing uses, and no warnings
+   (two rounds are spent on warnings at most, since some are not yours to fix).
+   Then the strong model reviews what it found. Anything it rejects becomes
+   concrete `Fix: ...` tasks in the next wave; the goal is not marked done, and
+   "Ship to main" and "Roll back" stay unavailable until it is.
+3. **Stopping and waiting.** The loop stops and asks a person when a wave built
+   nothing, when the same tasks keep coming back, when the reviewer's answer
+   cannot be read three times in a row, or after `--max-waves` rounds (default
+   15). It *pauses* (and carries on by itself, trying every two minutes) when a
+   provider is away, a daily budget is used up or a circuit breaker is holding
+   the goal; the budget returns at midnight UTC.
+4. **Restarts.** The wave, the phase and every task are saved on disk
+   (`.atrui/goals.jsonl` and the ticket board), so restarting `atrui` carries an
+   open goal on from where it was. A goal that was still being planned when
+   the program stopped is closed with a note, since its plan lived only in
+   memory; send it again. Without any provider that can be asked questions, the
+   loop still runs the project's own checks (build, tests, leftovers, unused
+   components) and nothing else.
+
+The terminal and the dashboard show one line under each goal, for example
+`Wave 3 · 18 tasks merged · Auditing remaining gaps…`.
+
 ## Alerts (optional)
 
 Without any setup, alerts are printed to the terminal. To get them in chat, set

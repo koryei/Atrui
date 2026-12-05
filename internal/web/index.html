@@ -468,7 +468,7 @@
       return [h("ul", { class: "goals" }, ...goals.map((t) => {
         const isOpen = t.id === state.open;
         const done = (t.tasks || []).filter((x) => x.state === "done").length;
-        let note = t.tasks && t.tasks.length ? done + " of " + t.tasks.length + " done" : t.state === "planning" ? "Planning the tasks…" : t.state;
+        let note = t.progress ? t.progress : t.tasks && t.tasks.length ? done + " of " + t.tasks.length + " done" : t.state === "planning" ? "Planning the tasks…" : t.state;
         const me = state.people.find((p) => p.you);
         if (t.author && (!me || t.author !== me.name)) note = t.author + " · " + note;
         const watchers = state.people.filter((p) => !p.you && p.focus === t.id);

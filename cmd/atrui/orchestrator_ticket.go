@@ -250,7 +250,7 @@ func (r *ticketRun) merge(ctx context.Context) {
 	r.outcome = outcomeMerged
 	o.publishMerged(ctx, r, merged.CommitSHA)
 	o.afterStageMerge(r.cleanup)
-	o.checkGoal(t)
+	o.checkGoal(ctx, t)
 	o.checkMilestone()
 }
 

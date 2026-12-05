@@ -17,6 +17,27 @@ import (
 // A goal is something a person asked for in their own words ("add a login
 // page"). The orchestrator cuts it into small tasks; together they are a
 // "thread" in the workspace.
+// A goal that is being worked on in waves is always in one of these phases.
+const (
+	// phaseBuilding: tasks of the current wave are waiting or running.
+	phaseBuilding = "building"
+	// phaseAuditing: the wave is done and the goal is being compared with what exists.
+	phaseAuditing = "auditing"
+	// phaseQA: the audit found nothing missing; the final quality check runs.
+	phaseQA = "qa"
+	// phasePaused: the next step needs a provider that is resting or out of
+	// budget for today. The goal carries on by itself when one is free again.
+	phasePaused = "paused"
+	// phaseStalled: the goal cannot go on without a person (the same gaps keep
+	// coming back, a wave built nothing, or the wave limit was reached).
+	phaseStalled = "stalled"
+	// phaseVerified: the goal passed its final quality check.
+	phaseVerified = "verified"
+)
+
+// maxGoalText is the most of a goal's own words that is kept in its record.
+const maxGoalText = 8 << 10
+
 const (
 	goalPlanning = "planning"
 	goalPlanned  = "planned"
@@ -36,7 +57,28 @@ type goalRecord struct {
 	// service, a real device). They are never given to an agent.
 	Checks []string `json:"checks,omitempty"`
 
-	// Completed is when the last of the goal's tasks was merged.
+	// Text is what the person typed, in full (cut at maxGoalText), so a later
+	// wave can be audited against it and a restart can plan it again.
+	Text string `json:"text,omitempty"`
+	// Wave is the round the goal is in: 1 is the first plan, and each audit
+	// that finds gaps starts another. Phase says what the goal is doing now (see
+	// the phase constants) and PhaseNote why, when that needs saying (a pause or
+	// a stop). Both are empty for goals saved before waves existed, which finish
+	// the old way: when their last task merges.
+	Wave      int    `json:"wave,omitempty"`
+	Phase     string `json:"phase,omitempty"`
+	PhaseNote string `json:"phase_note,omitempty"`
+	// LastWave is a fingerprint of the tasks the latest wave asked for, so a goal
+	// that keeps asking for the same thing is noticed. Unclear counts answers of
+	// the reviewer that could not be read.
+	LastWave string `json:"last_wave,omitempty"`
+	Unclear  int    `json:"unclear,omitempty"`
+	// FixWaves counts the rounds started only to clear compiler or test warnings,
+	// which are allowed a limited number of tries.
+	FixWaves int `json:"fix_waves,omitempty"`
+
+	// Completed is when the goal passed the final quality check. For goals
+	// saved before waves existed it is when their last task merged.
 	Completed time.Time `json:"completed,omitzero"`
 	// Preview is a link to try the finished work; PreviewError says why there
 	// is none when the preview command failed.

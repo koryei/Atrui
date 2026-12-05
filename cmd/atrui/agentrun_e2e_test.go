@@ -62,6 +62,9 @@ type fakeAgentRunService struct {
 	// plan is what a planning run answers (lines of NEW_TICKET: ...); every
 	// other run answers "Done."
 	plan string
+	// auditAnswer and qaAnswer replace the reviewers' answers (default: the goal
+	// is complete and passes).
+	auditAnswer, qaAnswer string
 	// prompts holds the body of every run that was started.
 	prompts []string
 
@@ -131,6 +134,14 @@ func (f *fakeAgentRunService) serve(w http.ResponseWriter, r *http.Request) {
 		answer := "Done."
 		if f.plan != "" && strings.Contains(string(data), "Cut the goal into small tickets") {
 			answer = f.plan
+		}
+		// The goal's reviewers (see goal_audit.go) are satisfied unless a test
+		// says otherwise through reviewAnswer.
+		switch {
+		case strings.Contains(string(data), "You review a goal"):
+			answer = ifEmptyString(f.auditAnswer, "VERDICT: COMPLETE")
+		case strings.Contains(string(data), "final, strict quality reviewer"):
+			answer = ifEmptyString(f.qaAnswer, "VERDICT: PASS")
 		}
 		reply(w, http.StatusAccepted, map[string]any{
 			"run_id": "run_1", "status": "completed",

@@ -40,6 +40,7 @@ func buildThreads(project string, goals []goalRecord, tickets []blackboard.Ticke
 		out = append(out, web.ThreadView{
 			ID: g.ID, Title: g.Title, Project: project, Created: g.Created, Author: authorOf(g.By),
 			State: threadState(g, tasks), Tasks: tasks,
+			Progress: goalProgress(g, tasks), Wave: g.Wave,
 			PreviewURL: g.Preview, RolledBack: !g.RolledBack.IsZero(),
 			Shipped: !g.Shipped.IsZero(), ShipURL: g.ShipURL,
 		})
@@ -86,6 +87,8 @@ func threadState(g goalRecord, tasks []web.TaskView) string {
 		return threadPlanning
 	case g.State == goalFailed:
 		return threadNeedsYou
+	case g.managed():
+		return waveThreadState(g, tasks)
 	}
 	done, working := 0, 0
 	for _, t := range tasks {
@@ -124,4 +127,18 @@ func shortSHA(sha string) string {
 		return sha[:7]
 	}
 	return sha
+}
+
+// waveThreadState is the state of a goal built in waves. Its tasks being done
+// is not enough: it is done only once it passed the final quality check, and a
+// task that got stuck does not call for a person while the loop is still
+// planning around it.
+func waveThreadState(g goalRecord, tasks []web.TaskView) string {
+	switch {
+	case !g.Completed.IsZero():
+		return threadDone
+	case g.Phase == phaseStalled:
+		return threadNeedsYou
+	}
+	return threadWorking
 }

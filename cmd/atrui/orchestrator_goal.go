@@ -17,31 +17,10 @@ import (
 // previewTimeout bounds how long a project's preview command may take.
 const previewTimeout = 5 * time.Minute
 
-// checkGoal runs after a ticket was merged. When it was the last unfinished
-// task of its goal, the goal is marked completed (once), the feed is told, and
-// a preview is started if the project has one.
-func (o *orchestrator) checkGoal(t blackboard.Ticket) {
-	if t.Thread == "" || t.Thread == boardThreadID {
-		return
-	}
-	for _, other := range o.ticketList() {
-		if other.Thread == t.Thread && other.Status != blackboard.StatusDone {
-			return
-		}
-	}
-	first := false
-	rec, err := newGoalLog(o.repo).update(t.Thread, func(r *goalRecord) {
-		if r.Completed.IsZero() {
-			r.Completed, first = time.Now(), true
-		}
-	})
-	if err != nil || !first {
-		return // an unknown goal (written by hand), or another worker already did this
-	}
-	o.publish(bus.EventGoalCompleted, "", rec.Title, map[string]any{"thread": rec.ID, "tasks": rec.Tasks})
-	if o.cfg.PreviewCmd != "" || o.cfg.PreviewURL != "" {
-		go o.makePreview(rec)
-	}
+// checkGoal runs after a ticket was merged. It hands the goal to the wave loop,
+// which does nothing until the goal's current wave is over.
+func (o *orchestrator) checkGoal(ctx context.Context, t blackboard.Ticket) {
+	o.advanceGoal(ctx, t.Thread)
 }
 
 // goalCommits lists the commits a goal's tasks made, newest first, one per

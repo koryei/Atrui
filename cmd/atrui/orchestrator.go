@@ -51,6 +51,15 @@ type orchestratorConfig struct {
 	// its attempts reach it the ticket is blocked instead of tried again. Zero
 	// means the default (defaultTicketCapUSD); a negative number turns the cap off.
 	TicketCapUSD float64
+	// MaxWaves is the most rounds of "audit, plan, build" one goal may take
+	// before it stops and asks a person to look. Zero means the default (15).
+	MaxWaves int
+	// GoalLoopInterval is how often the background loop looks for goals whose
+	// wave is over (after a restart, or when a provider was away). Zero means 30s.
+	GoalLoopInterval time.Duration
+	// PauseRetry is how long a goal waits before asking its reviewer again
+	// after a provider could not answer. Zero means 2 minutes.
+	PauseRetry time.Duration
 	// ReplyPollInterval is how often the chat is checked for human answers.
 	ReplyPollInterval time.Duration
 	// Drain makes Run return once nothing more can be started, instead of
@@ -96,6 +105,15 @@ func (c orchestratorConfig) withDefaults() orchestratorConfig {
 	}
 	if c.TicketCapUSD == 0 {
 		c.TicketCapUSD = defaultTicketCapUSD
+	}
+	if c.MaxWaves <= 0 {
+		c.MaxWaves = defaultMaxWaves
+	}
+	if c.GoalLoopInterval <= 0 {
+		c.GoalLoopInterval = 30 * time.Second
+	}
+	if c.PauseRetry <= 0 {
+		c.PauseRetry = 2 * time.Minute
 	}
 	if c.IdleRetire <= 0 {
 		c.IdleRetire = 30 * time.Second
@@ -149,6 +167,9 @@ type orchestrator struct {
 	// breaker pauses a goal whose first tasks fail the same way.
 	breaker goalBreaker
 
+	// loop remembers which goals the wave loop is looking at right now.
+	loop goalLoopState
+
 	// verifier runs the project's full tests on stage before it is pushed, for
 	// projects whose tasks get the quick check (see stage_verify.go).
 	verifier stageVerifier
@@ -193,6 +214,7 @@ func (o *orchestrator) Run(ctx context.Context) error {
 	if err := o.recoverInterrupted(); err != nil {
 		return err
 	}
+	o.recoverGoals()
 	if err := o.prepareStage(ctx); err != nil {
 		return err
 	}
@@ -200,6 +222,10 @@ func (o *orchestrator) Run(ctx context.Context) error {
 	var workers sync.WaitGroup
 	if o.cfg.Workers > 0 {
 		o.startWorker(ctx, &workers) // the rest follow when tickets are waiting
+	}
+
+	if !o.cfg.Drain {
+		go o.goalLoop(ctx)
 	}
 
 	replyCtx, stopReplies := context.WithCancel(ctx)

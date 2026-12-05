@@ -60,6 +60,10 @@ type Ticket struct {
 	// Thread names the goal this ticket was planned from. Tickets written by
 	// hand have none.
 	Thread string `json:"thread,omitempty"`
+	// Wave is which round of its goal this ticket belongs to: 1 for the tasks
+	// first planned, then one more for each round of gaps and fixes the audit
+	// asked for. Zero means the ticket was not planned in rounds.
+	Wave int `json:"wave,omitempty"`
 }
 
 // Gate limits how many test commands run at the same time across the whole
