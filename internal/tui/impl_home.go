@@ -22,14 +22,17 @@ var starterPrompts = []string{
 	"Write tests for auth",
 }
 
-// wordmarkGlyphs draws "atrui" in a five-row block face. Every glyph is five
-// columns wide so the letters keep their spacing at any terminal size.
+// wordmarkGlyphs draws "ATRUI" in a five-row block face. Every glyph is
+// five columns wide (the I keeps its serifs so it cannot be mistaken for a
+// bar) so the letters keep their spacing at any terminal size. Capitals are
+// used because lowercase letters need more rows than a terminal can spare to
+// stay readable; the earlier lowercase "r" looked like a stray corner.
 var wordmarkGlyphs = map[rune][5]string{
-	'a': {" ███ ", "█   █", "█████", "█   █", "█   █"},
-	't': {"█████", "  █  ", "  █  ", "  █  ", "  █  "},
-	'r': {"████ ", "█   █", "█    ", "█    ", "█    "},
-	'u': {"█   █", "█   █", "█   █", "█   █", "█████"},
-	'i': {"█", " ", "█", "█", "█"},
+	'A': {" ███ ", "█   █", "█████", "█   █", "█   █"},
+	'T': {"█████", "  █  ", "  █  ", "  █  ", "  █  "},
+	'R': {"████ ", "█   █", "████ ", "█  █ ", "█   █"},
+	'U': {"█   █", "█   █", "█   █", "█   █", " ███ "},
+	'I': {" ███ ", "  █  ", "  █  ", "  █  ", " ███ "},
 }
 
 // wordmark returns the five rows of the block wordmark, all the same width.
@@ -37,7 +40,7 @@ func wordmark() []string {
 	rows := make([]string, 5)
 	for i := range rows {
 		var b strings.Builder
-		for _, r := range "atrui" {
+		for _, r := range "ATRUI" {
 			b.WriteString(wordmarkGlyphs[r][i])
 			b.WriteString(" ")
 		}
