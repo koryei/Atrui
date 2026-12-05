@@ -160,6 +160,12 @@ func testAccount(ctx context.Context, w io.Writer, accounts pool.Pool, lease poo
 		fmt.Fprintf(w, "FAIL  the budget in seats.yaml for this account is used up (%s).\n", took)
 		return false
 	}
+	if ans.ChargePending {
+		// AgentRun settles the real charge a few minutes after a run ends.
+		// Until then Atrui holds the run's whole cap; `atrui start` settles it.
+		fmt.Fprintf(w, "  ok    answered %q in %s. AgentRun has not settled the charge yet: $%.2f is held until it does (a question like this really costs a few cents).\n", strings.TrimSpace(ans.Text), took, ans.CostUSD)
+		return true
+	}
 	fmt.Fprintf(w, "  ok    answered %q in %s, cost $%.4f\n", strings.TrimSpace(ans.Text), took, ans.CostUSD)
 	return true
 }
