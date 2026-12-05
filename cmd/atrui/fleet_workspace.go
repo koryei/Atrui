@@ -168,6 +168,10 @@ func (sw *fleet) plan(run *projectRun, log *goalLog, rec goalRecord, text string
 	refs := append(files, reader.links(ctx, text)...)
 	sw.announceReferences(run, rec.ID, refs)
 	question, defaults := planningInput(ctx, run, text, refs)
+	if section := run.orch.lessonsFor(text); section != "" {
+		// What went wrong before steers the plan away from the same trap.
+		question += "\n" + section
+	}
 
 	_, ids, err := run.orch.sliceGoal(ctx, rec.ID, question, defaults)
 	switch {
