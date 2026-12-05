@@ -331,11 +331,31 @@ atrui share        make a link for a teammate
 atrui relay        open your dashboard from anywhere, with no port opened
 atrui status       a short summary, without the full screen
 atrui project      work on several projects at once
+atrui update       install the newest Atrui
+atrui uninstall    remove Atrui from this computer
 atrui help         every command
 ```
 
 Start it without the full screen (for logs and servers) with
 `atrui start --headless`.
+
+## Updating and removing
+
+`atrui update` installs the newest version. It replaces the program in one
+step, so an interrupted update never leaves a half-written file behind, and it
+says plainly what it did. When no release has been published yet it builds the
+newest code from `main` instead, which needs Go.
+
+Atrui also checks for a newer version quietly in the background, at most once a
+day. When one exists the workspace shows a single line in its footer:
+`Update available (v0.2.0) · run /update`. Nothing pops up and nothing is
+installed without you asking. Add `--no-auto-update` to any command (or set
+`ATRUI_NO_AUTO_UPDATE=1`) to turn the check off.
+
+`atrui uninstall` removes the program after asking you to type `yes`. Add
+`--purge` to remove Atrui's own settings, logs and spending ledger in
+`~/.atrui` as well. Neither form touches your git repositories, their commits,
+or your AI accounts.
 
 ## If something goes wrong
 
