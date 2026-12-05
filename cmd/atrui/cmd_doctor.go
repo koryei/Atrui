@@ -1,0 +1,169 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/koryei/atrui/internal/connect"
+	"github.com/koryei/atrui/internal/harness"
+	"github.com/koryei/atrui/internal/pool"
+)
+
+// doctorWait is how long one test question may take. A hosted agent platform
+// can need a minute, so this is generous.
+const doctorWait = 3 * time.Minute
+
+// doctorQuestion is deliberately tiny so a test costs a fraction of a cent.
+const doctorQuestion = "Reply with the single word OK and nothing else."
+
+// runDoctor checks that the connected providers really work, and says exactly
+// what each one answered. The workspace shows a short, friendly sentence when
+// planning fails; this is the place to see the real reason.
+//
+// It makes one small paid request per account tested (a few cents at most,
+// capped by the same budget rules as real work). By default it tests one
+// account; --all tests every account.
+func runDoctor(args []string, stdout, stderr io.Writer) error {
+	flags, dir := newFlagSet("doctor", stderr)
+	all := flags.Bool("all", false, "test every connected account, not just one")
+	if err := parseFlags(flags, args); err != nil {
+		return err
+	}
+	if _, warning, err := loadDotEnv(*dir); err != nil {
+		return err
+	} else if warning != "" {
+		fmt.Fprintln(stderr, "Warning:", warning)
+	}
+	// Only the provider roster is needed, not the ticket board, so doctor works
+	// in any folder `atrui connect` has been run in.
+	roster := filepath.Join(*dir, swarmDirName, "seats.yaml")
+	accountsPool, err := pool.Open(roster, pool.OpenOptions{DBPath: filepath.Join(*dir, stateDirName, "pool.db")})
+	if errors.Is(err, fs.ErrNotExist) || (err != nil && strings.Contains(err.Error(), "no seats or accounts listed")) {
+		fmt.Fprintln(stdout, "No provider is connected here yet. Run: atrui connect")
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer accountsPool.Close()
+
+	accounts := testableAccounts(accountsPool.ListAccounts())
+	if len(accounts) == 0 {
+		fmt.Fprintln(stdout, "No provider is connected here yet. Run: atrui connect")
+		return nil
+	}
+	fmt.Fprintf(stdout, "%d provider account(s) connected in %s\n\n", len(accounts), *dir)
+
+	ctx, cancel := context.WithTimeout(context.Background(), doctorWait)
+	defer cancel()
+	failed := doctorAccounts(ctx, stdout, accountsPool, accounts, *all)
+	if failed > 0 {
+		return fmt.Errorf("%d account(s) failed; the lines above say why", failed)
+	}
+	fmt.Fprintln(stdout, "\nEverything answered. If a goal still fails, run it again and look at the details with ctrl+d.")
+	return nil
+}
+
+// testableAccounts leaves out accounts whose key is still a placeholder: they
+// are not used for real work either.
+func testableAccounts(all []pool.Account) []pool.Account {
+	var out []pool.Account
+	for _, account := range all {
+		if !hasPlaceholderKey(account) {
+			out = append(out, account)
+		}
+	}
+	return out
+}
+
+// doctorAccounts tests one account, or every account with all, and returns
+// how many failed. Leases are held until the end so each question reaches a
+// different account instead of the same one twice.
+func doctorAccounts(ctx context.Context, w io.Writer, accounts pool.Pool, candidates []pool.Account, all bool) int {
+	want := 1
+	if all {
+		want = len(candidates)
+	}
+	var leases []pool.Lease
+	defer func() {
+		for _, l := range leases {
+			accounts.ReleaseAccount(l.Account.ID, l.TicketID)
+		}
+	}()
+
+	failed := 0
+	for i := 0; i < want; i++ {
+		route := pool.Route{TicketID: fmt.Sprintf("doctor-%d-%d", time.Now().Unix(), i), Role: pool.RoleOrchestrator, Force: pool.TierVolume, Model: "particle"}
+		lease, err := accounts.AcquireAccount(route)
+		if err != nil {
+			fmt.Fprintf(w, "FAIL  could not take an account to test: %v\n", err)
+			failed++
+			break
+		}
+		leases = append(leases, lease)
+		if !testAccount(ctx, w, accounts, lease) {
+			failed++
+		}
+	}
+	return failed
+}
+
+// testAccount runs the two checks for one account and prints both results.
+// It returns true when the account answered.
+func testAccount(ctx context.Context, w io.Writer, accounts pool.Pool, lease pool.Lease) bool {
+	account := lease.Account
+	creds, err := credentialsFor(account, lease.Tier)
+	if err != nil {
+		fmt.Fprintf(w, "FAIL  %s: %v\n", account.ID, err)
+		return false
+	}
+	fmt.Fprintf(w, "Testing %s  (%s, model %s, key from %s)\n", account.ID, creds.Endpoint, creds.Model, account.APIKeyEnv)
+
+	// Step 1: does the provider accept the key at all? This is free.
+	if kind, ok := connectKind(account); ok {
+		if err := validateKey(ctx, kind, creds.Endpoint, creds.APIKey); err != nil {
+			fmt.Fprintf(w, "FAIL  the key check: %v\n", err)
+			return false
+		}
+		fmt.Fprintln(w, "  ok    the provider accepted the key")
+	}
+
+	// Step 2: ask one tiny question the same way the planner does.
+	q := harness.Question{Agent: harness.AgentGateway, Text: doctorQuestion, Endpoint: creds.Endpoint, APIKey: creds.APIKey, Model: creds.Model}
+	if account.ProviderType == pool.ProviderAgentRun {
+		q.Agent = harness.AgentAgentRun
+		q.RunMeter = ledgerRunMeter{ledger: accounts, accountID: account.ID, ticketID: lease.TicketID, tier: lease.Tier}
+	} else {
+		q.Meter = ledgerMeter{ledger: accounts, accountID: account.ID, ticketID: lease.TicketID, tier: lease.Tier}
+	}
+	started := time.Now()
+	ans, err := harness.New().Ask(ctx, q)
+	took := time.Since(started).Round(100 * time.Millisecond)
+	switch {
+	case err != nil:
+		fmt.Fprintf(w, "FAIL  the test question (%s): %v\n", took, err)
+		return false
+	case ans.RateLimited:
+		fmt.Fprintf(w, "FAIL  the provider is rate limiting this account (%s). Wait a minute and run doctor again.\n", took)
+		return false
+	case ans.BudgetExhausted:
+		fmt.Fprintf(w, "FAIL  the budget in seats.yaml for this account is used up (%s).\n", took)
+		return false
+	}
+	fmt.Fprintf(w, "  ok    answered %q in %s, cost $%.4f\n", strings.TrimSpace(ans.Text), took, ans.CostUSD)
+	return true
+}
+
+// connectKind maps an account to the kind of provider the key check knows.
+func connectKind(account pool.Account) (connect.Kind, bool) {
+	if account.ProviderType == pool.ProviderAgentRun {
+		return connect.AgentRun, true
+	}
+	return "", false
+}

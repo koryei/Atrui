@@ -26,6 +26,7 @@ Commands:
   status   a short summary, without the full screen
   project  work on several projects at once
   version  which Atrui is this?
+  doctor   test the connected providers and show exactly what each answers
   update   install the newest Atrui
   uninstall  remove Atrui from this computer
 
@@ -96,6 +97,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		"connect":  runConnect,  // cmd:connect
 		"share":    runShare,    // cmd:share
 
+		"doctor":    runDoctor,    // cmd:doctor
 		"version":   runVersion,   // cmd:version
 		"update":    runUpdate,    // cmd:update
 		"uninstall": runUninstall, // cmd:uninstall
