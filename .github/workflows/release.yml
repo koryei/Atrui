@@ -1,0 +1,44 @@
+# Publishes a release when a version tag such as v0.1.0 is pushed.
+#
+# It builds Atrui for every computer the installer supports, names each file
+# exactly as install.sh and `atrui update` expect (atrui_<os>_<arch>), and
+# attaches a SHA256SUMS file. Both the installer and the updater refuse a
+# download that is not listed there with a matching checksum.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Test
+        run: CGO_ENABLED=0 go test ./...
+
+      - name: Build every platform
+        run: |
+          mkdir dist
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+            os=${target%/*}; arch=${target#*/}
+            name="atrui_${os}_${arch}"
+            [ "$os" = windows ] && name="${name}.exe"
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
+              -ldflags "-s -w -X github.com/koryei/atrui/internal/update.Version=${GITHUB_REF_NAME}" \
+              -o "dist/${name}" ./cmd/atrui
+          done
+          (cd dist && sha256sum atrui_* > SHA256SUMS && cat SHA256SUMS)
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes

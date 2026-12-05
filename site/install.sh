@@ -47,7 +47,10 @@ esac
 # /usr/local/bin is the usual place and is already on everyone's PATH. When it
 # is not writable (a shared machine, or a Mac that has no such folder) the
 # program goes in ~/.local/bin instead, which needs no special permission.
-if [ -d /usr/local/bin ] && [ -w /usr/local/bin ]; then
+if [ -n "${ATRUI_INSTALL_DIR:-}" ]; then
+	# An explicit choice wins, for people who keep their programs elsewhere.
+	dir="$ATRUI_INSTALL_DIR"
+elif [ -d /usr/local/bin ] && [ -w /usr/local/bin ]; then
 	dir=/usr/local/bin
 elif [ -n "${HOME:-}" ]; then
 	dir="$HOME/.local/bin"
@@ -67,15 +70,41 @@ else
 fi
 
 tmp=$(mktemp "${TMPDIR:-/tmp}/atrui-install.XXXXXX") || fail "could not make a temporary file."
-trap 'rm -f "$tmp"' EXIT INT TERM
+sums=$(mktemp "${TMPDIR:-/tmp}/atrui-sums.XXXXXX") || fail "could not make a temporary file."
+trap 'rm -f "$tmp" "$sums"' EXIT INT TERM
 
-url="https://github.com/$REPO/releases/latest/download/${NAME}_${os}_${cpu}"
+asset="${NAME}_${os}_${cpu}"
+base="https://github.com/$REPO/releases/latest/download"
 say "Downloading Atrui for ${os}/${cpu}…"
 
-if ! fetch "$url" "$tmp" 2>/dev/null || [ ! -s "$tmp" ]; then
+# sha256_of prints the SHA-256 of a file, using whichever tool this computer
+# has. Every Linux and macOS has at least one of the three.
+sha256_of() {
+	if command -v sha256sum >/dev/null 2>&1; then
+		sha256sum "$1" | cut -d' ' -f1
+	elif command -v shasum >/dev/null 2>&1; then
+		shasum -a 256 "$1" | cut -d' ' -f1
+	elif command -v openssl >/dev/null 2>&1; then
+		openssl dgst -sha256 "$1" | sed 's/^.*= //'
+	else
+		return 1
+	fi
+}
+
+if fetch "$base/$asset" "$tmp" 2>/dev/null && [ -s "$tmp" ]; then
+	# A published build is only installed when it matches the checksum the
+	# release lists for it, so a swapped or damaged download never runs.
+	fetch "$base/SHA256SUMS" "$sums" 2>/dev/null && [ -s "$sums" ] ||
+		fail "the release has no SHA256SUMS file, so the download cannot be checked; nothing was installed."
+	want=$(awk -v n="$asset" '{ f = $2; sub(/^\*/, "", f); if (f == n) { print tolower($1); exit } }' "$sums")
+	[ -n "$want" ] || fail "the release does not list a checksum for $asset; nothing was installed."
+	got=$(sha256_of "$tmp") || fail "this computer has no sha256sum, shasum or openssl to check the download with; nothing was installed."
+	[ "$got" = "$want" ] || fail "the download does not match its checksum; nothing was installed."
+else
 	# No release has been published yet, or it has no build for this computer.
 	# Building the newest code needs Go, which is a fair thing to ask of
-	# someone installing a Go program.
+	# someone installing a Go program. Go checks what it fetches against its
+	# own public checksum database, so this path is verified too.
 	command -v go >/dev/null 2>&1 || fail "there is no published build for $os/$cpu yet, and Go is not installed.
 Install Go from https://go.dev/dl/ and run this again."
 	say "No published build yet; building the newest code with Go…"
@@ -91,8 +120,10 @@ fi
 mkdir -p "$dir" || fail "could not make $dir."
 chmod 755 "$tmp"
 # Moving the file into place is one step, so an interrupted install never
-# leaves half a program behind.
+# leaves half a program behind. (When the temporary folder is on another disk
+# the move is a copy first, which is why the check above happens before it.)
 mv -f "$tmp" "$target" || fail "could not write $target (try running with sudo)."
+rm -f "$sums"
 trap - EXIT INT TERM
 
 # ---- 5. Say hello ----------------------------------------------------------

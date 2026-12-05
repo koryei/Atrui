@@ -2,6 +2,8 @@ package update
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -31,7 +33,7 @@ func install(ctx context.Context, r Release, target string) (Result, error) {
 		return Result{}, errors.New("no program path to replace")
 	}
 	if r.URL != "" {
-		if err := download(ctx, r.URL, target); err != nil {
+		if err := download(ctx, r, target); err != nil {
 			return Result{}, err
 		}
 		return Result{Version: r.Version}, nil
@@ -42,26 +44,80 @@ func install(ctx context.Context, r Release, target string) (Result, error) {
 	return Result{Version: "latest", Built: true}, nil
 }
 
-// download fetches a release's build and swaps it in for the running program.
-func download(ctx context.Context, url, target string) error {
+// download fetches a release's build, checks it against the release's
+// SHA256SUMS file, and only then swaps it in for the running program. A release
+// with no checksums file is refused: an unchecked build is never installed.
+func download(ctx context.Context, r Release, target string) error {
+	if r.ChecksumsURL == "" {
+		return ErrNoChecksum
+	}
 	ctx, cancel := context.WithTimeout(ctx, downloadTimeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	want, err := expectedChecksum(ctx, r.ChecksumsURL, r.Asset)
 	if err != nil {
-		return fmt.Errorf("download %s: %w", url, err)
+		return err
 	}
-	req.Header.Set("User-Agent", "atrui")
-
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := get(ctx, r.URL)
 	if err != nil {
-		return fmt.Errorf("download %s: %w", url, err)
+		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("download %s: %s", url, resp.Status)
+	return replace(target, resp.Body, want)
+}
+
+// get starts a GET request and returns the response when it is a 200.
+func get(ctx context.Context, url string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, fmt.Errorf("download %s: %w", url, err)
 	}
-	return replace(target, resp.Body)
+	req.Header.Set("User-Agent", "atrui")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("download %s: %w", url, err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		return nil, fmt.Errorf("download %s: %s", url, resp.Status)
+	}
+	return resp, nil
+}
+
+// maxChecksumsSize is far more than a list of a few builds needs; it only
+// stops a wrong address from being read forever.
+const maxChecksumsSize = 1 << 20
+
+// expectedChecksum reads the release's SHA256SUMS file and returns the
+// checksum listed for the named build.
+func expectedChecksum(ctx context.Context, url, asset string) (string, error) {
+	resp, err := get(ctx, url)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxChecksumsSize))
+	if err != nil {
+		return "", fmt.Errorf("read the checksums: %w", err)
+	}
+	return findChecksum(string(data), asset)
+}
+
+// findChecksum looks up a file in the text sha256sum prints: one line per
+// file, "<64 hex digits>  <name>" (a "*" before the name marks binary mode).
+func findChecksum(sums, asset string) (string, error) {
+	for _, line := range strings.Split(sums, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 2 || strings.TrimPrefix(fields[1], "*") != asset {
+			continue
+		}
+		sum := strings.ToLower(fields[0])
+		if len(sum) != sha256.Size*2 {
+			return "", fmt.Errorf("the checksum listed for %s is not a SHA-256", asset)
+		}
+		return sum, nil
+	}
+	return "", fmt.Errorf("%w: %s is not listed", ErrNoChecksum, asset)
 }
 
 // build compiles the newest code from the main branch and swaps the result in.
@@ -97,13 +153,15 @@ func build(ctx context.Context, target string) error {
 		return fmt.Errorf("find the built program: %w", err)
 	}
 	defer f.Close()
-	return replace(target, f)
+	return replace(target, f, "")
 }
 
-// replace writes r beside target and renames it into place. Writing beside the
+// replace writes r beside target and renames it into place. When wantSHA is
+// not empty, the written bytes must hash to it first; otherwise nothing is
+// swapped and the old program stays. Writing beside the
 // target keeps the rename on one disk, which is what makes it atomic: the file
 // at target is either the old program or the new one, never a half-written mix.
-func replace(target string, r io.Reader) error {
+func replace(target string, r io.Reader, wantSHA string) error {
 	dir := filepath.Dir(target)
 	tmp, err := os.CreateTemp(dir, ".atrui-update-*")
 	if err != nil {
@@ -114,7 +172,8 @@ func replace(target string, r io.Reader) error {
 	// failure.
 	defer os.Remove(tmpName)
 
-	written, err := io.Copy(tmp, r)
+	hash := sha256.New()
+	written, err := io.Copy(io.MultiWriter(tmp, hash), r)
 	if err != nil {
 		tmp.Close()
 		return fmt.Errorf("write the new program: %w", err)
@@ -128,6 +187,9 @@ func replace(target string, r io.Reader) error {
 	}
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("write the new program: %w", err)
+	}
+	if got := hex.EncodeToString(hash.Sum(nil)); wantSHA != "" && got != wantSHA {
+		return fmt.Errorf("%w (expected %.12s…, got %.12s…); Atrui was not changed", ErrChecksumMismatch, wantSHA, got)
 	}
 	if err := os.Chmod(tmpName, 0o755); err != nil {
 		return fmt.Errorf("make the new program runnable: %w", err)

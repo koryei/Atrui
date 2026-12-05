@@ -85,9 +85,11 @@ func (c *githubChecker) Latest(ctx context.Context) (Release, error) {
 		return Release{}, ErrNoRelease
 	}
 	return Release{
-		Version: r.TagName,
-		URL:     assetURL(r.Assets, runtime.GOOS, runtime.GOARCH),
-		Notes:   r.Body,
+		Version:      r.TagName,
+		URL:          assetURL(r.Assets, runtime.GOOS, runtime.GOARCH),
+		Asset:        assetName(runtime.GOOS, runtime.GOARCH),
+		ChecksumsURL: assetURLByName(r.Assets, checksumsName),
+		Notes:        r.Body,
 	}, nil
 }
 
@@ -95,9 +97,17 @@ func (c *githubChecker) Latest(ctx context.Context) (Release, error) {
 // returns "" when the release has no build for it, which tells Install to
 // build the newest code instead.
 func assetURL(assets []asset, goos, goarch string) string {
-	want := assetName(goos, goarch)
+	return assetURLByName(assets, assetName(goos, goarch))
+}
+
+// checksumsName is the file in every release that lists the SHA-256 of each
+// build, in the format the sha256sum program prints.
+const checksumsName = "SHA256SUMS"
+
+// assetURLByName finds one file of a release by its exact name.
+func assetURLByName(assets []asset, name string) string {
 	for _, a := range assets {
-		if a.Name == want {
+		if a.Name == name {
 			return a.URL
 		}
 	}

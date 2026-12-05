@@ -45,6 +45,13 @@ type Release struct {
 	// when the release has no build for it, which is not an error: Atrui then
 	// builds the newest code itself.
 	URL string
+	// Asset is the file name of that build, for example "atrui_linux_amd64".
+	// It is how the build is found in the checksums file.
+	Asset string
+	// ChecksumsURL is where the release's SHA256SUMS file can be downloaded.
+	// A build is only installed when its checksum is listed there and matches,
+	// so a release without this file is refused, not trusted.
+	ChecksumsURL string
 	// Notes is the release's own description, when it has one.
 	Notes string
 }
@@ -84,4 +91,10 @@ var (
 	// ErrNoBuild means the release has no build for this computer and there
 	// is no Go toolchain to build one with.
 	ErrNoBuild = errors.New("no build for this computer")
+	// ErrNoChecksum means a release has a build for this computer but no
+	// SHA256SUMS file to check it against, so it is not installed.
+	ErrNoChecksum = errors.New("the release has no SHA256SUMS file to check the download against")
+	// ErrChecksumMismatch means the downloaded build is not the file the
+	// release's SHA256SUMS describes, so it was thrown away.
+	ErrChecksumMismatch = errors.New("the download does not match the release's checksum")
 )

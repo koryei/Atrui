@@ -15,6 +15,9 @@ const (
 	// compactFrom is the width below which the workspace stacks its two panes
 	// instead of putting them side by side.
 	compactFrom = 90
+	// minWidth and minHeight are the smallest terminal the screens are laid out
+	// for. Below them the screen is cut rather than redrawn.
+	minWidth, minHeight = 24, 8
 	// threadsWide is the goals pane's width when the two panes sit side by side.
 	threadsWide = 36
 )
@@ -37,7 +40,7 @@ func run(ctx context.Context, src Source, in io.Reader, out io.Writer) error {
 func (m model) View() string {
 	// The body gets whatever height the header, prompt and footer leave.
 	bottom := m.bottom()
-	room := max(m.height-lipgloss.Height(m.header())-lipgloss.Height(bottom)-1, 3)
+	room := max(m.height-lipgloss.Height(m.header())-lipgloss.Height(bottom)-1, 1)
 	var body string
 	switch {
 	case !m.loaded:
@@ -53,7 +56,9 @@ func (m model) View() string {
 	// Whatever is too wide or too tall is cut rather than wrapped, so a narrow
 	// terminal never scrolls sideways or pushes the prompt off the screen.
 	body = lipgloss.NewStyle().Height(room).MaxHeight(room).MaxWidth(m.width).Render(body)
-	return m.header() + "\n" + body + "\n" + bottom
+	// A terminal too short even for this is cut at the bottom rather than
+	// allowed to scroll.
+	return lipgloss.NewStyle().MaxHeight(m.height).Render(m.header() + "\n" + body + "\n" + bottom)
 }
 
 // ---- header and footer ---------------------------------------------------
@@ -70,6 +75,19 @@ func (m model) header() string {
 		tabs[i] = label
 	}
 	left := amberStyle.Render("◈") + " " + boldStyle.Render("Atrui") + "   " + strings.Join(tabs, "   ")
+	if lipgloss.Width(left) > m.width {
+		// Too narrow for the tab names: keep the numbers, which still switch
+		// views, and mark the one that is open.
+		for i := range tabs {
+			label := fmt.Sprint(i + 1)
+			if view(i) == m.view {
+				tabs[i] = amberStyle.Bold(true).Render(label)
+			} else {
+				tabs[i] = mutedStyle.Render(label)
+			}
+		}
+		left = clip(amberStyle.Render("◈")+" "+boldStyle.Render("Atrui")+"  "+strings.Join(tabs, " "), m.width)
+	}
 	right := mutedStyle.Render(m.todayLine())
 	gap := m.width - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 2 { // too narrow for the spending note: the tabs matter more
@@ -111,10 +129,20 @@ func (m model) bottom() string {
 		// The home canvas carries its own composer and draws its own menu
 		// above it; every other workspace puts the menu above the prompt.
 		if !m.homeShown() {
-			if pop := m.popoverView(m.width); pop != "" {
+			// The menu gives up list rows before it pushes the prompt off a
+			// short terminal: the header, a line of body, the prompt, the
+			// keys and the credit line come first, and the menu's box spends
+			// four lines on its border, title and count.
+			rows := min(max(m.height-15, 1), popoverRows)
+			pop := m.popoverViewRows(m.width, rows)
+			if pop != "" {
 				lines = append(lines, pop)
 			}
-			lines = append(lines, m.composer(m.width))
+			// On a very short terminal the open menu takes the prompt's place;
+			// what is typed still shows in the menu's title.
+			if pop == "" || m.height >= 14 {
+				lines = append(lines, m.composer(m.width))
+			}
 		}
 	}
 	if m.flash != "" {

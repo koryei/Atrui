@@ -172,6 +172,36 @@ you. A live stream (the Swarm view) keeps one room awake while it is open.
 
 ---
 
+## Part 3: publishing a release
+
+`install.sh` and `atrui update` only install a build that a release lists in its
+`SHA256SUMS` file with a matching checksum. That way a swapped or damaged
+download is refused instead of run. Before the first release exists, both fall
+back to building the newest code with Go, which Go itself checks against its
+public checksum database.
+
+To publish, push a version tag from `main`:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The `release` workflow (`.github/workflows/release.yml`) runs the tests, builds
+Atrui for Linux and macOS (Intel and ARM) and Windows, names each file
+`atrui_<os>_<arch>`, writes `SHA256SUMS`, and attaches all of it to a new GitHub
+release. After it finishes, check from a clean computer:
+
+```bash
+curl -fsSL https://atrui.tech/install.sh | sh
+atrui update --check
+```
+
+Never upload a build by hand without also updating `SHA256SUMS`: the installer
+and updater will refuse it.
+
+---
+
 ## What has and has not been tested
 
 - The landing page, its metadata, the share image and the icons: checked in a
