@@ -240,6 +240,7 @@ func (r *ticketRun) merge(ctx context.Context) {
 		return
 	}
 	o.failures.forget(t.ID)
+	o.noteResult(t, "")
 	o.logf("ticket %s: done, merged as %s", t.ID, sha)
 	r.outcome = outcomeMerged
 	o.publishMerged(ctx, r, merged.CommitSHA)
@@ -295,6 +296,7 @@ func (r *ticketRun) blockForEnvironment(failure *blackboard.AcceptanceError) {
 		o.logf("ticket %s: could not block it: %v", t.ID, err)
 	}
 	o.alertBlocked(t, fmt.Sprintf("%q is blocked.\n\n%s", t.Title, text))
+	o.noteResult(t, failureWay(blackboard.Failure{Kind: blackboard.FailureEnvironment}))
 }
 
 // requeue puts the ticket back without counting the attempt against it.
@@ -317,6 +319,7 @@ func (r *ticketRun) fail(reason error) {
 	if failure.Kind.Stops() {
 		// Another try cannot change the answer: say so and stop spending.
 		r.stopRetrying(failure.Kind, explainStop(failure.Kind, reason, r.agentNote))
+		o.noteResult(t, failureWay(failure))
 		return
 	}
 
@@ -346,6 +349,7 @@ func (r *ticketRun) fail(reason error) {
 		o.logf("ticket %s: could not block it: %v", t.ID, err)
 	}
 	o.askHumanAboutFailure(t, attempts, text)
+	o.noteResult(t, failureWay(failure))
 }
 
 // attemptsOf reads how many times a ticket has been started, fresh from the

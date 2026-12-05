@@ -128,6 +128,11 @@ func (o *orchestrator) watchReplies(ctx context.Context) {
 }
 
 func (o *orchestrator) applyReply(ticketID string, reply notify.Reply) {
+	if strings.Contains(strings.ToLower(reply.Text), "resume") {
+		if o.resumePausedGoal(ticketID) {
+			return
+		}
+	}
 	if !strings.Contains(strings.ToLower(reply.Text), "retry") {
 		o.logf("ticket %s: a human replied %q; leaving it blocked", ticketID, shorten(reply.Text, 80))
 		return
@@ -139,4 +144,25 @@ func (o *orchestrator) applyReply(ticketID string, reply notify.Reply) {
 		return
 	}
 	o.logf("ticket %s: a human asked for a retry; back on the queue", ticketID)
+}
+
+// resumePausedGoal handles the reply "resume" to an alert about a paused goal.
+// It returns false when the ticket's goal is not paused, so the reply can be
+// treated as an ordinary one.
+func (o *orchestrator) resumePausedGoal(ticketID string) bool {
+	for _, t := range o.ticketList() {
+		if t.ID != ticketID {
+			continue
+		}
+		if t.Thread == "" {
+			return false
+		}
+		n := o.resumeGoal(t.Thread)
+		if n == 0 {
+			return false
+		}
+		o.logf("goal %s: a human asked to resume; %d task(s) back on the queue", t.Thread, n)
+		return true
+	}
+	return false
 }
