@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func projectWith(t *testing.T, files map[string]string) *referenceReader {
@@ -163,5 +165,66 @@ func TestReferenceMaterialStaysWithinItsBudget(t *testing.T) {
 	got := describeReferences(refs, 800)
 	if len(got) > 900 || !strings.Contains(got, "b (left out") {
 		t.Errorf("budget not kept (%d bytes): %q", len(got), got)
+	}
+}
+
+// A long plan such as V1.md used to vanish from every task. Now the workers
+// see its opening, and are told it was cut.
+func TestALongReferenceIsCutNotDropped(t *testing.T) {
+	var lines []string
+	for i := 0; i < 400; i++ {
+		lines = append(lines, fmt.Sprintf("line %03d of the plan", i))
+	}
+	refs := []reference{{Label: "V1.md", Body: strings.Join(lines, "\n")}}
+
+	got := describeReferences(refs, 2000)
+
+	if len(got) > 2000 {
+		t.Errorf("budget broken (%d bytes)", len(got))
+	}
+	for _, want := range []string{"V1.md (first part only", "line 000 of the plan", "left out to keep the task short"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %q", want, got)
+		}
+	}
+	if strings.Contains(got, "line 399") || strings.Contains(got, "too much reference material") {
+		t.Errorf("the tail should be cut and the reference not dropped: %q", got)
+	}
+}
+
+func TestACutReferenceEndsOnAWholeLineAndCharacter(t *testing.T) {
+	refs := []reference{{Label: "notes", Body: strings.Repeat("héllo wörld\n", 300)}}
+
+	got := describeReferences(refs, 1500)
+
+	if !utf8.ValidString(got) {
+		t.Fatalf("cut in the middle of a character: %q", got)
+	}
+	body := got[strings.Index(got, ") ---\n")+len(") ---\n") : strings.Index(got, "\n[...")]
+	if !strings.HasSuffix(body, "wörld") {
+		t.Errorf("did not end on a whole line: %q", body[len(body)-20:])
+	}
+}
+
+func TestSmallReferencesAreUnchangedAndShareTheBudget(t *testing.T) {
+	refs := []reference{{Label: "a", Body: "short"}, {Label: "b", Body: strings.Repeat("y", 5000)}}
+
+	got := describeReferences(refs, 2000)
+
+	if !strings.Contains(got, "--- a ---\nshort\n") {
+		t.Errorf("a small reference changed: %q", got)
+	}
+	if !strings.Contains(got, "b (first part only") || len(got) > 2000 {
+		t.Errorf("the second reference should be cut to what is left (%d bytes): %q", len(got), got)
+	}
+}
+
+func TestAReferenceWithNoRoomLeftIsNamedAsLeftOut(t *testing.T) {
+	refs := []reference{{Label: "a", Body: strings.Repeat("x", 700)}, {Label: "b", Body: strings.Repeat("y", 5000)}}
+
+	got := describeReferences(refs, 900)
+
+	if !strings.Contains(got, "b (left out: too much reference material)") {
+		t.Errorf("got %q", got)
 	}
 }
