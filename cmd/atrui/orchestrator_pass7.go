@@ -68,6 +68,10 @@ type pass7 struct {
 	// prefix.go). Empty: the gateway's own short instructions.
 	SystemPrefix string
 
+	// ProjectBrief says what the project is for (see package profile). It is
+	// added to the instructions of AgentRun runs, which do not use SystemPrefix.
+	ProjectBrief string
+
 	// Run executes git and gh. Nil means the real programs; tests swap it.
 	Run cmdRunner
 }

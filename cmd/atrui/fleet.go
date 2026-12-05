@@ -11,6 +11,7 @@ import (
 	"github.com/koryei/atrui/internal/bus"
 	"github.com/koryei/atrui/internal/contract"
 	"github.com/koryei/atrui/internal/kpi"
+	"github.com/koryei/atrui/internal/profile"
 	"github.com/koryei/atrui/internal/projects"
 )
 
@@ -123,6 +124,10 @@ func projectSettings(p projects.Project, a *app, cache contract.Cache, accounts,
 		if _, err := execRunner(context.Background(), p.Path, "git", "remote", "get-url", "origin"); err == nil {
 			s.Remote = "origin"
 		}
+	}
+	// Refreshing also saves the profile for `atrui projects` and the dashboards.
+	if prof, _, err := profile.Refresh(p.Path); err == nil {
+		s.ProjectBrief = prof.Brief()
 	}
 	if accounts {
 		s.Tiered = true

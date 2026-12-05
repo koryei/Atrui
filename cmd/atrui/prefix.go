@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/koryei/atrui/internal/contract"
+	"github.com/koryei/atrui/internal/profile"
 )
 
 // workerContract is the fixed opening of every worker's instructions. It is
@@ -45,6 +46,11 @@ func buildPrefix(root, rulesPath string, contracts contract.Cache) (string, erro
 	var b strings.Builder
 	b.WriteString(workerContract)
 
+	// What the project is for comes right after the contract. It only changes
+	// when the project's own description does, so the prefix stays cacheable.
+	if prof, err := profile.Read(root); err == nil {
+		fmt.Fprintf(&b, "\n# About this project\n\n%s\n", prof.Brief())
+	}
 	if rulesPath != "" {
 		if err := appendFile(&b, "Project rules", rulesPath, true); err != nil {
 			return "", err
