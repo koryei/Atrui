@@ -1,0 +1,76 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/koryei/atrui/internal/connect"
+)
+
+// doctorProject is a folder with a connected AgentRun roster and one real key
+// (agentrun_1), the way `atrui connect` leaves a project.
+func doctorProject(t *testing.T, service *fakeAgentRunService) string {
+	t.Helper()
+	dir := t.TempDir()
+	must(t, os.MkdirAll(filepath.Join(dir, "swarm"), 0o755))
+	must(t, os.WriteFile(filepath.Join(dir, "swarm", "seats.yaml"), []byte(agentRunRoster()), 0o644))
+	t.Setenv("AGENTRUN_BASE_URL", service.srv.URL+"/v2")
+	t.Setenv("AGENTRUN_KEY_1", "key-1")
+	// The other nine keys are still placeholders and must be left out.
+	for n := 2; n <= 10; n++ {
+		t.Setenv(fmt.Sprintf("AGENTRUN_KEY_%d", n), "REPLACE_WITH_YOUR_KEY")
+	}
+	withValidator(t, func(connect.Kind, string) error { return nil })
+	return dir
+}
+
+// A healthy provider is reported as answering, with what it said and what it cost.
+func TestDoctorReportsAProviderThatAnswers(t *testing.T) {
+	service := newFakeAgentRunService(t, "", nil)
+	dir := doctorProject(t, service)
+
+	var out, errs strings.Builder
+	if err := runDoctor([]string{"--dir", dir}, &out, &errs); err != nil {
+		t.Fatalf("doctor failed: %v\n%s", err, out.String())
+	}
+	for _, want := range []string{"agentrun_1", "the provider accepted the key", `answered "Done."`, "cost $0.0123", "Everything answered"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("doctor output lacks %q:\n%s", want, out.String())
+		}
+	}
+}
+
+// When the provider refuses the key, doctor shows the provider's own words
+// instead of the workspace's one-line "check your provider".
+func TestDoctorShowsTheProvidersOwnErrorText(t *testing.T) {
+	service := newFakeAgentRunService(t, "", nil)
+	service.wrongKey = "key-1"
+	dir := doctorProject(t, service)
+
+	var out, errs strings.Builder
+	if err := runDoctor([]string{"--dir", dir}, &out, &errs); err == nil {
+		t.Fatalf("doctor should fail when the key is refused:\n%s", out.String())
+	}
+	for _, want := range []string{"FAIL", "Send an AgentRun API key as Authorization: Bearer"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("doctor output lacks %q:\n%s", want, out.String())
+		}
+	}
+}
+
+// With nothing connected, doctor says how to connect instead of failing.
+func TestDoctorWithNothingConnectedSaysHowToConnect(t *testing.T) {
+	dir := t.TempDir()
+	must(t, os.MkdirAll(filepath.Join(dir, "swarm"), 0o755))
+	must(t, os.WriteFile(filepath.Join(dir, "swarm", "seats.yaml"), []byte("accounts: []\n"), 0o644))
+	var out, errs strings.Builder
+	if err := runDoctor([]string{"--dir", dir}, &out, &errs); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "atrui connect") {
+		t.Errorf("doctor did not point at atrui connect:\n%s", out.String())
+	}
+}
