@@ -178,8 +178,8 @@ func TestRateLimitedFirstAccountHandsTheTicketToTheNextOneAtOnce(t *testing.T) {
 	if len(starts) != 2 || starts[0] != "key-1" || starts[1] == "key-1" {
 		t.Errorf("run attempts by key = %v, want key-1 first and then another account", starts)
 	}
-	if len(caps) != 1 || caps[0] != 0.10 {
-		t.Errorf("accepted runs asked for caps %v, want one run capped at the tier's $0.10", caps)
+	if len(caps) != 1 || caps[0] != 1.0 {
+		t.Errorf("accepted runs asked for caps %v, want one run capped at AgentRun's $1.00 minimum", caps)
 	}
 
 	// The ledger shows the real cost, on the account that did the work, and

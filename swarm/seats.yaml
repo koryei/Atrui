@@ -96,8 +96,10 @@ seats:
 #                            (60 x 90 = $5,400, so the daily caps leave about
 #                            $600 of the grant unspent. Raise the daily caps
 #                            if you want to use all of it.)
-#   run_cap_usd              the most ONE run may spend: $0.10 on tier1 and
-#                            $1.00 on tier2 and tier3. Before a run starts Atrui
+#   run_cap_usd              the most ONE run may spend: $1.00 on every tier.
+#                            (AgentRun refuses any run capped below $1.00. This is a
+#                            ceiling, not a price: a Particle run really costs a few
+#                            cents, and only that is billed.) Before a run starts Atrui
 #                            sets that amount aside from the day's budget and
 #                            tells AgentRun to stop the run at it. When the run
 #                            ends, the real cost AgentRun reports replaces the
@@ -124,7 +126,7 @@ accounts:
       tier1_particle:
         model: particle/particle-1
         daily_budget_usd: 1.00
-        run_cap_usd: 0.10
+        run_cap_usd: 1.00
         prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 0.50 }
       tier2_openai:
         model: openai/gpt-6.2-sol
@@ -149,7 +151,7 @@ accounts:
       tier1_particle:
         model: particle/particle-1
         daily_budget_usd: 1.00
-        run_cap_usd: 0.10
+        run_cap_usd: 1.00
         prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 0.50 }
       tier2_openai:
         model: openai/gpt-6.2-sol
@@ -174,7 +176,7 @@ accounts:
       tier1_particle:
         model: particle/particle-1
         daily_budget_usd: 1.00
-        run_cap_usd: 0.10
+        run_cap_usd: 1.00
         prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 0.50 }
       tier2_openai:
         model: openai/gpt-6.2-sol
@@ -199,7 +201,7 @@ accounts:
       tier1_particle:
         model: particle/particle-1
         daily_budget_usd: 1.00
-        run_cap_usd: 0.10
+        run_cap_usd: 1.00
         prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 0.50 }
       tier2_openai:
         model: openai/gpt-6.2-sol
@@ -224,7 +226,7 @@ accounts:
       tier1_particle:
         model: particle/particle-1
         daily_budget_usd: 1.00
-        run_cap_usd: 0.10
+        run_cap_usd: 1.00
         prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 0.50 }
       tier2_openai:
         model: openai/gpt-6.2-sol
@@ -249,7 +251,7 @@ accounts:
       tier1_particle:
         model: particle/particle-1
         daily_budget_usd: 1.00
-        run_cap_usd: 0.10
+        run_cap_usd: 1.00
         prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 0.50 }
       tier2_openai:
         model: openai/gpt-6.2-sol
@@ -274,7 +276,7 @@ accounts:
       tier1_particle:
         model: particle/particle-1
         daily_budget_usd: 1.00
-        run_cap_usd: 0.10
+        run_cap_usd: 1.00
         prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 0.50 }
       tier2_openai:
         model: openai/gpt-6.2-sol
@@ -299,7 +301,7 @@ accounts:
       tier1_particle:
         model: particle/particle-1
         daily_budget_usd: 1.00
-        run_cap_usd: 0.10
+        run_cap_usd: 1.00
         prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 0.50 }
       tier2_openai:
         model: openai/gpt-6.2-sol
@@ -324,7 +326,7 @@ accounts:
       tier1_particle:
         model: particle/particle-1
         daily_budget_usd: 1.00
-        run_cap_usd: 0.10
+        run_cap_usd: 1.00
         prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 0.50 }
       tier2_openai:
         model: openai/gpt-6.2-sol
@@ -349,7 +351,7 @@ accounts:
       tier1_particle:
         model: particle/particle-1
         daily_budget_usd: 1.00
-        run_cap_usd: 0.10
+        run_cap_usd: 1.00
         prices: { input_per_mtok: 0.25, cached_input_per_mtok: 0.03, output_per_mtok: 0.50 }
       tier2_openai:
         model: openai/gpt-6.2-sol

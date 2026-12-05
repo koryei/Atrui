@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -59,6 +60,9 @@ func runDoctor(args []string, stdout, stderr io.Writer) error {
 		return nil
 	}
 	fmt.Fprintf(stdout, "%d provider account(s) connected in %s\n\n", len(accounts), *dir)
+	for _, note := range smallBudgetNotes(accounts) {
+		fmt.Fprintln(stdout, "Note:", note)
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), doctorWait)
 	defer cancel()
@@ -166,4 +170,30 @@ func connectKind(account pool.Account) (connect.Kind, bool) {
 		return connect.AgentRun, true
 	}
 	return "", false
+}
+
+// agentRunMinRunUSD is what AgentRun requires a run's spending cap to be at
+// least. Atrui sets a run's whole cap aside from the day's budget until the
+// real cost is known, so a day's budget must hold more than one cap.
+const agentRunMinRunUSD = 1.00
+
+// smallBudgetNotes warns about AgentRun tiers whose daily budget fits fewer
+// than two runs. Older rosters were written when a cheap run could be capped
+// at ten cents; today such a tier would stop after its first run of the day.
+func smallBudgetNotes(accounts []pool.Account) []string {
+	var notes []string
+	for _, account := range accounts {
+		if account.ProviderType != pool.ProviderAgentRun {
+			continue
+		}
+		for tier, model := range account.Tiers {
+			if model.DailyBudgetUSD > 0 && model.DailyBudgetUSD < 2*agentRunMinRunUSD {
+				notes = append(notes, fmt.Sprintf(
+					"%s %s has a daily budget of $%.2f. AgentRun needs $%.2f set aside per run, so it can only start about one run a day. Raise daily_budget_usd for it in swarm/seats.yaml (for example to 3.00); only what a run really costs is spent.",
+					account.ID, tier, model.DailyBudgetUSD, agentRunMinRunUSD))
+			}
+		}
+	}
+	slices.Sort(notes)
+	return notes
 }

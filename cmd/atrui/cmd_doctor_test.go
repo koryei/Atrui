@@ -74,3 +74,17 @@ func TestDoctorWithNothingConnectedSaysHowToConnect(t *testing.T) {
 		t.Errorf("doctor did not point at atrui connect:\n%s", out.String())
 	}
 }
+
+// A roster written before AgentRun's $1.00 run minimum has a Particle day of
+// $1.00, which now fits one run. Doctor says so and says what to change.
+func TestDoctorWarnsWhenADailyBudgetFitsOnlyOneRun(t *testing.T) {
+	service := newFakeAgentRunService(t, "", nil)
+	dir := doctorProject(t, service)
+
+	var out, errs strings.Builder
+	_ = runDoctor([]string{"--dir", dir}, &out, &errs)
+	if !strings.Contains(out.String(), "Note: agentrun_1 tier1_particle has a daily budget of $1.00") ||
+		!strings.Contains(out.String(), "daily_budget_usd") {
+		t.Errorf("doctor did not warn about the small daily budget:\n%s", out.String())
+	}
+}

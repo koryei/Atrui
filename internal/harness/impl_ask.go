@@ -13,7 +13,7 @@ import (
 
 const (
 	defaultAskTokens  = 600
-	defaultAskCostUSD = 0.10
+	defaultAskCostUSD = 1.00 // the hosted minimum for one run; only the real cost is billed
 	// askInstructions keep the orchestrator's answer short and decisive, so
 	// the worker that asked can carry on at once.
 	askInstructions = `You are the orchestrator of a team of coding agents. A worker is asking you a question about its ticket. Answer in at most five short lines: a clear decision, and if a missing piece must be built first, say which interface or file. Never ask a question back.`
