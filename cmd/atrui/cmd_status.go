@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/koryei/atrui/internal/blackboard"
+	"github.com/koryei/atrui/internal/bus"
 	"github.com/koryei/atrui/internal/pool"
 )
 
@@ -29,6 +30,9 @@ func runStatus(args []string, stdout, stderr io.Writer) error {
 	printSeatSummary(stdout, a.pool.ListSeats())
 	printTicketSummary(stdout, tickets)
 	printMoneySummary(stdout, time.Now())
+	if sock, err := bus.DefaultSocketPath(); err == nil {
+		printIPCSummary(stdout, sock)
+	}
 	return printNextTicket(stdout, a.board)
 }
 

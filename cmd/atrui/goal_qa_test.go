@@ -29,7 +29,7 @@ func TestProjectBuildIsFoundFromWhatTheProjectIsMadeOf(t *testing.T) {
 	rust := t.TempDir()
 	write(t, rust, "Cargo.toml", "[package]\n")
 
-	for dir, want := range map[string]string{goDir: "go build ./...", nodeDir: "pnpm run build", noBuild: "", rust: "cargo build", t.TempDir(): ""} {
+	for dir, want := range map[string]string{goDir: "go build ./...", nodeDir: "pnpm run build", noBuild: "", rust: "cargo build --workspace --message-format=short", t.TempDir(): ""} {
 		if got := projectBuild(dir); got != want {
 			t.Errorf("projectBuild(%s) = %q, want %q", dir, got, want)
 		}

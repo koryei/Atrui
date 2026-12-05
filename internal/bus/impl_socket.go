@@ -80,7 +80,9 @@ func Listen(path string) (Server, error) {
 		l.Close()
 		return nil, fmt.Errorf("make the socket private: %w", err)
 	}
-	return &socketServer{path: path, listener: l, handlers: map[string]Handler{}}, nil
+	s := &socketServer{path: path, listener: l, handlers: map[string]Handler{}}
+	s.Handle(OpProbe, func(context.Context, Request) (string, error) { return "ok", nil })
+	return s, nil
 }
 
 // clearStaleSocket removes a leftover socket file, unless something is alive on it.

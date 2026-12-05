@@ -46,6 +46,8 @@ type fleet struct {
 	// timeline holds the saved keyframes that make up each goal's replay. It
 	// is nil when the daemon runs without one.
 	timeline kpi.Timeline
+	// ipc watches how fast the daemon's own socket answers.
+	ipc *bus.LatencyMonitor
 }
 
 // projectsToRun lists the projects of this daemon: the registered ones, or
@@ -159,6 +161,8 @@ func (sw *fleet) run(ctx context.Context, sock string) error {
 	d.register(srv)
 	go srv.Serve(ctx)
 	defer srv.Close()
+	sw.ipc = bus.NewLatencyMonitor()
+	go sw.ipc.Run(ctx, sock, ipcProbeEvery, ipcProbeRoundTrips)
 
 	go sw.writePortfoliosOnMilestone(ctx)
 	sw.swarm.start(ctx, sw.bus)

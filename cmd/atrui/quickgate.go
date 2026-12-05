@@ -43,7 +43,7 @@ func quickGateOn(dir string) bool {
 	if customCheck(dir) != "" {
 		return false
 	}
-	return quickCheckFor(dir, []string{"x/"}) != "" && countTests(dir) >= quickGateMinTests
+	return hasAutomaticQuickCheck(dir) && countTests(dir) >= quickGateMinTests
 }
 
 // readOneLine returns the first line of a small file, trimmed, or "".
@@ -62,7 +62,11 @@ func readOneLine(file string) string {
 // project's full command.
 func quickCheckFor(dir string, scope []string) string {
 	if custom := readOneLine(filepath.Join(dir, stateDirName, quickCmdFile)); custom != "" && !strings.EqualFold(custom, "off") {
-		return strings.ReplaceAll(custom, "{files}", strings.Join(scope, " "))
+		command := strings.ReplaceAll(custom, "{files}", strings.Join(scope, " "))
+		return expandPackages(command, rustPackagesOf(dir, scope))
+	}
+	if isRustProject(dir) {
+		return rustQuickCheck(dir, scope)
 	}
 	if !exists(filepath.Join(dir, "go.mod")) {
 		return ""
@@ -164,4 +168,10 @@ func isJSTestFile(name string) bool {
 		}
 	}
 	return false
+}
+
+// hasAutomaticQuickCheck says whether Atrui can work out a narrow check by
+// itself for this kind of project: Go modules, and Rust workspaces.
+func hasAutomaticQuickCheck(dir string) bool {
+	return exists(filepath.Join(dir, "go.mod")) || (isRustWorkspace(dir) && !testsCannotRunHere(dir))
 }

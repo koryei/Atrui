@@ -377,7 +377,7 @@ func (o *orchestrator) queueWave(rec goalRecord, tickets []blackboard.Ticket, ta
 		if t.ID == "" {
 			t.ID = fmt.Sprintf("%s-w%d-%d", rec.ID, next, i+1)
 		}
-		t.Thread, t.Wave = rec.ID, next
+		t.Thread, t.Wave, t.Tier = rec.ID, next, rec.Tier
 		if t.Role == "" {
 			t.Role = "dev"
 		}

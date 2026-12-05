@@ -9,6 +9,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/koryei/atrui/internal/web"
 )
 
 const (
@@ -319,14 +321,15 @@ func (m model) providersView() string {
 
 	b.WriteString(mutedStyle.Render("Connected") + "\n")
 	if len(m.status.Providers) == 0 {
-		b.WriteString("Nothing connected yet.\n")
+		b.WriteString("Nothing connected yet. Press + below, or type /connect, to add a provider.\n")
 	}
+	detailWidth, moneyWidth := providerColumns(m.status.Providers)
 	for _, p := range m.status.Providers {
-		line := fmt.Sprintf("%s %-22s %s", providerGlyph(p.State), clip(p.Name, 22), mutedStyle.Render(p.Detail))
+		line := fmt.Sprintf("%s %-22s %s", providerGlyph(p.State), clip(p.Name, 22), mutedStyle.Render(fmt.Sprintf("%-*s", detailWidth, p.Detail)))
 		if p.DailyCapUSD > 0 {
-			line += mutedStyle.Render(fmt.Sprintf("   $%.2f of $%.2f", p.SpentTodayUSD, p.DailyCapUSD))
+			line += mutedStyle.Render(fmt.Sprintf("   $%*.2f of $%*.2f", moneyWidth, p.SpentTodayUSD, moneyWidth, p.DailyCapUSD))
 		} else if p.SpentTodayUSD > 0 {
-			line += mutedStyle.Render(fmt.Sprintf("   $%.2f", p.SpentTodayUSD))
+			line += mutedStyle.Render(fmt.Sprintf("   $%*.2f", moneyWidth, p.SpentTodayUSD))
 		}
 		b.WriteString(clip(line, m.width) + "\n")
 	}
@@ -335,7 +338,7 @@ func (m model) providersView() string {
 	b.WriteString("\n" + mutedStyle.Render("Working now") + "\n")
 	routes := m.status.ActiveRoutes
 	if len(routes) == 0 {
-		b.WriteString("No agents are running.\n")
+		b.WriteString("No agents are running. Send a goal and they start.\n")
 	}
 	for _, r := range routes {
 		b.WriteString(clip(fmt.Sprintf("%s %s %s",
@@ -359,12 +362,13 @@ func (m model) projectsView() string {
 	if len(m.status.Projects) == 0 {
 		b.WriteString("This is a single project. Add more with `atrui project add <folder>`.\n")
 	}
+	counts := projectColumns(m.status.Projects)
 	for i, p := range m.status.Projects {
 		marker, name := "  ", p.Name
 		if i == m.project {
 			marker, name = amberStyle.Render("› "), boldStyle.Render(p.Name)
 		}
-		note := fmt.Sprintf("%d waiting · %d working · %d done", p.Todo, p.InProgress, p.Done)
+		note := fmt.Sprintf("%*d waiting · %*d working · %*d done", counts.todo, p.Todo, counts.working, p.InProgress, counts.done, p.Done)
 		if p.Blocked > 0 {
 			note += fmt.Sprintf(" · %d need you", p.Blocked)
 		}
@@ -490,4 +494,31 @@ func clip(s string, n int) string {
 	}
 	// Styled text is cut by display width, which keeps the colour codes intact.
 	return lipgloss.NewStyle().MaxWidth(n-1).Render(s) + "…"
+}
+
+// providerColumns measures the provider list, so the words and the money line
+// up from one row to the next instead of jumping with each name.
+func providerColumns(list []web.ProviderView) (detail, money int) {
+	money = 4 // "0.00"
+	for _, p := range list {
+		detail = max(detail, min(len([]rune(p.Detail)), 28))
+		for _, v := range []float64{p.SpentTodayUSD, p.DailyCapUSD} {
+			money = max(money, len(fmt.Sprintf("%.2f", v)))
+		}
+	}
+	return detail, money
+}
+
+// projectColumnWidths are the widest task counts across the projects.
+type projectColumnWidths struct{ todo, working, done int }
+
+// projectColumns measures the counts in the project list so they line up.
+func projectColumns(list []web.ProjectView) projectColumnWidths {
+	w := projectColumnWidths{1, 1, 1}
+	for _, p := range list {
+		w.todo = max(w.todo, len(fmt.Sprint(p.Todo)))
+		w.working = max(w.working, len(fmt.Sprint(p.InProgress)))
+		w.done = max(w.done, len(fmt.Sprint(p.Done)))
+	}
+	return w
 }

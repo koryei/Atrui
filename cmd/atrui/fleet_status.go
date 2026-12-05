@@ -25,6 +25,7 @@ func (sw *fleet) Status(ctx context.Context) (web.Status, error) {
 		status.Swarm = sw.swarm.SwarmWithHistory()
 	}
 	status.KPIs = sw.kpiView(time.Now())
+	status.IPC = ipcView(sw.ipc)
 	status.UpdateAvailable = updateAvailable()
 	return status, nil
 }

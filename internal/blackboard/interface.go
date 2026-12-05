@@ -57,6 +57,9 @@ type Ticket struct {
 	// Complex marks a ticket that needs more careful work: its runs think
 	// harder, and in moonshot or catch-up mode it may go to a stronger model.
 	Complex bool `json:"complex,omitempty"`
+	// Tier pins the lowest model tier the ticket may run on ("tier3_astra" for
+	// the strongest). Empty leaves the choice to the routing rule.
+	Tier string `json:"tier,omitempty"`
 	// Thread names the goal this ticket was planned from. Tickets written by
 	// hand have none.
 	Thread string `json:"thread,omitempty"`

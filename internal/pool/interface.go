@@ -271,6 +271,24 @@ type Route struct {
 	// Model, when set, only accepts accounts whose model for the tier
 	// contains this text, for example "sol" or "astra".
 	Model string
+	// Pin is the lowest tier this work may run on, chosen by a person for a
+	// goal or for kinds of work (for example the strongest model for physics
+	// code). The routing rule can still send work higher, never lower.
+	Pin Tier
+}
+
+// Rank orders the tiers from cheapest (1) to strongest (3). An unknown tier
+// has rank 0.
+func (t Tier) Rank() int {
+	switch t {
+	case TierVolume:
+		return 1
+	case TierBrain:
+		return 2
+	case TierAstra:
+		return 3
+	}
+	return 0
 }
 
 // Tier applies the routing rule. Force wins when it is set. Otherwise:
@@ -281,10 +299,21 @@ type Route struct {
 //   - orchestrator work, other complex work, and a ticket on its second
 //     attempt go to TierBrain;
 //   - everything else, the usual first attempt, uses the cheap TierVolume.
+//
+// A Pin raises the result to at least the pinned tier.
 func (r Route) Tier() Tier {
-	switch {
-	case r.Force != "":
+	if r.Force != "" {
 		return r.Force
+	}
+	tier := r.ruleTier()
+	if r.Pin.Rank() > tier.Rank() {
+		return r.Pin
+	}
+	return tier
+}
+
+func (r Route) ruleTier() Tier {
+	switch {
 	case r.Retries >= 2, r.Complex && r.Moonshot:
 		return TierAstra
 	case r.Role == RoleOrchestrator, r.Complex, r.Retries >= 1:

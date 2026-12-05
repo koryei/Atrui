@@ -86,6 +86,21 @@ var (
 	whitespace = regexp.MustCompile(`\s+`)
 )
 
+// rustErrorCodes finds a compiler error code such as [e0425]. Its digits are the
+// whole point of the line (E0425 and E0308 are different problems), so they are
+// turned into letters before all other numbers are blurred away.
+var rustErrorCodes = regexp.MustCompile(`\[e(\d{4})\]`)
+
+func rustCodeWord(code string) string {
+	var b strings.Builder
+	b.WriteString("[ecode-")
+	for _, d := range code[2:6] {
+		b.WriteRune('a' + (d - '0'))
+	}
+	b.WriteString("]")
+	return b.String()
+}
+
 // maxSignature keeps signatures short enough to compare and to store in notes.
 const maxSignature = 200
 
@@ -94,7 +109,8 @@ const maxSignature = 200
 func signatureOf(line string) string {
 	line = ansiCodes.ReplaceAllString(line, "")
 	line = timings.ReplaceAllString(line, "")
-	line = digitRuns.ReplaceAllString(strings.ToLower(line), "#")
+	line = rustErrorCodes.ReplaceAllStringFunc(strings.ToLower(line), rustCodeWord)
+	line = digitRuns.ReplaceAllString(line, "#")
 	line = strings.TrimSpace(whitespace.ReplaceAllString(line, " "))
 	if len(line) > maxSignature {
 		line = line[:maxSignature]

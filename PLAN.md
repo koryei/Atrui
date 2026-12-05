@@ -346,3 +346,18 @@ Branch `feat/continuous-goal-loop`. Details for people are in `docs/ADVANCED.md`
   event log in SQLite; goals themselves are not stored in SQLite.
 - Not run against a live provider or a live daemon: tested with scripted
   reviewers, a stand-in AgentRun service and real git repositories.
+
+## Pass 12 - Rust and WebAssembly, tier pins, a measured socket (built; v0.2.0)
+
+Branch `feat/v020-craft-and-rust-support`. For people: `docs/ADVANCED.md`
+("Rust and WebAssembly", "Choosing the model for some work", "How fast the
+agents' commands are").
+
+- Rust: `cmd/atrui/rust.go`, cargo-aware failure reading in
+  `internal/blackboard/impl_telling.go` and `impl_failure.go`.
+- Tier pins: `pool.Route.Pin`, `.atrui/tiers`, `tier:` in a goal.
+- Speed: `internal/bus/impl_latency.go`, the two benchmarks, `atrui status` and
+  the dashboard footer.
+- Not built: a TUI footer figure for the socket speed (the screens are fitted to
+  the terminal's height, so a new line was left out); reusing a Rust target
+  folder between tickets' worktrees.
