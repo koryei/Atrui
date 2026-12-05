@@ -108,13 +108,12 @@ func (m model) spend() (spent, cap float64) {
 func (m model) bottom() string {
 	var lines []string
 	if m.view == viewWorkspace {
-		// The menu is drawn wherever it is open, including over the home
-		// canvas, which carries its own composer and so has no prompt line of
-		// its own to sit above.
-		if pop := m.popoverView(m.width); pop != "" {
-			lines = append(lines, pop)
-		}
+		// The home canvas carries its own composer and draws its own menu
+		// above it; every other workspace puts the menu above the prompt.
 		if !m.homeShown() {
+			if pop := m.popoverView(m.width); pop != "" {
+				lines = append(lines, pop)
+			}
 			lines = append(lines, m.composer(m.width))
 		}
 	}

@@ -223,7 +223,11 @@ func (m model) insertPopover(item popoverItem) model {
 }
 
 // popoverView draws the open popover, or nothing when it is closed.
-func (m model) popoverView(width int) string {
+func (m model) popoverView(width int) string { return m.popoverViewRows(width, popoverRows) }
+
+// popoverViewRows is popoverView with a limit on how many list rows it may
+// show, for a short terminal that cannot spare the usual eight.
+func (m model) popoverViewRows(width, rowLimit int) string {
 	if m.pop.kind == popoverNone {
 		return ""
 	}
@@ -242,12 +246,12 @@ func (m model) popoverView(width int) string {
 	}
 
 	// Keep the picked row in view when the list is longer than the box.
-	first := min(max(m.pop.cursor-popoverRows+1, 0), max(len(items)-popoverRows, 0))
+	first := min(max(m.pop.cursor-rowLimit+1, 0), max(len(items)-rowLimit, 0))
 	rows := []string{head}
-	for i := first; i < min(first+popoverRows, len(items)); i++ {
+	for i := first; i < min(first+rowLimit, len(items)); i++ {
 		rows = append(rows, popoverRow(items[i], i == m.pop.cursor, width-4))
 	}
-	if len(items) > popoverRows {
+	if len(items) > rowLimit {
 		rows = append(rows, dimStyle.Render(fmt.Sprintf("%d of %d", m.pop.cursor+1, len(items))))
 	}
 	return popoverBox(strings.Join(rows, "\n"), width)
