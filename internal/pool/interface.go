@@ -119,6 +119,14 @@ type OpenOptions struct {
 	// for: the account is not listed, not routed to and not budgeted. Used for
 	// accounts whose key is still a placeholder.
 	SkipAccount func(Account) bool
+	// HeldRunCostUSD is what money that is only set aside (a run still going,
+	// or one whose real charge has not arrived) counts as against the daily,
+	// per-tier, per-project and global limits. Real runs cost a few cents but
+	// the provider holds a dollar for each, so counting the whole hold would
+	// let a $3 day carry only three runs at a time. Money that has settled
+	// always counts in full, and an account's total balance is still checked
+	// against the full hold. Zero counts every hold in full.
+	HeldRunCostUSD float64
 }
 
 // Errors returned by a Pool. Test for them with errors.Is.

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/koryei/atrui/internal/blackboard"
 	"github.com/koryei/atrui/internal/bus"
 	"github.com/koryei/atrui/internal/web"
 )
@@ -152,15 +153,12 @@ func (sw *fleet) plan(run *projectRun, log *goalLog, rec goalRecord, text string
 	if parent == nil {
 		parent = context.Background()
 	}
-	if failure := sw.checkBaseline(parent, run, rec.ID); failure != nil {
-		rec.State, rec.Error = goalFailed, failure.Message
-		run.orch.logf("goal %s was not started: %s", rec.ID, failure.Message)
-		run.orch.publish(eventGoalFailed, "", rec.Error, map[string]any{"thread": rec.ID, "detail": failure.Detail})
-		if err := log.append(rec); err != nil {
-			run.orch.logf("could not save goal %s: %v", rec.ID, err)
-		}
-		return
-	}
+	// The project's tests and the planner's answer are both slow and do not
+	// depend on each other, so they run side by side. No task is queued until the
+	// tests have passed: a goal on a project whose tests already fail starts
+	// nothing, as before (only the planner's few cents are spent).
+	baseline := make(chan *baselineError, 1)
+	go func() { baseline <- sw.checkBaseline(parent, run, rec.ID) }()
 
 	ctx, cancel := context.WithTimeout(parent, planTimeout)
 	defer cancel()
@@ -173,7 +171,18 @@ func (sw *fleet) plan(run *projectRun, log *goalLog, rec goalRecord, text string
 		question += "\n" + section
 	}
 
-	_, ids, err := run.orch.sliceGoal(ctx, rec.ID, question, defaults)
+	tasks, err := run.orch.planGoal(ctx, rec.ID, question, defaults)
+	if failure := <-baseline; failure != nil {
+		rec.State, rec.Error = goalFailed, failure.Message
+		run.orch.logf("goal %s was not started: %s", rec.ID, failure.Message)
+		run.orch.publish(eventGoalFailed, "", rec.Error, map[string]any{"thread": rec.ID, "detail": failure.Detail})
+		sw.saveGoal(run, log, rec)
+		return
+	}
+	var ids []string
+	if err == nil {
+		ids = queueTasks(run.orch, tasks)
+	}
 	switch {
 	case err != nil:
 		rec.State, rec.Error = goalFailed, plainPlanError(err)
@@ -188,9 +197,35 @@ func (sw *fleet) plan(run *projectRun, log *goalLog, rec goalRecord, text string
 		rec.State, rec.Tasks = goalPlanned, len(ids)
 		run.orch.publish(eventGoalPlanned, "", rec.Title, map[string]any{"thread": rec.ID, "tasks": len(ids)})
 	}
+	sw.saveGoal(run, log, rec)
+}
+
+// saveGoal records how a goal went, and says so when it cannot.
+func (sw *fleet) saveGoal(run *projectRun, log *goalLog, rec goalRecord) {
 	if err := log.append(rec); err != nil {
-		run.orch.logf("could not save the plan for goal %s: %v", rec.ID, err)
+		run.orch.logf("could not save goal %s: %v", rec.ID, err)
 	}
+}
+
+// queueTasks puts a plan's tasks on the board and returns their ids. A task
+// that cannot be added is logged and left out; the rest still go on.
+func queueTasks(o *orchestrator, tasks []blackboard.Ticket) []string {
+	var ids []string
+	for _, t := range tasks {
+		if o.cfg.FullCheck != "" {
+			// The whole suite runs on stage before anything is pushed, so each
+			// task only needs the tests near its own files.
+			if quick := quickCheckFor(o.repo, t.FileScope); quick != "" {
+				t.AcceptanceCmd = quick
+			}
+		}
+		if err := o.board.AddTicket(t); err != nil {
+			o.logf("could not queue task %s: %v", t.ID, err)
+			continue
+		}
+		ids = append(ids, t.ID)
+	}
+	return ids
 }
 
 // checkBaseline runs the project's tests once on the code as it stands, before

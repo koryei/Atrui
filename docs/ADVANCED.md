@@ -241,10 +241,14 @@ address and key first and lists everything that is missing.
 
 > **Privacy.** To do its work, AgentRun receives the text files of your ticket's
 > worktree (the files the ticket may change, and the project's other small text
-> files). Hidden files, build folders, binary files, files with names like
-> `*.pem` or `*.key`, and any file that contains something that looks like a key
-> or a token are never sent. Do not use AgentRun accounts on code you may not
-> share with them.
+> files). Hidden files, build folders, binary files and files with names like
+> `*.pem` or `*.key` are never sent. A file that contains something that looks
+> like a key or a token (a made-up key in a test, say) is still sent, but with
+> that value replaced by a marker such as `[REDACTED-1]`; a private key is hidden
+> from its first line to its last. The real value never leaves this computer.
+> When the agent hands the file back, Atrui puts the real values back in place of
+> the markers, so your files are never rewritten to say "REDACTED". Do not use
+> AgentRun accounts on code you may not share with them.
 
 **What Atrui does when AgentRun says no**
 
@@ -680,6 +684,44 @@ echo 'pnpm vitest run --exclude "**/serve-link.test.ts"' > .atrui/test-cmd
 
 It replaces the detected command for every task and for that first check.
 Try it by hand first: it must pass on your own checkout.
+
+### Large projects: quick checks per task, the full suite before a push
+
+Running every test for every task is slow when a project has thousands of tests.
+For a project with **more than 500 tests** (counted from its test files), Atrui
+checks each task quickly and runs the whole suite once before anything leaves
+your computer:
+
+- **Each task** is checked with the tests near its own files. For a Go project
+  that is `go vet` and `go test` on the packages the task's files are in. For
+  other projects, write the quick command yourself in `.atrui/quick-cmd`; a
+  `{files}` in it stands for the task's files, for example
+  `pnpm exec vitest related --run {files}`. A project with a `quick-cmd` is
+  quick-checked whatever its size.
+- **Before a push** the project's full command runs on the `stage` branch in a
+  private checkout kept in `.atrui/verify` (so installed dependencies stay
+  warm). Merges that land while it runs are covered by the next single run.
+  Stage is pushed, and pull requests opened, only for a commit whose full run
+  passed. This is on only when stage is in use (not with `--no-stage`).
+- **If the full run fails**, Atrui halves the new commits to find the one that
+  broke it, undoes just that commit on stage with a new commit, puts its task
+  back on the queue (the try still counts, so it cannot loop), writes a lesson
+  and tells you. Nothing is pushed until stage passes.
+
+To turn it off, put the word `off` in `.atrui/quick-cmd`. A project that has its
+own `.atrui/test-cmd` is left as it is unless it also has a `quick-cmd`.
+
+### Planning and money while tests run
+
+A goal is planned **while** the project's first test run is going; its tasks are
+put on the queue only once those tests have passed. If they fail, the goal stops
+as before and only the planner's few cents were spent.
+
+Money that is only set aside for a run (AgentRun holds $1 for a run that costs a
+few cents) counts against the daily limits at $0.15, not $1, so a $3 daily tier
+budget does not cap you at three runs at once. Money that has really been spent
+always counts in full, and an account's total balance is still checked against
+the full hold.
 
 ## Alerts (optional)
 

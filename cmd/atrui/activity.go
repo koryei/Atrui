@@ -102,6 +102,13 @@ func describeEvent(ev bus.Event, titleOf func(ticket string) string) (web.Activi
 		}
 	case bus.EventStagePushed:
 		line.Kind, line.Text = kindDone, "Sent the finished work to GitHub"
+	case bus.EventStageVerifying:
+		line.Kind, line.Text = kindWork, "Running all of the project's tests before sending the work to GitHub"
+	case bus.EventStageVerified:
+		line.Kind, line.Text = kindDone, "All of the project's tests passed"
+	case bus.EventStageReverted:
+		line.Kind, line.Text = kindProblem, "Undid a change that broke the project's other tests, and put its task back on the list"
+		line.Detail = detailOf(dataString(ev, "reason"))
 	case bus.EventStagePromoted:
 		line.Kind, line.Text = kindDone, "Opened a pull request on GitHub for review"
 	case bus.EventMilestoneShipped:

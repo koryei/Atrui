@@ -72,6 +72,17 @@ type pass7 struct {
 	// added to the instructions of AgentRun runs, which do not use SystemPrefix.
 	ProjectBrief string
 
+	// FullCheck is the project's whole test command, run once on the stage
+	// branch before it is pushed. It is set only for a project whose tasks get
+	// the quick check (see quickgate.go); empty means every task already ran the
+	// full command and stage is pushed after each merge. FullSetup prepares a
+	// checkout to run it (installing dependencies, for example).
+	FullCheck string
+	FullSetup string
+	// FullSuite runs FullCheck on one commit and returns what it printed. Nil
+	// means the real thing, in a long-lived checkout of the project; tests swap it.
+	FullSuite func(ctx context.Context, sha string) (string, error)
+
 	// Run executes git and gh. Nil means the real programs; tests swap it.
 	Run cmdRunner
 }

@@ -68,6 +68,12 @@ func (o *orchestrator) afterStageMerge(ctx context.Context) {
 	defer o.stage.mu.Unlock()
 
 	o.stage.greens++
+	if o.cfg.FullCheck != "" {
+		// Tasks were only checked quickly, so nothing leaves this computer until
+		// the whole suite has passed on stage (see stage_verify.go).
+		o.requestVerify()
+		return
+	}
 	if o.cfg.Remote != "" {
 		if _, err := o.run(ctx, "git", "push", o.cfg.Remote, o.cfg.Stage); err != nil {
 			o.logf("could not push %s: %v%s", o.cfg.Stage, err, pushHint(err))

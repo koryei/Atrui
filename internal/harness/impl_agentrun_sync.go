@@ -56,10 +56,6 @@ var skippedDirs = map[string]bool{
 // secretName matches file names that usually hold secrets.
 var secretName = regexp.MustCompile(`(?i)(\.pem|\.key|\.p12|\.pfx|\.db|\.sqlite|\.db-wal|\.db-shm)$|^id_(rsa|dsa|ecdsa|ed25519)`)
 
-// secretText matches text that looks like a key or a token. A file that
-// contains one is never sent, because it would leave the machine.
-var secretText = regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----|\bar_live_[A-Za-z0-9]{12,}|\bsk-[A-Za-z0-9_-]{20,}|\bAKIA[0-9A-Z]{16}\b|\bgh[pousr]_[A-Za-z0-9]{30,}|\bxox[abprs]-[A-Za-z0-9-]{10,}`)
-
 // projectFile is one file read from the worktree.
 type projectFile struct {
 	rel  string // slash-separated, relative to the worktree
@@ -68,10 +64,13 @@ type projectFile struct {
 
 // uploads is what is sent with a run.
 type uploads struct {
-	scoped  []projectFile // files the ticket may change
-	context []byte        // the content of ATRUI_CONTEXT.md; empty when nothing qualified
-	skipped []string      // files left out because they looked like they held a secret
-	unsent  []string      // files the ticket may change that did not fit in the run's file allowance
+	scoped   []projectFile // files the ticket may change
+	context  []byte        // the content of ATRUI_CONTEXT.md; empty when nothing qualified
+	redacted []string      // files in which a secret-looking value was hidden before sending
+	// marks maps each redacted file to the markers used in it and the real
+	// values they stand for, so the files can be restored when they come back.
+	marks  map[string]map[string]string
+	unsent []string // files the ticket may change that did not fit in the run's file allowance
 }
 
 // maxInlineBytes is the most file text that is put inside a run's own message
@@ -147,9 +146,13 @@ func gatherUploads(root string, scope []string) (uploads, error) {
 		if err != nil || !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
 			continue // unreadable or not text
 		}
-		if secretText.Match(data) {
-			up.skipped = append(up.skipped, rel)
-			continue
+		if hidden, marks := redact(data); marks != nil {
+			data = hidden
+			up.redacted = append(up.redacted, rel)
+			if up.marks == nil {
+				up.marks = map[string]map[string]string{}
+			}
+			up.marks[rel] = marks
 		}
 		if toolbox.inScope(rel) {
 			if len(data) <= maxScopeFileBytes && len(up.scoped) < maxScopeFiles && scopedBytes+len(data) <= maxScopeTotal {
@@ -290,6 +293,12 @@ func fetchChangesExcept(ctx context.Context, c *arClient, runID, root string, sc
 // fetchChangesReporting is fetchChangesExcept that tells progress about every
 // file it writes into the worktree.
 func fetchChangesReporting(ctx context.Context, c *arClient, runID, root string, scope, unsent []string, wait, every time.Duration, progress ProgressFunc) (syncReport, error) {
+	return fetchChangesRestoring(ctx, c, runID, root, scope, unsent, wait, every, progress, nil)
+}
+
+// fetchChangesRestoring is fetchChangesReporting that also puts back the real
+// values behind the markers of files that were redacted before sending.
+func fetchChangesRestoring(ctx context.Context, c *arClient, runID, root string, scope, unsent []string, wait, every time.Duration, progress ProgressFunc, marks map[string]map[string]string) (syncReport, error) {
 	var report syncReport
 	list, err := listWhenComplete(ctx, c, runID, wait, every)
 	if err != nil {
@@ -324,7 +333,7 @@ func fetchChangesReporting(ctx context.Context, c *arClient, runID, root string,
 		case len(report.written)+report.unchanged >= maxFetchFiles:
 			return report, fmt.Errorf("the run wrote more than %d files inside its scope; none were accepted", maxFetchFiles)
 		}
-		changed, err := fetchOne(ctx, c, runID, toolbox, remote, rel)
+		changed, err := fetchOne(ctx, c, runID, toolbox, remote, rel, marks[rel])
 		if err != nil {
 			return report, err
 		}
@@ -378,7 +387,7 @@ func listWhenComplete(ctx context.Context, c *arClient, runID string, wait, ever
 // the same safety checks a tool call from the gateway agent gets: a path that
 // leaves the worktree, hides in a link, or is off limits is refused. It
 // reports whether the file's content changed.
-func fetchOne(ctx context.Context, c *arClient, runID string, toolbox *toolbox, remote, rel string) (bool, error) {
+func fetchOne(ctx context.Context, c *arClient, runID string, toolbox *toolbox, remote, rel string, marks map[string]string) (bool, error) {
 	abs, clean, err := toolbox.resolve(rel)
 	if err != nil {
 		return false, fmt.Errorf("refusing %s: %w", rel, err)
@@ -387,6 +396,7 @@ func fetchOne(ctx context.Context, c *arClient, runID string, toolbox *toolbox, 
 	if err != nil {
 		return false, fmt.Errorf("fetch %s: %w", remote, err)
 	}
+	data = restore(data, marks)
 	existing, readErr := os.ReadFile(abs)
 	if readErr == nil && bytes.Equal(existing, data) {
 		return false, nil

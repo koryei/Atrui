@@ -43,7 +43,7 @@ func TestNormalizeAgentRunBaseAddsV2OnlyWhenMissing(t *testing.T) {
 
 // ---- what is sent up --------------------------------------------------
 
-func TestGatherUploadsSkipsHiddenSecretAndBuildFiles(t *testing.T) {
+func TestGatherUploadsSkipsHiddenAndBuildFilesAndHidesSecretValues(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
 		"greeting.txt":            "hi\n",                                  // in scope
@@ -71,8 +71,8 @@ func TestGatherUploadsSkipsHiddenSecretAndBuildFiles(t *testing.T) {
 	for _, f := range up.scoped {
 		scoped = append(scoped, f.rel)
 	}
-	if !slices.Equal(scoped, []string{"docs/page.txt", "greeting.txt"}) {
-		t.Errorf("scoped files = %v, want docs/page.txt and greeting.txt", scoped)
+	if !slices.Equal(scoped, []string{"docs/leak.txt", "docs/page.txt", "greeting.txt"}) {
+		t.Errorf("scoped files = %v, want docs/leak.txt, docs/page.txt and greeting.txt", scoped)
 	}
 	bundle := string(up.context)
 	for _, want := range []string{"README.md", "internal/x/interface.go"} {
@@ -80,7 +80,7 @@ func TestGatherUploadsSkipsHiddenSecretAndBuildFiles(t *testing.T) {
 			t.Errorf("the context bundle lacks %s", want)
 		}
 	}
-	for _, never := range []string{".env", "deploy.pem", "id_rsa", "data.db", "node_modules", "bin/atrui", "notes.txt", "leak.txt", "image.bin", ".git"} {
+	for _, never := range []string{".env", "deploy.pem", "id_rsa", "data.db", "node_modules", "bin/atrui", "image.bin", ".git"} {
 		if strings.Contains(bundle, never) {
 			t.Errorf("the context bundle mentions %s", never)
 		}
@@ -88,8 +88,15 @@ func TestGatherUploadsSkipsHiddenSecretAndBuildFiles(t *testing.T) {
 	if strings.Contains(bundle, liveKeyLookalike()) {
 		t.Error("a key-like text reached the bundle")
 	}
-	if !slices.Equal(up.skipped, []string{"docs/leak.txt", "notes.txt"}) {
-		t.Errorf("skipped = %v, want the two files that held a key-like text", up.skipped)
+	// A file with a key-like value is still sent, with only the value hidden.
+	if !slices.Equal(up.redacted, []string{"docs/leak.txt", "notes.txt"}) {
+		t.Errorf("redacted = %v, want the two files that held a key-like text", up.redacted)
+	}
+	if !strings.Contains(bundle, "===== notes.txt =====\na token: [REDACTED-1]") {
+		t.Errorf("the other file should be in the bundle with its value hidden:\n%s", bundle)
+	}
+	if !slices.Contains(scoped, "docs/leak.txt") {
+		t.Errorf("a file in scope with a key-like value must still be sent: %v", scoped)
 	}
 	// The top-level files come before the deeper ones.
 	if strings.Index(bundle, "README.md") > strings.Index(bundle, "interface.go") {
