@@ -62,6 +62,11 @@ type Status struct {
 	// KPIs is the "Wrapped" scorecard for the last 24 hours, computed from
 	// recorded events. Nil when the daemon keeps no event log.
 	KPIs *KPIView `json:"kpis,omitempty"`
+
+	// UpdateAvailable is the newest Atrui version when it is newer than the
+	// one running, and empty when there is nothing to offer. The screen shows
+	// a quiet note when it is set.
+	UpdateAvailable string `json:"update_available,omitempty"`
 }
 
 // SwarmView is the live swarm theater: the agents at work (and any that
