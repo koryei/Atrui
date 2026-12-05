@@ -331,6 +331,7 @@ atrui share        make a link for a teammate
 atrui relay        open your dashboard from anywhere, with no port opened
 atrui status       a short summary, without the full screen
 atrui project      work on several projects at once
+atrui doctor       test your providers and show exactly what each one answers
 atrui version      which Atrui is this?
 atrui update       install the newest Atrui
 atrui uninstall    remove Atrui from this computer
@@ -339,6 +340,20 @@ atrui help         every command
 
 Start it without the full screen (for logs and servers) with
 `atrui start --headless`.
+
+## When a goal fails
+
+The workspace shows one short sentence when something goes wrong. To see exactly
+what your provider said, run:
+
+```bash
+atrui doctor          # tests one connected account
+atrui doctor --all    # tests every connected account
+```
+
+It first checks that the provider accepts your key (free), then asks one tiny
+question the way the planner does (a fraction of a cent) and prints the
+provider's own reply, or its own error message.
 
 ## Updating and removing
 
