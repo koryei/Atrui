@@ -73,6 +73,22 @@ no server to keep running, and a room sleeps while nobody is using it, which is
 why it fits in the free plan. It speaks exactly the same messages as the Go relay
 (`atrui serve-relay`), so the tunnel on your computer is the same either way.
 
+### Branding
+
+`app.atrui.tech` looks like the landing page: the Atrui mark and wordmark, Inter
+and JetBrains Mono, the same icons, web manifest and share image. The files come
+from `site/` (the single source) and are copied to two places, because each relay
+has to serve them itself:
+
+- `relay-worker/public/` for the Cloudflare Worker;
+- `internal/relay/static/` for the Go relay (`atrui serve-relay`), built into the
+  program.
+
+If you change a logo, icon or font in `site/`, copy it to both places. A test
+(`go test ./internal/relay`) fails until you do. The home page text itself is in
+`relay-worker/src/home.js`; `internal/relay/impl_home.go` holds an identical copy,
+and the same test checks that too.
+
 ### What it does and does not protect
 
 - Opening a dashboard always needs an **invite link** made with `atrui share`.
