@@ -73,6 +73,10 @@ type Status struct {
 	// recorded events. Nil when the daemon keeps no event log.
 	KPIs *KPIView `json:"kpis,omitempty"`
 
+	// IPC is how long a round trip over the daemon's local socket takes, as
+	// measured by the daemon itself. Nil until the first measurement.
+	IPC *IPCView `json:"ipc,omitempty"`
+
 	// UpdateAvailable is the newest Atrui version when it is newer than the
 	// one running, and empty when there is nothing to offer. The screen shows
 	// a quiet note when it is set.
@@ -592,4 +596,16 @@ type Server interface {
 
 	// Shutdown stops the server, waiting for requests in flight until ctx ends.
 	Shutdown(ctx context.Context) error
+}
+
+// IPCView is the live speed of the local socket the agents talk to.
+type IPCView struct {
+	// Samples is how many recent round trips the figures come from.
+	Samples int `json:"samples"`
+	// P50Micros and P95Micros are the typical and the slow-end round trip, in
+	// microseconds.
+	P50Micros float64 `json:"p50_micros"`
+	P95Micros float64 `json:"p95_micros"`
+	// WithinBudget is true when P95 is under half a millisecond.
+	WithinBudget bool `json:"within_budget"`
 }
