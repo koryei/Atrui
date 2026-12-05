@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/koryei/atrui/internal/bus"
 	"github.com/koryei/atrui/internal/kpi"
+	"github.com/koryei/atrui/internal/pool"
 	"github.com/koryei/atrui/internal/web"
 )
 
@@ -30,6 +33,20 @@ func serveFleet(ctx context.Context, a *app, dir string, opts fleetOptions, cfg 
 	list, err := projectsToRun(dir)
 	if err != nil {
 		return err
+	}
+	// With the full-screen view up, anything printed to the terminal is drawn
+	// on top of it. Background messages go to a log file instead.
+	diag := stdout
+	if opts.ui != nil {
+		diag = io.Discard
+		if file, path, err := openRunLog(dir); err == nil {
+			defer file.Close()
+			diag = file
+			if cfg.Logf == nil {
+				cfg.Logf = log.New(file, "atrui: ", log.LstdFlags).Printf
+			}
+			fmt.Fprintf(stdout, "Log: %s\n", path)
+		}
 	}
 	logPath, err := bus.DefaultLogPath()
 	if err != nil {
@@ -52,11 +69,11 @@ func serveFleet(ctx context.Context, a *app, dir string, opts fleetOptions, cfg 
 	// Replay keyframes are a nicety: if the file cannot be opened the daemon
 	// still runs, and goals simply have no replay.
 	if tl, err := kpi.OpenTimeline(filepath.Join(filepath.Dir(logPath), timelineFileName)); err != nil {
-		fmt.Fprintf(stdout, "Replays are off: %v\n", err)
+		fmt.Fprintf(diag, "Replays are off: %v\n", err)
 	} else {
 		defer tl.Close()
 		f.timeline = tl
-		(&timelineRecorder{timeline: tl, goals: f.goalLookup(), logf: func(format string, args ...any) { fmt.Fprintf(stdout, format+"\n", args...) }}).start(ctx, events)
+		(&timelineRecorder{timeline: tl, goals: f.goalLookup(), logf: func(format string, args ...any) { fmt.Fprintf(diag, format+"\n", args...) }}).start(ctx, events)
 	}
 	dashboard, err := dashboardOptions(dir, f)
 	if err != nil {
@@ -83,7 +100,8 @@ func serveFleet(ctx context.Context, a *app, dir string, opts fleetOptions, cfg 
 	// Runs that ended before AgentRun said what they cost are settled in the
 	// background, and once more on the way out, so a short run (--once) does
 	// not leave its caps booked until the next start.
-	charges := newChargeReconciler(a.pool, a.pool.ListAccounts, stdout)
+	charges := newChargeReconciler(a.pool, a.pool.ListAccounts, diag)
+	charges.onSettled = func(p pool.ParkedCharge, usd float64) { publishSettledCost(events, p, usd) }
 	go charges.run(runCtx)
 	loopErr := make(chan error, 1)
 	go func() {
@@ -108,6 +126,19 @@ func serveFleet(ctx context.Context, a *app, dir string, opts fleetOptions, cfg 
 	stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	return errors.Join(err, uiErr, srv.Shutdown(stopCtx))
+}
+
+// publishSettledCost tells the event log what a run really cost, once
+// AgentRun has settled it. Money is booked under "<project>/<ticket>".
+func publishSettledCost(events bus.Bus, p pool.ParkedCharge, usd float64) {
+	project, ticket := "", p.TicketID
+	if before, after, found := strings.Cut(p.TicketID, "/"); found {
+		project, ticket = before, after
+	}
+	_, _ = events.Publish(bus.Event{
+		Type: bus.EventRunUsage, Project: project, Ticket: ticket,
+		Data: map[string]any{"cost_usd": usd, "settled": true},
+	})
 }
 
 // isTerminal says whether w is a real terminal (and not a file or a pipe).
