@@ -16,6 +16,12 @@ import (
 	"github.com/koryei/atrui/internal/sandbox"
 )
 
+// heldRunCostUSD is what a run's set-aside money counts as against the daily
+// limits. Real runs cost 5 to 15 cents while the provider holds a dollar each,
+// so this is a little above the usual cost: sized by what runs cost, not by the
+// hold. Settled money always counts in full.
+const heldRunCostUSD = 0.15
+
 // swarmDirName is the folder (inside the project) holding seats.yaml and TASKS.jsonl.
 const swarmDirName = "swarm"
 
@@ -63,6 +69,9 @@ func newApp(dir string, daemon bool) (*app, error) {
 	seats, err := pool.Open(filepath.Join(dir, swarmDirName, "seats.yaml"), pool.OpenOptions{
 		DBPath:    filepath.Join(dir, stateDirName, "pool.db"),
 		ResetBusy: daemon,
+		// Money only set aside for a run counts at what a run usually costs
+		// against the daily limits (see pool.OpenOptions.HeldRunCostUSD).
+		HeldRunCostUSD: heldRunCostUSD,
 		// Only the daemon hands out accounts, so only it leaves any out.
 		SkipAccount: func(a pool.Account) bool {
 			if daemon && hasPlaceholderKey(a) {
