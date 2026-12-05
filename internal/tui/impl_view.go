@@ -107,11 +107,16 @@ func (m model) spend() (spent, cap float64) {
 // answer to the last action, and the keys that work right now.
 func (m model) bottom() string {
 	var lines []string
-	if m.view == viewWorkspace && !m.homeShown() {
+	if m.view == viewWorkspace {
+		// The menu is drawn wherever it is open, including over the home
+		// canvas, which carries its own composer and so has no prompt line of
+		// its own to sit above.
 		if pop := m.popoverView(m.width); pop != "" {
 			lines = append(lines, pop)
 		}
-		lines = append(lines, m.composer(m.width))
+		if !m.homeShown() {
+			lines = append(lines, m.composer(m.width))
+		}
 	}
 	if m.flash != "" {
 		mark := emeraldStyle.Render("✓ ")
