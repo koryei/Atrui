@@ -244,12 +244,45 @@ func describeMergeError(err error) error {
 	return err
 }
 
-// lastOutputLine is ": <the last line a command printed>", or nothing when it
-// printed nothing, ready to follow a sentence.
+// lastOutputLine is ": <the most telling line a command printed>", or nothing
+// when it printed nothing, ready to follow a sentence.
+//
+// The last line is often a tip or a summary footer (vitest ends with a hint
+// about worker reuse), so a line that names a failure wins over it. The feed
+// shows only this line, so it has to be the useful one.
 func lastOutputLine(output string) string {
 	lines := strings.Split(strings.TrimSpace(output), "\n")
-	if line := strings.TrimSpace(lines[len(lines)-1]); line != "" {
+	if line := mostTellingLine(lines); line != "" {
 		return ": " + shorten(line, 160)
+	}
+	return ""
+}
+
+// mostTellingLine picks, looking back from the end of the output, the nearest
+// line that names a failed test, then the nearest that mentions an error, and
+// otherwise simply the last line that has any words in it.
+func mostTellingLine(lines []string) string {
+	const lookBack = 400
+	start := max(0, len(lines)-lookBack)
+	for _, markers := range [][]string{
+		{"FAIL ", "--- FAIL", "AssertionError", "panic:"},
+		{"error", "failed", "×", "✗"},
+	} {
+		for i := len(lines) - 1; i >= start; i-- {
+			lower := strings.ToLower(lines[i])
+			for _, m := range markers {
+				if strings.Contains(lines[i], m) || strings.Contains(lower, strings.ToLower(m)) {
+					if line := strings.TrimSpace(lines[i]); line != "" {
+						return line
+					}
+				}
+			}
+		}
+	}
+	for i := len(lines) - 1; i >= 0; i-- {
+		if line := strings.TrimSpace(lines[i]); line != "" {
+			return line
+		}
 	}
 	return ""
 }
