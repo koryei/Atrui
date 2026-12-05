@@ -74,6 +74,22 @@ type Differ interface {
 	Diff(ctx context.Context, commit string) (string, error)
 }
 
+// Rollbacker is an optional extra for a Source: undo every commit a goal made.
+// The undo is a new commit rather than a rewrite, so the work stays in the
+// history and can be brought back. Without it /rollback says so and does
+// nothing.
+type Rollbacker interface {
+	RollbackGoal(ctx context.Context, goalID, by string) (string, error)
+}
+
+// Updater is an optional extra for a Source: the program that installs the
+// newest Atrui. The screen steps aside while it runs, the same way it does for
+// connecting a provider, because the update prints what it is doing. Without
+// it /update says to run the command in a terminal.
+type Updater interface {
+	UpdateCommand() *exec.Cmd
+}
+
 // New returns the screen's model. Tests use it directly; Run wraps it.
 func New(src Source) tea.Model { return newModel(src) }
 

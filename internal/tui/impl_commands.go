@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -83,6 +84,12 @@ func (m model) runCommandLine(line string) (model, tea.Cmd) {
 		}
 		return m, m.submit("project "+rest, false)
 
+	case "rollback":
+		return m.rollbackSelectedGoal()
+
+	case "update":
+		return m.runUpdate()
+
 	case "details":
 		m.details = !m.details
 		if m.details {
@@ -113,4 +120,49 @@ func (m model) sendGoal(text string) (model, tea.Cmd) {
 		command = "goal @" + m.active + " " + text
 	}
 	return m, m.submit(command, false)
+}
+
+// rollbackSelectedGoal undoes the selected goal's commits.
+//
+// It is safe in the way that matters: the undo is a new commit, not a rewrite,
+// so the work is still in the history and can be brought back. Nothing is
+// removed from the person's repository.
+func (m model) rollbackSelectedGoal() (model, tea.Cmd) {
+	rollbacker, ok := m.src.(Rollbacker)
+	if !ok {
+		m.flash, m.flashOK = "This source cannot undo a goal.", false
+		return m, nil
+	}
+	goals := m.threads()
+	if len(goals) == 0 {
+		m.flash, m.flashOK = "There is no goal to undo yet.", true
+		return m, nil
+	}
+	goal := goals[min(m.thread, len(goals)-1)]
+	if goal.RolledBack {
+		m.flash, m.flashOK = "That goal was already undone.", true
+		return m, nil
+	}
+	m.flash, m.flashOK = "Undoing "+goal.Title+"…", true
+	return m, func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), commandWait)
+		defer cancel()
+		text, err := rollbacker.RollbackGoal(ctx, goal.ID, "you")
+		return commandDoneMsg{text: text, err: err}
+	}
+}
+
+// runUpdate hands the terminal to `atrui update` and comes back when it is
+// done. The screen steps aside because the update prints what it is doing, and
+// a progress line hidden behind a full-screen view would look like a hang.
+func (m model) runUpdate() (model, tea.Cmd) {
+	updater, ok := m.src.(Updater)
+	if !ok {
+		m.flash, m.flashOK = "Run `atrui update` in a terminal to install the newest version.", true
+		return m, nil
+	}
+	m.flash, m.flashOK = "Checking for a newer Atrui…", true
+	return m, tea.ExecProcess(updater.UpdateCommand(), func(err error) tea.Msg {
+		return updateDoneMsg{err: err}
+	})
 }
