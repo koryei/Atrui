@@ -263,3 +263,18 @@ func TestThePromptIsClearedAfterACommand(t *testing.T) {
 		t.Errorf("prompt = %q, want it empty", got)
 	}
 }
+
+// A menu nobody knows about is a menu nobody uses, so the key that opens it is
+// named on every view and at every width the screen supports.
+func TestEveryViewNamesTheKeyThatOpensTheMenu(t *testing.T) {
+	for _, width := range []int{60, 80, 100, 140} {
+		for _, digit := range []string{"1", "2", "3", "4"} {
+			m := loaded(t, &fakeSource{status: sample()})
+			m, _ = m.Update(tea.WindowSizeMsg{Width: width, Height: 40})
+			m, _ = key(m, digit)
+			if help := state(m).help(); !strings.Contains(help, "ctrl+k") {
+				t.Errorf("width %d, view %s: the footer does not name ctrl+k: %q", width, digit, help)
+			}
+		}
+	}
+}

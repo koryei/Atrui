@@ -160,30 +160,32 @@ func creditLine(width int) string {
 }
 
 func (m model) help() string {
+	// ctrl+k is the one key that works on every view, so it is named on every
+	// view. A menu nobody knows about is a menu nobody uses.
 	switch m.view {
 	case viewWorkspace:
 		if m.homeShown() {
 			switch {
 			case m.width >= 100:
-				return "↑↓ pick a starter, enter to use it   @file   / commands   tab next view   ctrl+c quit"
+				return "↑↓ pick a starter, enter to use it   @file   / or ctrl+k commands   tab next view   ctrl+c quit"
 			case m.width >= 70:
-				return "↑↓ pick a starter   @file   / commands   tab next view   ctrl+c quit"
+				return "↑↓ pick a starter   @file   / or ctrl+k commands   ctrl+c quit"
 			}
-			return "↑↓ starter   @file   / commands   tab   ctrl+c quit"
+			return "↑↓ starter   @file   / or ctrl+k   tab   ctrl+c quit"
 		}
 		switch {
 		case m.width >= 100:
-			return "enter send   @file or / commands   ↑↓ pick a goal   ctrl+d details   tab next view   ctrl+c quit"
+			return "enter send   @file or / commands   ctrl+k menu   ↑↓ pick a goal   ctrl+d details   ctrl+c quit"
 		case m.width >= 80:
-			return "enter send   @file or / commands   ctrl+d details   tab next view   ctrl+c quit"
+			return "enter send   @file or / commands   ctrl+k menu   ctrl+d details   ctrl+c quit"
 		}
-		return "enter send   @file   / commands   ctrl+d   tab   ctrl+c quit"
+		return "enter send   @file   / or ctrl+k   ctrl+d   ctrl+c quit"
 	case viewProviders:
-		return "+ connect a provider   1 2 3 4 or tab: switch   q quit"
+		return "+ connect   ctrl+k menu   1 2 3 4 or tab: switch   q quit"
 	case viewSwarm:
-		return "r replay 1x 5x 20x   p all projects or one   1 2 3 4 or tab: switch   q quit"
+		return "r replay 1x 5x 20x   p all projects or one   ctrl+k menu   1 2 3 4 or tab: switch   q quit"
 	}
-	return "↑↓ choose   enter work on it   s share (look only)   a share (can add goals)   q quit"
+	return "↑↓ choose   enter work on it   s share (look only)   a share (can add goals)   ctrl+k menu   q quit"
 }
 
 // composer is the prompt input: the placeholder when it is empty, otherwise
