@@ -125,8 +125,8 @@ func accountTiers(e accountEntry) (map[Tier]TierModel, error) {
 	}
 
 	for tier, tm := range tiers {
-		if tier != TierVolume && tier != TierBrain {
-			return nil, fmt.Errorf("unknown tier %q (use %q or %q)", tier, TierVolume, TierBrain)
+		if tier != TierVolume && tier != TierBrain && tier != TierAstra {
+			return nil, fmt.Errorf("unknown tier %q (use %q, %q or %q)", tier, TierVolume, TierBrain, TierAstra)
 		}
 		if !modelPattern.MatchString(tm.Model) {
 			return nil, fmt.Errorf("tier %s has a missing or unsafe model name %q", tier, tm.Model)

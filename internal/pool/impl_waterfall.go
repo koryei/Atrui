@@ -231,8 +231,24 @@ func (r *registry) AcquireAccount(route Route) (Lease, error) {
 	return b.acquireLocked(route)
 }
 
+// tierFor is the tier a route is served from. It is the route's own tier,
+// except that a roster with no account for TierAstra serves that work from
+// TierBrain, so a ticket is never left waiting for a tier that does not exist.
+func (b *accountBook) tierFor(route Route) Tier {
+	tier := route.Tier()
+	if tier != TierAstra {
+		return tier
+	}
+	for _, s := range b.states {
+		if _, ok := s.account.Tiers[TierAstra]; ok {
+			return TierAstra
+		}
+	}
+	return TierBrain
+}
+
 func (b *accountBook) acquireLocked(route Route) (Lease, error) {
-	now, tier := b.now(), route.Tier()
+	now, tier := b.now(), b.tierFor(route)
 	spend, err := b.ledger.spendByAccount()
 	if err != nil {
 		return Lease{}, fmt.Errorf("read spending: %w", err)
@@ -289,7 +305,7 @@ func (r *registry) FailoverAccount(failedID string, route Route, until time.Time
 	// Park the failed account first. A 429 rests it until `until`; a budget
 	// refusal pauses it until the budget day rolls over.
 	if until.IsZero() {
-		failed.pausedUntil[route.Tier()] = nextDay(now)
+		failed.pausedUntil[b.tierFor(route)] = nextDay(now)
 	} else if err := b.saveCooldown(failed, until, reason); err != nil {
 		return Lease{}, err
 	}
