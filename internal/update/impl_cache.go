@@ -1,0 +1,40 @@
+package update
+
+import (
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+)
+
+// readCache reads the remembered answer of the last check. A missing or
+// damaged file is not an error: it only costs one extra check, so it is
+// reported as "never checked".
+func readCache(path string) (Cache, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Cache{}, nil
+	}
+	if err != nil {
+		return Cache{}, err
+	}
+	var c Cache
+	if err := json.Unmarshal(data, &c); err != nil {
+		return Cache{}, nil
+	}
+	return c, nil
+}
+
+// writeCache remembers an answer for next time. The folder is made first, so
+// the very first check on a new computer works.
+func writeCache(path string, c Cache) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	data, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(data, '\n'), 0o644)
+}
