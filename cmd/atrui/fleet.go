@@ -11,18 +11,17 @@ import (
 	"github.com/koryei/atrui/internal/bus"
 	"github.com/koryei/atrui/internal/contract"
 	"github.com/koryei/atrui/internal/kpi"
-	"github.com/koryei/atrui/internal/pool"
 	"github.com/koryei/atrui/internal/projects"
 )
 
 // Pass 7 defaults: finished work lands on "stage", and every ten green
-// commits a pull request moves it to main. Workers use the Sol model,
-// answering in at most 2048 tokens; Astra is kept for escalations.
+// commits a pull request moves it to main. Workers answer in at most 2048
+// tokens. Which model a ticket runs on is the pool's routing rule: cheap
+// first, Sol for complex work and second tries, Astra for third tries and
+// moonshot projects.
 const (
 	stageBranch            = "stage"
 	promoteEvery           = 10
-	workerModelFamily      = "sol"
-	escalationModelFamily  = "astra"
 	workerCompletionTokens = 2048
 )
 
@@ -126,7 +125,7 @@ func projectSettings(p projects.Project, a *app, cache contract.Cache, accounts,
 		}
 	}
 	if accounts {
-		s.WorkerTier, s.WorkerModel, s.EscalateModel = pool.TierBrain, workerModelFamily, escalationModelFamily
+		s.Tiered = true
 		s.WorkerCompletionTokens = workerCompletionTokens
 		if prefix, err := buildPrefix(p.Path, p.RulesPath, cache); err == nil {
 			s.SystemPrefix = prefix

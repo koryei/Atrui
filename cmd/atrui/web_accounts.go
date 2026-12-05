@@ -11,8 +11,9 @@ import (
 
 // tierRules explain, in plain words on the dashboard, which tickets use a tier.
 var tierRules = map[pool.Tier]string{
-	pool.TierVolume: "Routine dev, design and QA tickets. The cheapest credits are used first.",
-	pool.TierBrain:  "Orchestrator tickets, and any ticket that has already failed once.",
+	pool.TierVolume: "Normal tickets on their first try. The cheapest credits are used first.",
+	pool.TierBrain:  "Complex and architecture tickets, orchestrator work, and any ticket on its second try.",
+	pool.TierAstra:  "Kept for moonshot projects and for a ticket on its third try.",
 }
 
 // accountViews translates the pool's accounts into the dashboard's own types.
@@ -59,7 +60,7 @@ func budgetView(accounts []pool.Account) web.BudgetView {
 // order they are tried (lowest priority number first).
 func routingViews(accounts []pool.Account) []web.RoutingView {
 	var views []web.RoutingView
-	for _, tier := range []pool.Tier{pool.TierVolume, pool.TierBrain} {
+	for _, tier := range []pool.Tier{pool.TierVolume, pool.TierBrain, pool.TierAstra} {
 		var steps []web.RoutingStep
 		for _, a := range accounts {
 			if tm, serves := a.Tiers[tier]; serves {

@@ -8,7 +8,6 @@ import (
 	"path"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/koryei/atrui/internal/blackboard"
 	"github.com/koryei/atrui/internal/bus"
@@ -43,12 +42,12 @@ type pass7 struct {
 	// directly.
 	PromoteMode string
 
-	// WorkerTier and WorkerModel send routine tickets to one tier and model
-	// family (tier 2, "sol"). EscalateModel ("astra") is used for complex
-	// tickets in moonshot mode, or while spending is behind DailyTargetUSD.
-	WorkerTier     pool.Tier
-	WorkerModel    string
-	EscalateModel  string
+	// Tiered turns on the Pass 7 worker settings: how hard a worker thinks and
+	// how long its answers may be. Which model a ticket runs on is decided by
+	// the pool's routing rule (pool.Route.Tier), not by these settings.
+	Tiered bool
+	// Moonshot marks a project where complex tickets go straight to the
+	// strongest model (tier3_astra).
 	Moonshot       bool
 	DailyTargetUSD float64
 	// WorkerCompletionTokens caps each answer of a worker (2048 in Pass 7).
@@ -118,55 +117,38 @@ func (o *orchestrator) ledgerTicket(id string) string {
 
 // ---- routing --------------------------------------------------------------
 
-// routeFor decides which accounts may run a ticket. Without Pass 7 settings
-// the pool's own rule applies (cheap tier first). With them, routine work goes
-// to the worker model and complex work may be escalated; the orchestrator's
-// own work keeps the pool's rule.
+// routeFor tells the pool what a ticket is, and the pool's routing rule
+// (pool.Route.Tier) picks the tier:
+//
+//   - a normal first attempt runs on tier1_particle (the cheap model);
+//   - high-complexity or architecture work, and a second attempt, run on
+//     tier2_openai (Sol);
+//   - a third attempt, or complex work in a moonshot project, runs on
+//     tier3_astra (Astra), which is kept for those cases only.
 func (o *orchestrator) routeFor(t blackboard.Ticket) pool.Route {
-	r := pool.Route{TicketID: o.ledgerTicket(t.ID), Role: pool.Role(t.Role), Retries: t.Attempts}
-	if o.cfg.WorkerTier == "" || r.Role == pool.RoleOrchestrator {
-		return r
+	return pool.Route{
+		TicketID: o.ledgerTicket(t.ID),
+		Role:     pool.Role(t.Role),
+		// Attempts counts earlier starts, so it is the number of failures so far.
+		Retries:  t.Attempts,
+		Complex:  isHighComplexity(t),
+		Moonshot: o.cfg.Moonshot,
 	}
-	r.Force, r.Model = o.cfg.WorkerTier, o.cfg.WorkerModel
-	if o.escalate(t) {
-		r.Model = o.cfg.EscalateModel
-	}
-	return r
 }
 
-// escalate says whether a ticket should go to the stronger model: only
-// tickets marked complex, and only in moonshot mode or while the day's
-// spending is behind its target pace ("catch-up").
-func (o *orchestrator) escalate(t blackboard.Ticket) bool {
-	if o.cfg.EscalateModel == "" || !t.Complex {
-		return false
-	}
-	return o.cfg.Moonshot || o.behindPace(time.Now())
-}
-
-// behindPace compares today's spending with the share of DailyTargetUSD that
-// the part of the UTC day already gone would suggest.
-func (o *orchestrator) behindPace(now time.Time) bool {
-	if o.dailyTarget() <= 0 {
-		return false
-	}
-	var spent float64
-	for _, a := range o.pool.ListAccounts() {
-		spent += a.SpentTodayUSD
-	}
-	now = now.UTC()
-	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-	share := now.Sub(midnight).Hours() / 24
-	return spent < o.dailyTarget()*share
+// isHighComplexity says whether a ticket is hard enough to skip the cheap
+// model: it was marked complex, or it is an architecture ("arch") ticket.
+func isHighComplexity(t blackboard.Ticket) bool {
+	return t.Complex || strings.EqualFold(t.Role, "arch")
 }
 
 // reasoningFor picks how hard a worker thinks: high for complex tickets and
 // retries, medium otherwise. Empty without Pass 7 settings.
 func (o *orchestrator) reasoningFor(t blackboard.Ticket) string {
-	if o.cfg.WorkerTier == "" {
+	if !o.cfg.Tiered {
 		return ""
 	}
-	if t.Complex || t.Attempts >= 1 {
+	if isHighComplexity(t) || t.Attempts >= 1 {
 		return "high"
 	}
 	return "medium"
