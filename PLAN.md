@@ -227,3 +227,100 @@ Not verified live: a real relay host (app.atrui.tech, Heroku), a real GitHub pul
 - `atrui.tech`: one viewport on desktop at every size from 1280x720 to 2560x1440, text at 12px or more, flat surfaces, a screen-height-aware scale unit, 44px touch targets on phones, `site/site_test.go` as a guard.
 - Open: a measured latency badge (only if the daemon reports a real figure); retake screenshots.
 
+
+## Pass 10 - An Atrui that knows its projects, wastes nothing and solves its own problems (planned, not started)
+
+Branch for this document: `docs/plan-self-aware-atrui`. Nothing below is built yet.
+
+### Why (what the first overnight run on Remy showed)
+
+One real goal ("Finish V1 as described in @V1.md.") was cut into about six tasks. Two passed and reached `stage` at $0.03 to $0.14 each. One was blocked after three tries. What the blocked one teaches:
+
+1. **Atrui retries what cannot work.** The agent said, in plain words, that it could not verify a live delivery from an outside service. Atrui sent it back twice more. Each try holds $1.00 for a while and really costs a few cents, and the answer was always going to be the same.
+2. **Atrui plans tasks that no agent can finish.** "Prove it works against a real outside service" cannot be shown by a sandbox and a test command. The planner needs to know that, and put such checks on a person's list instead of on the work queue.
+3. **Atrui forgets what it was told.** `V1.md` was dropped from every task (fixed in v0.1.8). Six test and doc files were withheld because they contain key-looking text (usually fake keys in tests), so the agent could not see the very tests it had to satisfy.
+4. **Atrui does not know what it is looking after.** It has a list of folders (`projects.yaml`) with a daily limit and a mode. It does not know what each project is for, what has been tried, what failed and why, or what the whole portfolio costs per merged commit.
+
+The four goals: Atrui understands its projects, it is faster, it stops losing money, and it finds a way round a problem before it asks a person.
+
+### What I cannot know yet
+
+I have no timing or waste figures from the live server. The speed and money work therefore starts by measuring (slice 0). Every number in the "expected effect" lines below is a hypothesis to confirm, not a result.
+
+### Slice 0 - Measure first (small, no behaviour change)
+
+- Record, per ticket, how long each stage took: waiting in the queue, worktree and install, the agent run, waiting for the charge, the test gate, the merge. Events already exist for most of it; add the missing ones to the bus.
+- Record money in three buckets per goal and per project: **merged** (the run ended in a commit on `stage`), **wasted** (the run's cost for attempts that never merged) and **held** (set aside, not yet known). The headline figure is `wasted / total` and the cost of one merged commit.
+- `atrui report` prints both for the last day and the last week, in plain words; the TUI and dashboard show them on the Projects view.
+- Pull the real numbers from the VPS (`~/.atrui/bus.db`) once, so slices 1 to 6 are ordered by what actually costs the most time and money.
+
+### Slice 1 - Stop paying for hopeless retries (biggest money win, smallest change)
+
+Give every failure a **kind**, decided by plain rules, no model call:
+
+| Kind | How it is recognised | What Atrui does |
+| --- | --- | --- |
+| environment | the check exited 126/127 (done) | block after one try (done) |
+| cannot-do | the run wrote 0 files and the agent's own summary says it cannot, could not or is unable | no further tries; go to slice 2 |
+| tests-failed | the check ran and failed | retry, but pass on the failing test's name and the earlier diff, not only the last line |
+| repeated | the same failing test (or the same message) twice in a row | no third identical try; ask for a diagnosis first (below) |
+| nothing-to-commit | empty diff, agent did not say it could not | one retry with a stricter instruction, then stop |
+| outage / rate limit | already handled (attempt given back) | unchanged |
+
+`FailureKind` lives in `internal/blackboard` (it already owns `AcceptanceError` and `ErrUnresolvedBlocker`); the response table lives in `cmd/atrui/orchestrator_ticket.go` next to `fail`. Tests: one per row, with the Remy messages as fixtures.
+
+Expected effect: the Remy task would have cost one run, not three, and would have reached a person a few minutes earlier.
+
+### Slice 2 - Planning that knows what an agent can prove, and a way round a blocked task
+
+- **Planner rules** (added to the planner's standing instructions and checked after it answers): every task must be provable by the project's own test command, with no real outside service, real device or real login. Anything else becomes a **person's check**: it is listed in the goal's report as a checklist ("Open a real webhook from Stripe's test mode and confirm it arrives"), is never queued, and never counts as a failure.
+- **Check after planning:** a task whose `acceptance_cmd` is empty, or whose description asks for live verification, is split or rewritten before any worker starts. This is a cheap rule-based pass first; a model call only when the rules are unsure.
+- **Find a way round (the "solves problems" step).** When a task ends as cannot-do or repeated, Atrui does one extra step before asking a person: a single read-only run on the strong tier, given the task, the agent's own explanation and the failing output, asked to answer in a fixed shape: *what is the real obstacle*, *the smallest part that can be built and tested here*, *what only a person can check*. Atrui turns the answer into a smaller replacement task (built and tested against a local fake) plus a person's check. Capped at $0.25 per blocked task, one rescue per task, never nested. If the rescue also fails, the person gets the diagnosis, not just the error.
+- **Stop-loss for a goal:** if two of the first three tasks end in the same failure kind, Atrui pauses the rest of the goal and tells the person one sentence, instead of running every task into the same wall.
+
+### Slice 3 - Money that cannot leak
+
+- **Per-ticket cap across attempts:** the breaker today limits one attempt. Add a ticket cap (default $0.50 of settled cost; a pending charge counts at the median of the last real runs, not at the $1 hold). When it is reached the ticket is blocked with a summary of what the attempts did.
+- **Per-project circuit breaker:** two environment or cannot-do failures with the same signature pause that project's workers until a person answers, so one broken machine cannot burn the day.
+- **Never count a hold as spending** in anything a person reads (partly done in v0.1.6; extend to the report and the dashboard budget bar).
+- **Waste alert:** when wasted money passes 30% of the day's total, one calm alert with the top cause.
+- Open decision for the owner (see below): the daily limits currently reserve each run's full $1 cap, so a $3 tier day allows three runs at once even though runs cost about $0.10. That wastes speed, not money.
+
+### Slice 4 - Atrui knows its projects and what they do
+
+- **A profile per project**, derived with no model call and stored in `<project>/.atrui/profile.json`: name, one-sentence purpose (first paragraph of the README, else the package or module description), languages and tools found, the test command Atrui will use and whether the baseline passes, size, branch state (`stage`, open PR), and the last known state of each goal (done, blocked, waiting on a person), with money spent per goal.
+- **Optional one-line override:** a person may write `.atrui/about.md` (a few lines: what this project is, what matters, what to leave alone). It wins over anything derived. No model call is needed for either file; the profile refreshes when the project's `HEAD` moves.
+- **A portfolio view:** `atrui projects` prints one row per project (purpose, goals done and blocked, spend today, cost per merged commit, waste). `PORTFOLIO.md` is built from the same data. The Projects view in the TUI and the dashboard show it; "how many projects do we have" is the row count, "what do we do" is the purpose column.
+- **Used by the work, not only shown:** the planner and every worker receive the project's profile (purpose plus `about.md`) at the front of the frozen prompt prefix, so the cache still hits and every agent knows what the project is for. A goal typed without naming a project is routed by comparing it with these purposes, and Atrui asks which project only when two match equally.
+- `internal/projects` keeps owning the list; the profile reader is a new small package (`internal/profile`) with its own `interface.go`.
+
+### Slice 5 - A memory of what worked
+
+- `<project>/.atrui/lessons.jsonl`, append-only: *what went wrong* (failure kind plus a short signature), *what finally worked* (the rescue's answer, a person's reply, or a later success), and what it cost. Written automatically when a blocked task later merges or a person replies.
+- When a goal is planned, and when a task starts, the few most similar lessons are added to the prompt (never more than about 1 KB), so a mistake is made once per project, not once per night.
+- A person can read and delete lessons (`atrui lessons`); nothing in it is sent anywhere except to the agent that works on that project.
+
+### Slice 6 - Faster, once slice 0 says where the time goes
+
+Ordered by my current guess, to be re-ordered by the numbers:
+
+1. **Plan while the baseline runs.** Today the project's tests run first (up to 15 minutes) and only then is the goal planned. Planning does not need the result; only starting paid work does. Run both together and hold the workers until the baseline passes.
+2. **Quick gate, full gate.** On a project with thousands of tests (Remy has 3,628) running everything for every one-file change is the slowest step. Run the tests the ticket names (or the files it changed) as the quick gate; run the full suite on `stage` before each push and before a pull request. If the full run fails, Atrui finds the commit that broke it, takes it off `stage` and puts the ticket back with the failure. Needs an owner decision (below), because it changes what "tested" means.
+3. **Prepared worktrees.** Keep one worktree per project already installed, and make new ones from a copy of it (a clone with shared files) instead of installing again.
+4. **Admit work by expected cost.** Count a run against the daily limit at its expected cost (median of recent settled runs) while keeping the worst case (sum of holds) under the real account balance. More runs at once, same ceiling on losses.
+5. **Narrow the "looks like a secret" rule.** Today a file with a key-shaped string is not sent at all, so the agent cannot see tests it must pass. Send the file with only the matching text replaced by `[REDACTED]`, and never write a redacted file back. Keep refusing files that are secrets by name (`.env*`, private keys).
+
+### Order, size and rules of the road
+
+Slices 0, 1 and 2 first (they decide everything else and carry most of the money win), then 3, 4, 5, 6 in that order unless slice 0 says otherwise. Each slice follows the repository's commit order: A types and `interface.go`, B `impl_*.go`, C wiring, D tests, then docs. Every slice keeps `CGO_ENABLED=0 go test -race ./...`, `go vet` and `gofmt` clean, goes through its own branch and pull request, and is released as its own tag so the VPS can pick it up with `atrui update` between runs. Slice 1 alone is about a day's work and is safe to ship first.
+
+### Decisions I need from the owner
+
+1. **Quick gate then full gate (slice 6.2).** Recommended: yes for projects with more than about 500 tests; a project can opt out in `.atrui/test-cmd`. The cost is that a broken commit can sit on `stage` for a short while before the full run catches it.
+2. **Count holds at expected cost (slice 6.4).** Recommended: yes, with the worst case still capped by the account balance. The cost is that the daily number is a target, and a very bad day could pass it by the difference between held and real cost.
+3. **Rescue spending (slice 2).** Recommended: automatic, $0.25 per blocked task, once. Alternative: ask a person first, which is safer and slower.
+4. **Where "what we do" comes from (slice 4).** Recommended: derived from the project itself, with an optional `.atrui/about.md` you can write in a minute. Alternative: a required field in `projects.yaml`.
+
+### Done means
+
+Replaying the Remy overnight run's three failures as tests: the "real outside service" task stops after one try, becomes a smaller testable task plus a person's check, and costs less than a third of what it did; `atrui projects` shows Remy's purpose, goals and spend; the report shows wasted money as its own number.
