@@ -112,7 +112,7 @@ func TestAFreshProjectWithAKeyInDotEnvTurnsOneSentenceIntoACommit(t *testing.T) 
 	waitFor(t, "the commit to be announced", func() bool {
 		status = web.Status{}
 		fl.workspaceStatus(&status)
-		return len(status.Threads) == 1 && len(status.Threads[0].Tasks) == 1 && status.Threads[0].Tasks[0].Commit != ""
+		return len(status.Threads) == 1 && len(status.Threads[0].Tasks) == 1 && status.Threads[0].Tasks[0].Commit != "" && status.Threads[0].State == "done"
 	})
 	if len(status.Threads) != 1 || status.Threads[0].State != "done" || len(status.Threads[0].Tasks) != 1 || status.Threads[0].Tasks[0].Commit == "" {
 		t.Fatalf("threads = %+v", status.Threads)

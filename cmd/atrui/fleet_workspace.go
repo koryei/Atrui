@@ -132,7 +132,7 @@ func (sw *fleet) startGoal(project, text, by string) (startedGoal, error) {
 		return startedGoal{}, errors.New("planning a goal needs a pay-per-use provider (AgentRun, an API key or a gateway). Connect one with: atrui connect")
 	}
 
-	rec := goalRecord{ID: newGoalID(time.Now()), Title: goalTitle(text), By: by, Created: time.Now(), State: goalPlanning}
+	rec := goalRecord{ID: newGoalID(time.Now()), Title: goalTitle(text), By: by, Created: time.Now(), State: goalPlanning, Text: shorten(text, maxGoalText)}
 	log := newGoalLog(run.dir)
 	if err := log.append(rec); err != nil {
 		return startedGoal{}, fmt.Errorf("could not save your goal: %w", err)
@@ -181,6 +181,9 @@ func (sw *fleet) plan(run *projectRun, log *goalLog, rec goalRecord, text string
 	}
 	var ids []string
 	if err == nil {
+		for i := range tasks {
+			tasks[i].Wave = 1
+		}
 		ids = queueTasks(run.orch, tasks)
 	}
 	switch {
@@ -194,7 +197,9 @@ func (sw *fleet) plan(run *projectRun, log *goalLog, rec goalRecord, text string
 		rec.State, rec.Error = goalFailed, "The planner did not suggest any tasks. Try describing the goal in a little more detail."
 		run.orch.publish(eventGoalFailed, "", rec.Error, map[string]any{"thread": rec.ID})
 	default:
+		// From here the goal is run in waves: build, audit, build again, check.
 		rec.State, rec.Tasks = goalPlanned, len(ids)
+		rec.Wave, rec.Phase, rec.LastWave = 1, phaseBuilding, waveFingerprint(tasks)
 		run.orch.publish(eventGoalPlanned, "", rec.Title, map[string]any{"thread": rec.ID, "tasks": len(ids)})
 	}
 	sw.saveGoal(run, log, rec)
