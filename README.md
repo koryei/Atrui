@@ -332,6 +332,7 @@ atrui relay        open your dashboard from anywhere, with no port opened
 atrui status       a short summary, without the full screen
 atrui project      work on several projects at once
 atrui projects     how many projects there are and what each one is for
+atrui lessons      what this project has learned from failed tasks
 atrui doctor       test your providers and show exactly what each one answers
 atrui version      which Atrui is this?
 atrui update       install the newest Atrui

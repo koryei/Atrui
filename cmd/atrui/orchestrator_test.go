@@ -209,6 +209,7 @@ func newSwarmWith(t *testing.T, rosterYAML string, tickets ...blackboard.Ticket)
 	f := &swarmFixture{t: t, repo: repo, pool: seats, board: board, env: env, agent: &fakeAgent{act: writesFile("out.txt")}, notifier: &fakeNotifier{}}
 	f.o = &orchestrator{
 		pool: seats, board: board, env: env, agents: f.agent, notifier: f.notifier,
+		repo:        repo,
 		accountMode: len(seats.ListAccounts()) > 0,
 		cfg: orchestratorConfig{
 			Workers: 1, Drain: true,

@@ -445,6 +445,27 @@ the guess. The result is saved in `.atrui/profile.json` and put at the very
 front of every agent's instructions, before the task. It only changes when the
 project's description changes, so the provider's cache keeps working.
 
+### What a project learns from failures
+
+When a task fails, Atrui writes one plain sentence about it into
+`.atrui/lessons.jsonl` in that project (a long key-like string is hidden first).
+The same failure twice is counted, not repeated. When something helps (the
+rescue question finds the real obstacle, or a later try passes after the agent
+was shown the failure) that is written next to it. Before a goal is planned and
+before each task starts, Atrui picks the few lessons that share words with the
+work, up to 1 KB, and adds them to the instructions under "Lessons from earlier
+work on this project". Trouble with the computer itself (a missing tool) is
+shown to every task. Network blips are not recorded. No model is called.
+
+```text
+atrui lessons                 list what was learned
+atrui lessons forget <id>     delete one that is wrong or out of date
+```
+
+A project keeps its best 100 lessons (ones with a known fix first). The file is
+plain text; you can also edit or delete it by hand, and `.atrui/` should stay out
+of git.
+
 The list lives in `~/.atrui/projects.yaml` (or `$ATRUI_HOME/projects.yaml`).
 One daemon runs one work loop per project. They all spend from the same
 accounts and the same ledger. Each project has its own daily budget, which can
