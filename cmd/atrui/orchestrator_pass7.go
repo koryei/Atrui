@@ -153,6 +153,7 @@ func (o *orchestrator) routeFor(t blackboard.Ticket) pool.Route {
 		Retries:  t.Attempts,
 		Complex:  isHighComplexity(t),
 		Moonshot: o.cfg.Moonshot,
+		Pin:      o.pinFor(t),
 	}
 }
 
@@ -168,7 +169,7 @@ func (o *orchestrator) reasoningFor(t blackboard.Ticket) string {
 	if !o.cfg.Tiered {
 		return ""
 	}
-	if isHighComplexity(t) || t.Attempts >= 1 {
+	if isHighComplexity(t) || t.Attempts >= 1 || o.pinFor(t) == pool.TierAstra {
 		return "high"
 	}
 	return "medium"

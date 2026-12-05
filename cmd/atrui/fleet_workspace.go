@@ -108,7 +108,7 @@ type startedGoal struct {
 // startGoal records a goal for a project (the first one when project is empty)
 // and has the planner cut it into tasks in the background.
 func (sw *fleet) startGoal(project, text, by string) (startedGoal, error) {
-	text = strings.TrimSpace(text)
+	text, pin := extractGoalTier(strings.TrimSpace(text))
 	if text == "" {
 		return startedGoal{}, errors.New("write what you want built")
 	}
@@ -132,7 +132,7 @@ func (sw *fleet) startGoal(project, text, by string) (startedGoal, error) {
 		return startedGoal{}, errors.New("planning a goal needs a pay-per-use provider (AgentRun, an API key or a gateway). Connect one with: atrui connect")
 	}
 
-	rec := goalRecord{ID: newGoalID(time.Now()), Title: goalTitle(text), By: by, Created: time.Now(), State: goalPlanning, Text: shorten(text, maxGoalText)}
+	rec := goalRecord{ID: newGoalID(time.Now()), Title: goalTitle(text), By: by, Created: time.Now(), State: goalPlanning, Text: shorten(text, maxGoalText), Tier: string(pin)}
 	log := newGoalLog(run.dir)
 	if err := log.append(rec); err != nil {
 		return startedGoal{}, fmt.Errorf("could not save your goal: %w", err)
@@ -183,6 +183,7 @@ func (sw *fleet) plan(run *projectRun, log *goalLog, rec goalRecord, text string
 	if err == nil {
 		for i := range tasks {
 			tasks[i].Wave = 1
+			tasks[i].Tier = rec.Tier
 		}
 		ids = queueTasks(run.orch, tasks)
 	}

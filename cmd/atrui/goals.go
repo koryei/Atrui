@@ -53,6 +53,9 @@ type goalRecord struct {
 	State   string    `json:"state"`
 	Tasks   int       `json:"tasks,omitempty"`
 	Error   string    `json:"error,omitempty"`
+	// Tier is the lowest model tier the person asked for in this goal
+	// ("tier:astra"). Empty leaves the choice to the routing rule.
+	Tier string `json:"tier,omitempty"`
 	// Checks lists what only a person can check for this goal (a real outside
 	// service, a real device). They are never given to an agent.
 	Checks []string `json:"checks,omitempty"`
