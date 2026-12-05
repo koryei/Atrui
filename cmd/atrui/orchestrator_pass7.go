@@ -83,6 +83,11 @@ type pass7 struct {
 	// means the real thing, in a long-lived checkout of the project; tests swap it.
 	FullSuite func(ctx context.Context, sha string) (string, error)
 
+	// QARun builds the project and runs its whole test suite on one commit, for
+	// the goal audit and final quality check. Nil means the real thing; tests
+	// swap it.
+	QARun func(ctx context.Context, sha string) (qaChecks, error)
+
 	// Run executes git and gh. Nil means the real programs; tests swap it.
 	Run cmdRunner
 }
