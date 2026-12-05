@@ -40,6 +40,12 @@ func TestRouteTierRule(t *testing.T) {
 		{"fourth try", Route{Role: RoleDev, Retries: 5}, TierAstra},
 		{"complex ticket in a moonshot project", Route{Role: RoleDev, Complex: true, Moonshot: true}, TierAstra},
 		{"force beats the rule", Route{Role: RoleDev, Retries: 3, Force: TierVolume}, TierVolume},
+		{"a pin to the strongest tier on a first try", Route{Role: RoleDev, Pin: TierAstra}, TierAstra},
+		{"a pin to the middle tier on a first try", Route{Role: RoleDev, Pin: TierBrain}, TierBrain},
+		{"a pin to the cheap tier does not hold a retry back", Route{Role: RoleDev, Retries: 2, Pin: TierVolume}, TierAstra},
+		{"a pin never lowers a complex ticket", Route{Role: RoleDev, Complex: true, Pin: TierVolume}, TierBrain},
+		{"an unknown pin is ignored", Route{Role: RoleDev, Pin: "tier9"}, TierVolume},
+		{"force still beats a pin", Route{Role: RoleDev, Pin: TierAstra, Force: TierVolume}, TierVolume},
 	}
 	for _, c := range cases {
 		if got := c.route.Tier(); got != c.want {
