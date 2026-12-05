@@ -1,6 +1,6 @@
 # Atrui brand kit: Obsidian Forge
 
-One look for the terminal screen, the dashboard on `:3000` and atrui.tech.
+One look for the terminal screen, the dashboard on `:28784` and atrui.tech.
 Atrui loads this file into every worker's instructions when it is in a
 project's root, so anything built for a project follows it. Keep it short.
 

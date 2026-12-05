@@ -1,4 +1,4 @@
-// Package web serves the live dashboard on :3000: a single dark page, embedded
+// Package web serves the live dashboard on :28784: a single dark page, embedded
 // in the binary, that asks /api/status every couple of seconds. It shows the
 // goals people have set (threads), what the agents are doing in plain English,
 // the connected providers and what they cost, and the code each finished task

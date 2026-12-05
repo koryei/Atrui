@@ -34,7 +34,7 @@ the work that passes.
 - **Cannot run away with your money.** Every request is paid through a ledger
   that refuses to pass a daily or total limit, and a single run is stopped after
   15 turns or $1.00.
-- **Live dashboard** on `http://localhost:3000`: the same three views as the
+- **Live dashboard** on `http://localhost:28784`: the same three views as the
   terminal (workspace, providers, projects), a prompt box, a diff viewer for
   each task and a 24-hour scorecard. Other computers need an invite link
   (`atrui share`).
@@ -76,7 +76,7 @@ the work that passes.
                                                | Telegram |
                                                +----------+
 
-   web: dashboard on :3000 (invite links for other computers), refreshed every 2 seconds
+   web: dashboard on :28784 (invite links for other computers), refreshed every 2 seconds
 ```
 
 Each box is a Go package under `internal/` that exposes one small
@@ -137,7 +137,7 @@ password or token.
 atrui start
 ```
 
-Open <http://localhost:3000> to watch. Press Ctrl-C to stop: running tickets go
+Open <http://localhost:28784> to watch. Press Ctrl-C to stop: running tickets go
 back on the queue and their worktrees are removed.
 
 Handy options: `--workers 4` (the most tickets at the same time; by default one
@@ -600,7 +600,7 @@ tickets, `:budget <project> <dollars>` changes a project's daily limit until
 restart, and `:project add|list|remove` edits the project list (changes apply
 after a restart).
 
-The same screen and the dashboard on `http://localhost:3000` show the **Wrapped**
+The same screen and the dashboard on `http://localhost:28784` show the **Wrapped**
 scorecard for the last 24 hours, worked out from recorded events only: cache hit
 percentage, cost per commit, commits per hour, the share of tickets merged on
 the first attempt, lines added and removed, and spending per project. A figure
@@ -653,12 +653,12 @@ small VPS), run Atrui as a background service instead of in a terminal.
 4. Install the service file `deploy/atrui.service` (the comments at its top
    list the commands), after changing the user and the two paths in it.
 
-The dashboard listens on all interfaces (`:3000`) by default. The computer it
+The dashboard listens on all interfaces by default, on port 28784 (the next free port when another program has it; it prints the address it chose, and `--addr` picks one yourself). The computer it
 runs on is always the owner; anyone else needs an invite link made with
 `atrui share` (look-only, or `--collaborator` to let them add goals). To keep it
-off your network entirely, start with `--addr 127.0.0.1:3000` and use an SSH
-tunnel (`ssh -L 3000:127.0.0.1:3000 you@server`), then open
-`http://localhost:3000`.
+off your network entirely, start with `--addr 127.0.0.1:28784` and use an SSH
+tunnel (`ssh -L 28784:127.0.0.1:28784 you@server`), then open
+`http://localhost:28784`.
 
 Money is tracked in `.atrui/pool.db`. When a run ends, AgentRun may take a few
 minutes to say what it really cost; until then the run's spending cap counts
@@ -715,7 +715,7 @@ talking to each other only through their `interface.go`.
   collaborator: can also add goals), which expires and can be revoked
   (`atrui share --revoke`). Anyone with a link can read your project's feed and
   diffs, so share it only with people you trust, or use
-  `atrui start --addr 127.0.0.1:3000` on a shared network.
+  `atrui start --addr 127.0.0.1:28784` on a shared network.
 
 ## Status and limits
 
