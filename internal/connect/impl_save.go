@@ -126,13 +126,20 @@ func addAgentRun(r *roster, env map[string]string, p Provider, c Connection, sav
 	return nil
 }
 
+// agentRunAccount is the account a newly connected AgentRun key gets.
+//
+// AgentRun refuses any run capped below $1.00, and Atrui sets a run's whole
+// cap aside from the day's budget until the real cost is known. A Particle
+// day of only $1.00 would therefore fit one run and then stop, so it gets
+// room for several at once. This is a ceiling on spending, not a price: a
+// Particle run really costs a few cents.
 func agentRunAccount(id string, slot int) account {
 	price := pool.Prices{InputPerMTok: 2, CachedInputPerMTok: 0.1, OutputPerMTok: 10}
 	return account{
 		ID: id, ProviderType: pool.ProviderAgentRun, BaseURL: "${AGENTRUN_BASE_URL}",
 		APIKeyEnv: fmt.Sprintf("AGENTRUN_KEY_%d", slot),
 		Tiers: map[pool.Tier]pool.TierModel{
-			pool.TierVolume: {Model: "particle/particle-1", DailyBudgetUSD: 1, RunCapUSD: 0.10,
+			pool.TierVolume: {Model: "particle/particle-1", DailyBudgetUSD: 3, RunCapUSD: 1,
 				Prices: pool.Prices{InputPerMTok: 0.25, CachedInputPerMTok: 0.03, OutputPerMTok: 1}},
 			pool.TierBrain: {Model: "openai/gpt-6.2-sol", DailyBudgetUSD: 5, RunCapUSD: 1, Prices: price},
 		},
