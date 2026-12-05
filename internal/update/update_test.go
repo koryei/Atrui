@@ -333,3 +333,51 @@ func TestLatestFindsTheChecksumsFileAndThisBuildsName(t *testing.T) {
 		t.Errorf("release = %+v", release)
 	}
 }
+
+func TestHeadReadsTheCommitAtTheTipOfMain(t *testing.T) {
+	const sha = "c8b24d3f624d4c1f9a3e7b1d0e5f6a7b8c9d0e1f"
+	c := checkerFor(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repos/"+Repo+"/commits/main" {
+			t.Errorf("asked for %s", r.URL.Path)
+		}
+		if r.Header.Get("Accept") != "application/vnd.github.sha" {
+			t.Errorf("Accept = %q, want the sha media type", r.Header.Get("Accept"))
+		}
+		w.Write([]byte(sha + "\n"))
+	})
+	got, err := c.Head(context.Background())
+	if err != nil || got != sha {
+		t.Fatalf("Head = %q, %v", got, err)
+	}
+}
+
+func TestHeadRefusesAnswersThatAreNotACommit(t *testing.T) {
+	c := checkerFor(t, func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("nope")) })
+	if _, err := c.Head(context.Background()); err == nil {
+		t.Error("a short answer was accepted as a commit")
+	}
+	down := checkerFor(t, func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "x", http.StatusForbidden) })
+	if _, err := down.Head(context.Background()); err == nil {
+		t.Error("an HTTP error was accepted")
+	}
+}
+
+func TestSameCommitAcceptsAShortenedHashButNeverAnEmptyOne(t *testing.T) {
+	full := "56449dd74362877a9bbed2b4559cc88e425f5f80"
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"56449dd74362", full, true},
+		{full, "56449dd74362", true},
+		{"56449DD74362", full, true},
+		{"56449dd74362", "c8b24d3f624d4c1f9a3e7b1d0e5f6a7b8c9d0e1f", false},
+		{"", full, false},
+		{"", "", false},
+		{"5644", full, false}, // too short to mean anything
+	} {
+		if got := SameCommit(c.a, c.b); got != c.want {
+			t.Errorf("SameCommit(%q, %q) = %v, want %v", c.a, c.b, got, c.want)
+		}
+	}
+}
