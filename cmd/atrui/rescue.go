@@ -65,6 +65,7 @@ func (r *ticketRun) rescue(ctx context.Context, failureText string) string {
 	if err := o.board.MarkStatus(t.ID, blackboard.StatusBlocked, shorten(r.currentNote()+"\n"+note, maxNoteLength)); err != nil {
 		o.logf("ticket %s: could not record the rescue: %v", t.ID, err)
 	}
+	r.learnFix(diagnosis)
 	o.logf("ticket %s: rescue asked (%d replacement task(s)): %s", t.ID, len(queued), shorten(diagnosis, 200))
 	if len(queued) > 0 {
 		return diagnosis + fmt.Sprintf(" A smaller task that can be tested here was queued instead (%s).", strings.Join(queued, ", "))

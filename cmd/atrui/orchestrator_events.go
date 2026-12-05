@@ -52,6 +52,7 @@ func (r *ticketRun) publishUsage(res harness.Result) {
 // A ticket counts as a "first pass" merge when it needed only one attempt.
 func (o *orchestrator) publishMerged(ctx context.Context, r *ticketRun, sha string) {
 	added, removed := o.linesChanged(ctx, sha)
+	o.learnFromRecovery(r.ticket.ID, o.attemptsOf(r.ticket.ID))
 	o.publish(bus.EventTicketMerged, r.ticket.ID, r.ticket.Title, map[string]any{
 		"sha":        sha,
 		"attempt":    o.attemptsOf(r.ticket.ID),
