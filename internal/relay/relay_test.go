@@ -358,3 +358,39 @@ func TestTheRelayAsksSearchEnginesToStayAwayFromEverything(t *testing.T) {
 		t.Errorf("robots.txt = %q, want it to disallow everything", body)
 	}
 }
+
+func TestTheRelayServesTheAtruiLogoIconsFontsAndManifest(t *testing.T) {
+	rig := newRig(t, relay.Options{PublicURL: "https://app.example"}, http.NotFoundHandler())
+	for path, wantType := range map[string]string{
+		"/assets/logo.svg":                  "image/svg+xml",
+		"/assets/favicon.svg":               "image/svg+xml",
+		"/assets/favicon-32.png":            "image/png",
+		"/assets/apple-touch-icon.png":      "image/png",
+		"/assets/og-image.png":              "image/png",
+		"/fonts/inter-latin.woff2":          "font/woff2",
+		"/fonts/jetbrains-mono-latin.woff2": "font/woff2",
+		"/site.webmanifest":                 "application/manifest+json",
+		"/favicon.ico":                      "image/png",
+	} {
+		resp, err := http.Get(rig.relaySrv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != 200 || len(data) == 0 || resp.Header.Get("Content-Type") != wantType {
+			t.Errorf("%s: %d, %q, %d bytes; want 200, %q", path, resp.StatusCode, resp.Header.Get("Content-Type"), len(data), wantType)
+		}
+	}
+	if resp, _ := http.Get(rig.relaySrv.URL + "/assets/nope.png"); resp.StatusCode != 404 {
+		t.Errorf("a file that is not there answered %d, want 404", resp.StatusCode)
+	}
+
+	// The page names the relay's own address on its share card.
+	resp, _ := http.Get(rig.relaySrv.URL + "/")
+	page, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(string(page), `content="https://app.example/assets/og-image.png"`) || strings.Contains(string(page), "{{origin}}") {
+		t.Error("the share card does not point at the relay's own address")
+	}
+}

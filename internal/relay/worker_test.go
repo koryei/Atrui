@@ -163,6 +163,24 @@ func TestCloudflareWorkerRelay(t *testing.T) {
 	// This test avoids typing many wrong codes: the relay slows a visitor down
 	// after five, and a test that locked you out of your own relay would be a
 	// poor test. The limits themselves are covered in pairing_test.go.
+	t.Run("the logo, icons and fonts are served with the right types", func(t *testing.T) {
+		for path, want := range map[string]string{
+			"/assets/favicon.svg": "image/svg+xml", "/assets/og-image.png": "image/png",
+			"/assets/apple-touch-icon.png": "image/png", "/fonts/inter-latin.woff2": "font/woff2",
+			"/fonts/jetbrains-mono-latin.woff2": "font/woff2", "/favicon.ico": "image/png",
+		} {
+			resp, err := client.Get(strings.TrimRight(base, "/") + path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if resp.StatusCode != 200 || len(data) == 0 || !strings.HasPrefix(resp.Header.Get("Content-Type"), want) {
+				t.Errorf("%s: %d %q (%d bytes), want %q", path, resp.StatusCode, resp.Header.Get("Content-Type"), len(data), want)
+			}
+		}
+	})
+
 	t.Run("a six-digit code opens the dashboard once", func(t *testing.T) {
 		cfg := Config{URL: base, Secret: secret, Key: os.Getenv("ATRUI_TEST_WORKER_KEY")}
 		pairing, err := Pair(ctx, cfg, "invite-token-xyz", 0)
@@ -216,7 +234,10 @@ func TestCloudflareWorkerRelay(t *testing.T) {
 	})
 
 	t.Run("the front pages answer", func(t *testing.T) {
-		for path, want := range map[string]string{"/healthz": "ok", "/robots.txt": "Disallow: /", "/": "Open an Atrui dashboard"} {
+		for path, want := range map[string]string{
+			"/healthz": "ok", "/robots.txt": "Disallow: /", "/": "Open an Atrui dashboard",
+			"/assets/logo.svg": "<svg", "/site.webmanifest": `"name": "Atrui"`,
+		} {
 			resp, err := client.Get(strings.TrimRight(base, "/") + path)
 			if err != nil {
 				t.Fatal(err)
