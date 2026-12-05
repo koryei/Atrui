@@ -325,3 +325,10 @@ type Failure struct {
 func ClassifyFailure(err error, agentWords, previous string) Failure {
 	return classifyFailure(err, agentWords, previous)
 }
+
+// TellingLine picks the one line of a command's output that best says what
+// went wrong. The last line is often only a tip or a summary footer (vitest
+// ends with a hint about worker reuse), so, looking back from the end, a line
+// that names a failed test wins, then one that mentions an error, and
+// otherwise the last line with any words in it. It returns "" for empty output.
+func TellingLine(output string) string { return tellingLine(output) }
