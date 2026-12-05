@@ -1,7 +1,9 @@
 package relay
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -27,12 +29,16 @@ func TestCloudflareWorkerRelay(t *testing.T) {
 	}
 
 	// A stand-in for the dashboard on the owner's computer.
-	var sawForwardedFor string
+	var sawForwardedFor, sawToken string
 	dashboard := http.NewServeMux()
 	dashboard.HandleFunc("/hello", func(w http.ResponseWriter, r *http.Request) {
 		sawForwardedFor = r.Header.Get("X-Forwarded-For")
 		w.Header().Set("Set-Cookie", "invite=abc; Path=/; HttpOnly")
 		io.WriteString(w, "hello "+r.URL.Query().Get("name"))
+	})
+	dashboard.HandleFunc("/{$}", func(w http.ResponseWriter, r *http.Request) {
+		sawToken = r.URL.Query().Get("token") // the dashboard takes its invite from ?token=
+		io.WriteString(w, "home")
 	})
 	dashboard.HandleFunc("/echo", func(w http.ResponseWriter, r *http.Request) {
 		data, _ := io.ReadAll(r.Body)
@@ -58,9 +64,10 @@ func TestCloudflareWorkerRelay(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	ready := make(chan string, 1)
+	secret := NewSecret()
 	go Connect(ctx, Config{
 		URL:      base,
-		Secret:   NewSecret(),
+		Secret:   secret,
 		Upstream: local.URL,
 		Key:      os.Getenv("ATRUI_TEST_WORKER_KEY"),
 		OnReady:  func(u string) { ready <- u },
@@ -153,6 +160,68 @@ func TestCloudflareWorkerRelay(t *testing.T) {
 		}
 	})
 
+	// This test avoids typing many wrong codes: the relay slows a visitor down
+	// after five, and a test that locked you out of your own relay would be a
+	// poor test. The limits themselves are covered in pairing_test.go.
+	t.Run("the logo, icons and fonts are served with the right types", func(t *testing.T) {
+		for path, want := range map[string]string{
+			"/assets/favicon.svg": "image/svg+xml", "/assets/og-image.png": "image/png",
+			"/assets/apple-touch-icon.png": "image/png", "/fonts/inter-latin.woff2": "font/woff2",
+			"/fonts/jetbrains-mono-latin.woff2": "font/woff2", "/favicon.ico": "image/png",
+		} {
+			resp, err := client.Get(strings.TrimRight(base, "/") + path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if resp.StatusCode != 200 || len(data) == 0 || !strings.HasPrefix(resp.Header.Get("Content-Type"), want) {
+				t.Errorf("%s: %d %q (%d bytes), want %q", path, resp.StatusCode, resp.Header.Get("Content-Type"), len(data), want)
+			}
+		}
+	})
+
+	t.Run("a six-digit code opens the dashboard once", func(t *testing.T) {
+		cfg := Config{URL: base, Secret: secret, Key: os.Getenv("ATRUI_TEST_WORKER_KEY")}
+		pairing, err := Pair(ctx, cfg, "invite-token-xyz", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(pairing.Code) != 6 || pairing.ExpiresIn <= 0 || pairing.ExpiresIn > PairingTTL {
+			t.Fatalf("got %+v", pairing)
+		}
+		redeem := func() (int, string) {
+			body, _ := json.Marshal(map[string]string{"code": pairing.Code[:3] + " " + pairing.Code[3:]})
+			resp, err := client.Post(strings.TrimRight(base, "/")+"/pair/redeem", "application/json", bytes.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			data, _ := io.ReadAll(resp.Body)
+			return resp.StatusCode, string(data)
+		}
+		status, body := redeem()
+		if status != 200 {
+			t.Fatalf("redeem: %d %s", status, body)
+		}
+		var reply struct{ URL string }
+		json.Unmarshal([]byte(body), &reply)
+		if !strings.HasPrefix(reply.URL, roomPath) || !strings.HasSuffix(reply.URL, "?token=invite-token-xyz") {
+			t.Fatalf("url %q does not lead into the room (%s) with the invite", reply.URL, roomPath)
+		}
+		resp, err := client.Get(strings.TrimRight(base, "/") + reply.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if sawToken != "invite-token-xyz" {
+			t.Fatalf("the dashboard saw the invite %q", sawToken)
+		}
+		if status, _ := redeem(); status != http.StatusNotFound {
+			t.Fatalf("a used code answered %d, want 404", status)
+		}
+	})
+
 	t.Run("a room that is not connected says so", func(t *testing.T) {
 		resp, err := client.Get(strings.TrimRight(base, "/") + "/r/" + strings.Repeat("a", 24) + "/")
 		if err != nil {
@@ -165,7 +234,10 @@ func TestCloudflareWorkerRelay(t *testing.T) {
 	})
 
 	t.Run("the front pages answer", func(t *testing.T) {
-		for path, want := range map[string]string{"/healthz": "ok", "/robots.txt": "Disallow: /", "/": "Open an Atrui dashboard"} {
+		for path, want := range map[string]string{
+			"/healthz": "ok", "/robots.txt": "Disallow: /", "/": "Open an Atrui dashboard",
+			"/assets/logo.svg": "<svg", "/site.webmanifest": `"name": "Atrui"`,
+		} {
 			resp, err := client.Get(strings.TrimRight(base, "/") + path)
 			if err != nil {
 				t.Fatal(err)

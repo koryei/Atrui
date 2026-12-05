@@ -39,6 +39,8 @@ project's root, so anything built for a project follows it. Keep it short.
 - The name is **Atrui**, with a capital A, in the wordmark, headers, titles and
   sentences. The command you type is the one exception: it is `atrui`, in code
   style, because that is the program's file name.
+- `site/` is the one source of the brand files. The relay at `app.atrui.tech` carries
+  copies (`relay-worker/public/`, `internal/relay/static/`); a test keeps them equal.
 - The mark (`site/assets/logo.svg`, `site/assets/favicon.svg`) is one amber
   orchestrator node branching into three parallel worker nodes. Do not recolour,
   rotate, outline, add a glow or put words inside it.

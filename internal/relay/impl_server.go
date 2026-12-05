@@ -2,7 +2,6 @@ package relay
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"io"
 	"net"
@@ -33,6 +32,8 @@ type server struct {
 	mu    sync.Mutex
 	rooms map[string]*room
 	mux   *http.ServeMux
+
+	codes *pairBook // six-digit codes that are open right now
 }
 
 // NewServer builds the public half of the relay.
@@ -40,7 +41,7 @@ func NewServer(opts Options) Server {
 	if opts.MaxRooms <= 0 {
 		opts.MaxRooms = defaultMaxRooms
 	}
-	s := &server{opts: opts, rooms: map[string]*room{}}
+	s := &server{opts: opts, rooms: map[string]*room{}, codes: newPairBook(time.Now)}
 	if u, err := url.Parse(opts.PublicURL); err == nil && u.Host != "" {
 		s.public = u
 	}
@@ -48,6 +49,12 @@ func NewServer(opts Options) Server {
 	s.mux.HandleFunc("/connect", s.handleConnect)
 	s.mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "ok\n") })
 	s.mux.HandleFunc("/robots.txt", s.handleRobots)
+	s.mux.HandleFunc("GET /assets/{file}", s.serveStatic(""))
+	s.mux.HandleFunc("GET /fonts/{file}", s.serveStatic(""))
+	s.mux.HandleFunc("GET /site.webmanifest", s.serveStatic("site.webmanifest"))
+	s.mux.HandleFunc("GET /favicon.ico", s.serveStatic("assets/favicon-32.png"))
+	s.mux.HandleFunc("POST "+pairPath, s.handlePair)
+	s.mux.HandleFunc("POST "+redeemPath, s.handleRedeem)
 	s.mux.HandleFunc("/r/{room}/{rest...}", s.handleFolder)
 	s.mux.HandleFunc("/r/{room}", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, r.URL.Path+"/"+querySuffix(r), http.StatusPermanentRedirect)
@@ -113,7 +120,7 @@ func (s *server) handleRoot(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	serveHome(w)
+	s.serveHome(w, r)
 }
 
 // handleFolder serves "/r/<room>/...": the path after the room is what the
@@ -124,8 +131,8 @@ func (s *server) handleFolder(w http.ResponseWriter, r *http.Request) {
 	s.forward(w, r, id, prefix, strings.TrimPrefix(r.URL.EscapedPath(), prefix))
 }
 
-// publicAddress is where visitors reach a room, told to the computer on hello.
-func (s *server) publicAddress(r *http.Request, id string) string {
+// origin is the address visitors use to reach this relay, without a path.
+func (s *server) origin(r *http.Request) string {
 	base := s.public
 	if base == nil {
 		scheme := "https"
@@ -134,25 +141,26 @@ func (s *server) publicAddress(r *http.Request, id string) string {
 		}
 		base = &url.URL{Scheme: scheme, Host: r.Host}
 	}
-	if s.opts.Subdomains {
-		return base.Scheme + "://" + id + "." + base.Host + "/"
+	return base.Scheme + "://" + base.Host
+}
+
+// publicAddress is where visitors reach a room, told to the computer on hello.
+func (s *server) publicAddress(r *http.Request, id string) string {
+	origin := s.origin(r)
+	if !s.opts.Subdomains {
+		return origin + "/r/" + id + "/"
 	}
-	return base.Scheme + "://" + base.Host + "/r/" + id + "/"
+	base, _ := url.Parse(origin)
+	return base.Scheme + "://" + id + "." + base.Host + "/"
 }
 
 // handleConnect is where a computer opens its room: a WebSocket that stays up.
 func (s *server) handleConnect(w http.ResponseWriter, r *http.Request) {
-	secret, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok || len(strings.TrimSpace(secret)) < 32 {
-		http.Error(w, "a room secret is required", http.StatusUnauthorized)
+	secret, ok := s.secretFrom(w, r)
+	if !ok {
 		return
 	}
-	if want := s.opts.RegisterKey; want != "" &&
-		subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Atrui-Relay-Key")), []byte(want)) != 1 {
-		http.Error(w, "this relay needs a registration key", http.StatusForbidden)
-		return
-	}
-	id := RoomID(strings.TrimSpace(secret))
+	id := RoomID(secret)
 
 	s.mu.Lock()
 	_, replacing := s.rooms[id]

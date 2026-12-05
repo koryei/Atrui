@@ -46,6 +46,7 @@ func runShare(args []string, stdout, stderr io.Writer) error {
 	list := flags.Bool("list", false, "show the invites that are still valid")
 	revoke := flags.String("revoke", "", "stop an invite from working (give its id from --list)")
 	host := flags.String("host", "", "the address others should use to reach this computer (default: found automatically)")
+	code := flags.Bool("code", false, "make a six-digit code to type on the relay's home page, instead of a long link (needs `atrui relay`)")
 	if err := parseFlags(flags, args); err != nil {
 		return err
 	}
@@ -64,6 +65,9 @@ func runShare(args []string, stdout, stderr io.Writer) error {
 	role := share.Viewer
 	if *collaborator {
 		role = share.Collaborator
+	}
+	if *code {
+		return shareWithCode(*dir, book, role, *label, *forDuration, stdout)
 	}
 	invite, token, err := book.Create(role, *label, *forDuration)
 	if err != nil {

@@ -19,6 +19,7 @@
 package relay
 
 import (
+	"context"
 	"net/http"
 	"time"
 )
@@ -81,9 +82,29 @@ type Server interface {
 	Rooms() int
 }
 
-// The two entry points live in the implementation files:
+// PairingTTL is how long a six-digit code works. After that it is gone, and a
+// code that has been used once is gone at once.
+const PairingTTL = 10 * time.Minute
+
+// Pairing is a short code that lets one person into one dashboard.
+type Pairing struct {
+	// Code is six digits, for example "482913".
+	Code string
+	// ExpiresIn is how long the code keeps working.
+	ExpiresIn time.Duration
+}
+
+// The entry points live in the implementation files:
 //
 //	NewServer(Options) Server
 //	Connect(ctx, Config) error   // keeps reconnecting until ctx ends
 //	NewSecret() string
 //	RoomID(secret string) string
+//
+// Pair swaps an invite token for a six-digit code, so a person can open a
+// dashboard by typing six digits on the relay's home page instead of pasting a
+// long link. The token is held by the relay only until the code is used or
+// runs out. ttl may be zero (the relay's default, PairingTTL).
+func Pair(ctx context.Context, cfg Config, token string, ttl time.Duration) (Pairing, error) {
+	return pair(ctx, cfg, token, ttl)
+}

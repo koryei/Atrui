@@ -1,68 +1,201 @@
-// The pages the relay itself shows. They use no outside files, so they load
-// even when nothing else does.
+// The pages the relay itself shows.
+//
+// HOME is the one page a visitor sees at the relay's address. It follows
+// BRAND_KIT.md (Obsidian Forge): the Atrui mark and wordmark, Inter and
+// JetBrains Mono, flat obsidian fills, one amber accent. The logo, icons and
+// fonts it points to are served from relay-worker/public.
+//
+// The Go relay (`atrui serve-relay`) shows this same page: internal/relay/
+// impl_home.go holds an identical copy, and a test fails if the two differ. Edit
+// this file first, then copy the text between the backticks.
+//
+// "{{origin}}" is replaced with the relay's own address when the page is sent,
+// so the share card points at the right place.
 
 export const ROBOTS = "User-agent: *\nDisallow: /\n";
 
-export const HOME = `<!doctype html>
+// String.raw keeps the backslashes in the page's script exactly as written.
+export const HOME = String.raw`<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Open an Atrui dashboard</title>
+<meta name="description" content="Open an Atrui dashboard from any browser with a six-digit code. Atrui is an unlimited autonomous AI engineering factory in one open-source Go binary.">
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#09090B">
-<title>Atrui relay</title>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Atrui">
+<meta property="og:title" content="Open an Atrui dashboard">
+<meta property="og:description" content="Type a six-digit code to open a shared Atrui dashboard from any browser.">
+<meta property="og:url" content="{{origin}}/">
+<meta property="og:image" content="{{origin}}/assets/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
 <style>
-  :root { color-scheme: dark; }
+  @font-face { font-family: "Inter"; src: url("/fonts/inter-latin.woff2") format("woff2");
+    font-weight: 100 900; font-style: normal; font-display: swap; }
+  @font-face { font-family: "JetBrains Mono"; src: url("/fonts/jetbrains-mono-latin.woff2") format("woff2");
+    font-weight: 100 800; font-style: normal; font-display: swap; }
+  :root {
+    color-scheme: dark;
+    --bg: #09090B; --panel: #111114; --line: #222228; --text: #ECECEF;
+    --muted: #9B9BA6; --dim: #858590; --amber: #F59E0B; --crimson: #EF4444;
+    --sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 24px;
-    background: #09090B; color: #ECECEF;
-    font: 16px/1.6 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { width: 100%; max-width: 520px; }
-  h1 { margin: 0 0 12px; font-size: 28px; font-weight: 500; letter-spacing: -0.02em; }
-  h2 { margin: 32px 0 8px; font-size: 16px; font-weight: 500; }
-  p { margin: 0 0 16px; color: #9B9BA6; }
-  code { display: block; margin: 0 0 16px; padding: 12px 14px; border: 1px solid #222228;
-    border-radius: 10px; background: #111114; color: #ECECEF;
-    font: 14px/1.5 "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
-  form { display: flex; gap: 8px; margin: 0 0 8px; }
-  input { flex: 1; min-width: 0; min-height: 44px; padding: 0 14px; border: 1px solid #222228;
-    border-radius: 10px; background: #111114; color: #ECECEF; font: inherit; }
-  input:focus-visible, button:focus-visible { outline: 2px solid #F59E0B; outline-offset: 2px; }
-  button { min-height: 44px; padding: 0 18px; border: 0; border-radius: 10px;
-    background: #F59E0B; color: #09090B; font: inherit; font-weight: 500; cursor: pointer; }
-  button:hover { background: #FBBF24; }
-  a { color: #F59E0B; text-decoration: none; border-bottom: 1px solid #222228; }
-  a:hover { border-bottom-color: #F59E0B; }
-  small { color: #858590; font-size: 13px; }
-  #problem { min-height: 1.6em; margin: 0 0 8px; color: #EF4444; font-size: 14px; }
+  body { margin: 0; min-height: 100dvh; display: flex; flex-direction: column;
+    background: var(--bg); color: var(--text); font: 16px/1.6 var(--sans);
+    font-variant-numeric: tabular-nums; -webkit-text-size-adjust: 100%; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    height: 56px; padding: 0 clamp(16px, 2.2vw, 32px); border-bottom: 1px solid var(--line); }
+  .brand { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; color: var(--text); border: 0; }
+  .mark { width: 24px; height: 24px; transition: transform 0.4s var(--ease); }
+  .brand:hover .mark { transform: rotate(-6deg); }
+  .wordmark { font-size: 17px; font-weight: 700; letter-spacing: -0.02em; }
+  main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; width: 100%; max-width: 480px;
+    margin: 0 auto; padding: 40px 24px 56px; }
+  h1 { margin: 0 0 12px; font-size: 32px; font-weight: 500; line-height: 1.15; letter-spacing: -0.04em; }
+  h2 { margin: 0 0 8px; font-size: 16px; font-weight: 500; }
+  p { margin: 0 0 16px; color: var(--muted); }
+  .lead { margin-bottom: 24px; }
+  form { display: flex; gap: 8px; margin: 0; }
+  input { flex: 1 1 0; width: 0; min-width: 0; min-height: 56px; padding: 0 16px; border: 1px solid var(--line);
+    border-radius: 12px; background: var(--panel); color: var(--text); font: inherit;
+    transition: border-color 0.2s var(--ease); }
+  input::placeholder { color: #4A4A53; }
+  input:hover { border-color: #2E2E36; }
+  input:focus-visible, button:focus-visible, summary:focus-visible, a:focus-visible {
+    outline: 2px solid var(--amber); outline-offset: 2px; }
+  #code { text-align: center; padding-left: calc(16px + 0.3em); letter-spacing: 0.3em;
+    font: 500 28px/1 var(--mono); font-variant-numeric: tabular-nums; }
+  #code::placeholder { letter-spacing: 0.3em; }
+  button { min-height: 56px; padding: 0 22px; border: 0; border-radius: 12px; background: var(--amber);
+    color: var(--bg); font: inherit; font-weight: 600; cursor: pointer;
+    transition: opacity 0.2s var(--ease), transform 0.2s var(--ease); }
+  button:hover { opacity: 0.88; }
+  button:active { transform: translateY(1px); }
+  #problem { min-height: 1.6em; margin: 12px 0 0; color: var(--crimson); font-size: 14px; }
+  details { margin: 8px 0 40px; }
+  summary { display: flex; align-items: center; min-height: 44px; width: fit-content; cursor: pointer;
+    color: var(--muted); font-size: 14px; border-radius: 6px; transition: color 0.2s var(--ease); }
+  summary:hover { color: var(--text); }
+  details form { margin-top: 4px; }
+  details input, details button { min-height: 48px; font-size: 15px; }
+  section { padding-top: 32px; border-top: 1px solid var(--line); }
+  code { display: block; margin: 0 0 8px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--panel); color: var(--text); font: 14px/1.5 var(--mono); }
+  code::before { content: "$ "; color: var(--amber); }
+  a { color: var(--amber); text-decoration: none; border-bottom: 1px solid var(--line);
+    transition: border-color 0.2s var(--ease); }
+  a:hover { border-bottom-color: var(--amber); }
+  header a.quiet { display: inline-flex; align-items: center; min-height: 44px; color: var(--muted); font-size: 14px; border: 0; }
+  header a.quiet:hover { color: var(--text); }
+  small { display: block; margin-top: 24px; color: var(--dim); font-size: 12px; line-height: 1.5; }
+  @media (max-width: 420px) {
+    h1 { font-size: 28px; }
+    #code { font-size: 24px; }
+    button { padding: 0 18px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+  }
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-mark" viewBox="0 0 32 32">
+    <path d="M11 16h5M16 7v18M16 7h6M16 16h6M16 25h6" fill="none" stroke="#858590" stroke-width="1.9" stroke-linecap="round"/>
+    <circle cx="7.5" cy="16" r="4" fill="#F59E0B"/>
+    <circle cx="25" cy="7" r="2.8" fill="#ECECEF"/><circle cx="25" cy="16" r="2.8" fill="#ECECEF"/><circle cx="25" cy="25" r="2.8" fill="#ECECEF"/>
+  </symbol>
+</svg>
+<header>
+  <a class="brand" href="https://atrui.tech" aria-label="Atrui home">
+    <svg class="mark" aria-hidden="true"><use href="#i-mark"/></svg>
+    <span class="wordmark">Atrui</span>
+  </a>
+  <a class="quiet" href="https://atrui.tech">What is Atrui?</a>
+</header>
 <main>
   <h1>Open an Atrui dashboard.</h1>
-  <p>Someone shared their Atrui with you? Paste the invite link they sent.</p>
-  <form id="open" autocomplete="off">
-    <input id="link" type="text" inputmode="url" placeholder="Paste your invite link" aria-label="Invite link" aria-describedby="problem" spellcheck="false">
+  <p class="lead">Type the six-digit code that came with the invite.</p>
+  <form id="code-form" autocomplete="off">
+    <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7"
+      placeholder="000 000" aria-label="Six-digit code" aria-describedby="problem" spellcheck="false" autofocus>
     <button type="submit">Open</button>
   </form>
   <p id="problem" role="status"></p>
 
-  <h2>Want to share your own?</h2>
-  <p>Run this on the computer that runs Atrui. It prints the address of your dashboard, and <code style="display:inline;padding:2px 6px;margin:0">atrui share</code> makes the invite links.</p>
-  <code>atrui relay</code>
-  <p><a href="https://atrui.tech">What is Atrui?</a></p>
-  <small>A relay can see the traffic that passes through it. Only use one you run or trust.</small>
+  <details>
+    <summary>Have a link instead?</summary>
+    <form id="link-form" autocomplete="off">
+      <input id="link" type="text" inputmode="url" placeholder="Paste your invite link" aria-label="Invite link" spellcheck="false">
+      <button type="submit">Open</button>
+    </form>
+  </details>
+
+  <section>
+    <h2>Want to share your own?</h2>
+    <p>Run these on the computer that runs Atrui. The second one prints a six-digit code that works once, for ten minutes.</p>
+    <code>atrui relay</code>
+    <code>atrui share --code</code>
+    <small>A relay can see the traffic that passes through it. Only use one you run or trust.</small>
+  </section>
 </main>
 <script>
-  // A link only counts if it names a room on this relay: /r/<24 letters and digits>/...
-  // Everything after the room (the page, the ?invite=... part) is kept as it was.
-  var form = document.getElementById("open");
   var problem = document.getElementById("problem");
-  form.addEventListener("submit", function (e) {
+  var codeBox = document.getElementById("code");
+
+  // Show the code as "123 456" while it is typed, and open it as soon as the
+  // sixth digit is in.
+  codeBox.addEventListener("input", function () {
+    var digits = codeBox.value.replace(/\D/g, "").slice(0, 6);
+    codeBox.value = digits.length > 3 ? digits.slice(0, 3) + " " + digits.slice(3) : digits;
+    if (digits.length === 6) redeem(digits);
+  });
+  document.getElementById("code-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var digits = codeBox.value.replace(/\D/g, "");
+    if (digits.length === 6) redeem(digits);
+    else problem.textContent = "A code has six digits.";
+  });
+
+  var busy = false;
+  function redeem(digits) {
+    if (busy) return;
+    busy = true;
+    problem.textContent = "";
+    fetch("/pair/redeem", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: digits })
+    }).then(function (res) {
+      if (res.ok) return res.json().then(function (body) { window.location.assign(body.url); });
+      problem.textContent = res.status === 429
+        ? "Too many wrong codes. Wait a minute, then try again."
+        : "That code did not work. A code works once and lasts ten minutes. Ask for a new one.";
+    }).catch(function () {
+      problem.textContent = "Could not reach the relay. Check your connection and try again.";
+    }).then(function () { busy = false; });
+  }
+
+  // A link only counts if it names a room on this relay: /r/<24 letters and digits>/...
+  // Everything after the room (the page, the ?token=... part) is kept as it was.
+  document.getElementById("link-form").addEventListener("submit", function (e) {
     e.preventDefault();
     var text = document.getElementById("link").value.trim();
-    var found = text.match(/\\/r\\/([0-9a-f]{24})(\\/[^?#\\s]*)?([?#]\\S*)?/);
+    var found = text.match(/\/r\/([0-9a-f]{24})(\/[^?#\s]*)?([?#]\S*)?/);
     if (!found) {
       problem.textContent = "That does not look like an Atrui invite link. It contains /r/ followed by a long code.";
       return;

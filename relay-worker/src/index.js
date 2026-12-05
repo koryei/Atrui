@@ -45,12 +45,17 @@ async function route(request, env) {
   const path = url.pathname;
 
   if (path === "/connect") return connect(request, env);
+  if (path === "/pair" && request.method === "POST") return makeCode(request, env);
+  if (path === "/pair/redeem" && request.method === "POST") return useCode(request, env);
   if (path === "/healthz") return text("ok\n");
   if (path === "/robots.txt") return text(ROBOTS);
   if (path === "/") {
-    return new Response(HOME, {
+    return new Response(HOME.replaceAll("{{origin}}", env.PUBLIC_URL || url.origin), {
       headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300" },
     });
+  }
+  if (isBrandFile(path) && (request.method === "GET" || request.method === "HEAD")) {
+    return brandFile(request, env, url);
   }
 
   const folder = path.match(/^\/r\/([0-9a-f]{24})(\/.*)?$/);
@@ -64,23 +69,94 @@ async function route(request, env) {
   return text("not found\n", 404);
 }
 
+// The logo, icons, fonts, share image and web manifest (relay-worker/public)
+// are the same files the landing page uses, so the relay looks like Atrui.
+function isBrandFile(path) {
+  return path.startsWith("/assets/") || path.startsWith("/fonts/") ||
+    path === "/site.webmanifest" || path === "/favicon.ico";
+}
+
+function brandFile(request, env, url) {
+  // Browsers ask for /favicon.ico on their own; answer with the 32px icon.
+  const target = url.pathname === "/favicon.ico" ? new URL("/assets/favicon-32.png", url) : url;
+  return env.ASSETS.fetch(new Request(target, request));
+}
+
+// authorize checks the room secret and the registration key that a computer
+// sends, and gives back the secret. When it is refused it gives back the answer
+// to send instead.
+async function authorize(request, env) {
+  const auth = request.headers.get("Authorization") || "";
+  const secret = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  if (secret.length < 32) return { refusal: text("a room secret is required\n", 401) };
+  if (env.RELAY_KEY) {
+    const sent = request.headers.get("X-Atrui-Relay-Key") || "";
+    if (!(await sameText(sent, env.RELAY_KEY))) {
+      return { refusal: text("this relay needs a registration key\n", 403) };
+    }
+  }
+  return { secret };
+}
+
 // connect is where a computer opens its room.
 async function connect(request, env) {
   if (request.headers.get("Upgrade") !== "websocket") {
     return text("this address is for the Atrui tunnel\n", 426);
   }
-  const auth = request.headers.get("Authorization") || "";
-  const secret = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
-  if (secret.length < 32) return text("a room secret is required\n", 401);
+  const { secret, refusal } = await authorize(request, env);
+  if (refusal) return refusal;
+  return forward(request, env, await roomId(secret), "", "");
+}
 
-  if (env.RELAY_KEY) {
-    const sent = request.headers.get("X-Atrui-Relay-Key") || "";
-    if (!(await sameText(sent, env.RELAY_KEY))) {
-      return text("this relay needs a registration key\n", 403);
-    }
+// makeCode swaps an invite token for a six-digit code (see class Pairing).
+async function makeCode(request, env) {
+  const { secret, refusal } = await authorize(request, env);
+  if (refusal) return refusal;
+  const body = await readJson(request);
+  if (!body || typeof body.token !== "string" || body.token === "") {
+    return text("send the invite token as JSON\n", 400);
   }
-  const room = await roomId(secret);
-  return forward(request, env, room, "", "");
+  const ttlMs = Math.max(0, Number(body.ttl_seconds) || 0) * 1000;
+  const made = await codeBook(env).create(await roomId(secret), body.token, ttlMs);
+  if (made.error) return text(made.error + "\n", 429);
+  return json({ code: made.code, expires_in: Math.round(made.expiresInMs / 1000) });
+}
+
+// useCode is what the home page calls when someone types a code. It answers
+// with the address of the dashboard, invite included.
+async function useCode(request, env) {
+  const body = await readJson(request);
+  const code = String(body?.code ?? "").replace(/[ -]/g, "");
+  if (!/^[0-9]{6}$/.test(code)) return text(WRONG_CODE + "\n", 404);
+
+  const visitor = request.headers.get("CF-Connecting-IP") || "unknown";
+  const used = await codeBook(env).redeem(code, visitor);
+  if (used.tooMany) return new Response(TOO_MANY + "\n", { status: 429, headers: { "Retry-After": "60" } });
+  if (!used.room) return text(WRONG_CODE + "\n", 404);
+  // The dashboard takes the invite from ?token= and keeps it in a cookie.
+  return json({ url: `/r/${used.room}/?token=${encodeURIComponent(used.token)}` });
+}
+
+const WRONG_CODE = "that code did not work";
+const TOO_MANY = "too many wrong codes, try again in a little while";
+
+// There is one book of codes for the whole relay, so it lives in one Durable Object.
+function codeBook(env) {
+  return env.PAIRING.get(env.PAIRING.idFromName("codes"));
+}
+
+async function readJson(request) {
+  try {
+    const raw = await request.text();
+    if (raw.length > 4096) return null;
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function json(value, status = 200) {
+  return new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
 }
 
 // forward hands a request to the Durable Object that owns the room. The room
@@ -281,6 +357,112 @@ export class Room extends DurableObject {
     clearTimeout(stream.timer);
     try { stream.line.send(JSON.stringify({ id: stream.id, t: "cancel", text: why })); } catch { /* line is gone */ }
   }
+}
+
+// ---------------------------------------------------------------------------
+// The book of six-digit codes.
+//
+// Six digits have only a million possibilities, so on their own they are easy
+// to guess. They are made safe by three limits (the same ones as the Go relay,
+// internal/relay/impl_pairing.go): a code works once and only for ten minutes;
+// one visitor may get a few wrong, then has to wait; and the whole relay slows
+// down when many wrong codes arrive at once, so guessing from many addresses
+// does not help either.
+// ---------------------------------------------------------------------------
+
+const CODE_TTL_MS = 10 * 60_000;
+const MAX_CODES_PER_ROOM = 20;
+const MAX_CODES_IN_TOTAL = 1000;
+const WRONG_PER_VISITOR = 5;
+const WRONG_PER_VISITOR_MS = 10 * 60_000;
+const WRONG_IN_TOTAL = 30;
+const WRONG_IN_TOTAL_MS = 60_000;
+
+export class Pairing extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.codes = new Map(); // code -> { room, token, expires }
+    this.wrongByVisitor = new Map(); // visitor -> times of wrong tries
+    this.wrongInTotal = []; // times of wrong tries by anybody
+    // Codes survive the object being put to sleep, so a code made a minute ago
+    // still works after a quiet spell.
+    ctx.blockConcurrencyWhile(async () => {
+      const saved = await ctx.storage.get("codes");
+      if (saved) this.codes = new Map(Object.entries(saved));
+    });
+  }
+
+  // create opens a code for a room's invite token.
+  async create(room, token, ttlMs) {
+    const ttl = ttlMs > 0 && ttlMs < CODE_TTL_MS ? ttlMs : CODE_TTL_MS;
+    this.forgetExpired();
+    const mine = [...this.codes.values()].filter((c) => c.room === room).length;
+    if (this.codes.size >= MAX_CODES_IN_TOTAL || mine >= MAX_CODES_PER_ROOM) {
+      return { error: "too many codes are open right now" };
+    }
+    let code;
+    do { code = newCode(); } while (this.codes.has(code)); // never hand out one that is already open
+    this.codes.set(code, { room, token, expires: Date.now() + ttl });
+    await this.save();
+    return { code, expiresInMs: ttl };
+  }
+
+  // redeem uses a code up. visitor says who is asking, for the guessing limits.
+  async redeem(code, visitor) {
+    const now = Date.now();
+    this.forgetExpired();
+    const mine = within(this.wrongByVisitor.get(visitor) || [], now, WRONG_PER_VISITOR_MS);
+    this.wrongInTotal = within(this.wrongInTotal, now, WRONG_IN_TOTAL_MS);
+    if (mine.length >= WRONG_PER_VISITOR || this.wrongInTotal.length >= WRONG_IN_TOTAL) {
+      return { tooMany: true };
+    }
+    const entry = this.codes.get(code);
+    if (!entry) {
+      this.wrongByVisitor.set(visitor, [...mine, now]);
+      this.wrongInTotal.push(now);
+      return {};
+    }
+    this.codes.delete(code); // one use only
+    await this.save();
+    return { room: entry.room, token: entry.token };
+  }
+
+  forgetExpired() {
+    const now = Date.now();
+    for (const [code, entry] of this.codes) if (now >= entry.expires) this.codes.delete(code);
+    for (const [visitor, tries] of this.wrongByVisitor) {
+      const kept = within(tries, now, WRONG_PER_VISITOR_MS);
+      if (kept.length === 0) this.wrongByVisitor.delete(visitor);
+      else this.wrongByVisitor.set(visitor, kept);
+    }
+  }
+
+  // save writes the open codes down and wakes the object when the last one
+  // runs out, so an invite token never stays stored after its code is useless.
+  async save() {
+    await this.ctx.storage.put("codes", Object.fromEntries(this.codes));
+    const last = Math.max(0, ...[...this.codes.values()].map((c) => c.expires));
+    if (last > 0) await this.ctx.storage.setAlarm(last + 1000);
+  }
+
+  async alarm() {
+    this.forgetExpired();
+    await this.save();
+  }
+}
+
+// within keeps the times that fall inside the window.
+function within(times, now, windowMs) {
+  return times.filter((t) => now - t < windowMs);
+}
+
+// newCode picks six digits at random, with leading zeros allowed. Numbers at
+// the top of the range are skipped so that every code is equally likely.
+function newCode() {
+  const limit = 4_294_000_000; // the largest multiple of a million that fits in 32 bits
+  const one = new Uint32Array(1);
+  do { crypto.getRandomValues(one); } while (one[0] >= limit);
+  return String(one[0] % 1_000_000).padStart(6, "0");
 }
 
 // visitorHeaders is what the dashboard will see of the visitor's request. The

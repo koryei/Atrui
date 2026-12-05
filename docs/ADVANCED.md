@@ -544,6 +544,28 @@ The key is sent to the relay when connecting, so the relay operator could
 impersonate your room: another reason to use a relay you trust. `atrui share`
 prints a second link for the relay's address while it is known.
 
+#### Six-digit codes
+
+`atrui share --code` makes an invite as usual, then sends it to the relay
+(`POST /pair`, with the same room secret and registration key as `/connect`),
+which hands back six digits. A visitor types them on the relay's home page, which
+calls `POST /pair/redeem` and is sent to `/r/<room>/?token=<invite>`; the
+dashboard then keeps the invite in its cookie as for any other link.
+
+Six digits are only a million possibilities, so the safety is in the limits, which
+are the same on the Go relay (`internal/relay/impl_pairing.go`) and on the
+Cloudflare Worker (`relay-worker/src/index.js`, class `Pairing`):
+
+- a code works **once** and for **ten minutes** at most;
+- one visitor may type **five** wrong codes in ten minutes, then must wait;
+- the relay as a whole accepts **thirty** wrong codes a minute, then asks
+  everyone to wait, so guessing from many addresses does not help;
+- a computer may hold twenty open codes, the relay a thousand.
+
+The relay holds the invite token while a code is open, and forgets it when the code
+is used or runs out. A relay can already read the traffic, so this adds no new
+trust, but it is one more reason to use a relay you trust.
+
 What the relay can and cannot do:
 
 - It **cannot** let anyone in. The tunnel always marks forwarded requests with
