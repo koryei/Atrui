@@ -124,6 +124,12 @@ func (m model) bottom() string {
 		}
 	}
 	lines = append(lines, mutedStyle.Render(clip(m.help(), m.width)))
+	if v := m.status.UpdateAvailable; v != "" {
+		// A quiet note, not a banner: it sits above the credit line and says
+		// only what to type. Nothing is installed without the person asking.
+		lines = append(lines, clip(amberStyle.Render("↑ ")+
+			mutedStyle.Render("Update available ("+v+") · run /update"), m.width))
+	}
 	lines = append(lines, mutedStyle.Render(creditLine(m.width)))
 	return strings.Join(lines, "\n")
 }
