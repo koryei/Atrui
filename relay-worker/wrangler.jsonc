@@ -15,8 +15,14 @@
   "routes": [{ "pattern": "app.atrui.tech", "custom_domain": true }],
   "vars": { "PUBLIC_URL": "https://app.atrui.tech" },
   "durable_objects": {
-    "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+    "bindings": [
+      { "name": "ROOMS", "class_name": "Room" },
+      { "name": "PAIRING", "class_name": "Pairing" }
+    ]
   },
   // The free plan only offers Durable Objects that store data in SQLite.
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Room"] },
+    { "tag": "v2", "new_sqlite_classes": ["Pairing"] }
+  ]
 }
