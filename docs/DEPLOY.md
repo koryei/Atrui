@@ -27,9 +27,9 @@ Cloudflare).
 4. Open the **Actions** tab, choose **Landing page** on the left, press **Run
    workflow**. Wait for the green tick (about a minute).
 
-The page is now live at `https://koryei.github.io/Atrui/`. The address works,
-but the page looks for its files at the top of a domain, so use the real domain
-in the next steps before you judge how it looks.
+The page is now live at a temporary GitHub address (shown on the workflow run).
+Share previews only work properly on your real domain, so continue with the next
+steps.
 
 From now on, every change that reaches `main` under `site/` is published
 automatically.
@@ -129,18 +129,18 @@ Run these in the repository folder (it holds `fly.toml` and the `Dockerfile`).
 ```bash
 fly apps create atrui-relay          # if the name is taken, pick another and
                                      # change `app` in fly.toml to match
-fly secrets set ATRUI_RELAY_KEY="$(openssl rand -hex 24)" --app atrui-relay
+openssl rand -hex 24                 # prints a long random key: copy it
 ```
 
-That prints nothing you need to keep; read the key back later from your own
-computer's notes, or set it from a value you choose yourself:
+Save that key in a password manager now; you need it on your own computer in
+step 5, and Fly will not show it to you again. Then give it to the relay (paste
+the key in place of `PASTE-THE-KEY`):
 
 ```bash
-fly secrets set ATRUI_RELAY_KEY="a-long-random-phrase-only-you-know" --app atrui-relay
+fly secrets set ATRUI_RELAY_KEY="PASTE-THE-KEY" --app atrui-relay
 ```
 
-Keep that phrase somewhere safe (a password manager). You need it on your own
-computer in step 5. Skip the `secrets` line to run an open relay.
+Skip the key to run an open relay.
 
 ### 3. Deploy
 
