@@ -320,3 +320,41 @@ func TestTheTunnelComesBackAfterTheRelayRestarts(t *testing.T) {
 		t.Fatal("the tunnel did not reconnect")
 	}
 }
+
+func TestTheRelaysFrontPageExplainsItselfAndStaysOutOfSearchEngines(t *testing.T) {
+	srv := httptest.NewServer(relay.NewServer(relay.Options{}))
+	t.Cleanup(srv.Close)
+
+	resp, err := http.Get(srv.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(resp.Header.Get("Content-Type"), "text/html") {
+		t.Fatalf("front page: status %d, type %q", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	for _, want := range []string{"This is an Atrui relay", "atrui relay", "https://atrui.tech"} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("front page lacks %q", want)
+		}
+	}
+	if got := resp.Header.Get("X-Robots-Tag"); !strings.Contains(got, "noindex") {
+		t.Errorf("X-Robots-Tag = %q, want noindex", got)
+	}
+}
+
+func TestTheRelayAsksSearchEnginesToStayAwayFromEverything(t *testing.T) {
+	srv := httptest.NewServer(relay.NewServer(relay.Options{}))
+	t.Cleanup(srv.Close)
+
+	resp, err := http.Get(srv.URL + "/robots.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if !strings.Contains(string(body), "Disallow: /") {
+		t.Errorf("robots.txt = %q, want it to disallow everything", body)
+	}
+}
