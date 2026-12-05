@@ -20,19 +20,30 @@ func mustAcquire(t *testing.T, p Router, r Route) Lease {
 	return lease
 }
 
+// The routing rule in one table: normal first tries are cheap, hard or retried
+// work goes to Sol, and Astra is kept for moonshot work and third tries.
 func TestRouteTierRule(t *testing.T) {
 	cases := []struct {
-		role    Role
-		retries int
-		want    Tier
+		name  string
+		route Route
+		want  Tier
 	}{
-		{RoleDev, 0, TierVolume}, {RoleDesign, 0, TierVolume}, {RoleQA, 0, TierVolume}, {RoleReserve, 0, TierVolume},
-		{RoleOrchestrator, 0, TierBrain},
-		{RoleDev, 1, TierBrain}, {RoleQA, 2, TierBrain},
+		{"dev first try", Route{Role: RoleDev}, TierVolume},
+		{"design first try", Route{Role: RoleDesign}, TierVolume},
+		{"qa first try", Route{Role: RoleQA}, TierVolume},
+		{"reserve first try", Route{Role: RoleReserve}, TierVolume},
+		{"moonshot project, normal ticket", Route{Role: RoleDev, Moonshot: true}, TierVolume},
+		{"orchestrator", Route{Role: RoleOrchestrator}, TierBrain},
+		{"complex ticket", Route{Role: RoleDev, Complex: true}, TierBrain},
+		{"second try", Route{Role: RoleDev, Retries: 1}, TierBrain},
+		{"third try", Route{Role: RoleQA, Retries: 2}, TierAstra},
+		{"fourth try", Route{Role: RoleDev, Retries: 5}, TierAstra},
+		{"complex ticket in a moonshot project", Route{Role: RoleDev, Complex: true, Moonshot: true}, TierAstra},
+		{"force beats the rule", Route{Role: RoleDev, Retries: 3, Force: TierVolume}, TierVolume},
 	}
 	for _, c := range cases {
-		if got := (Route{Role: c.role, Retries: c.retries}).Tier(); got != c.want {
-			t.Errorf("%s after %d failures: tier %s, want %s", c.role, c.retries, got, c.want)
+		if got := c.route.Tier(); got != c.want {
+			t.Errorf("%s: tier %s, want %s", c.name, got, c.want)
 		}
 	}
 }
