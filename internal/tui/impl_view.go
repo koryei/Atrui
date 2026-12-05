@@ -103,9 +103,20 @@ func (m model) todayLine() string {
 	case !m.loaded:
 		return ""
 	case cap > 0:
-		return fmt.Sprintf("$%.2f of $%.2f today", spent, cap)
+		return fmt.Sprintf("$%.2f of $%.2f today", spent, cap) + m.heldNote()
 	}
-	return fmt.Sprintf("$%.2f today", spent)
+	return fmt.Sprintf("$%.2f today", spent) + m.heldNote()
+}
+
+// heldNote says how much is only set aside, when there is room to say it.
+// Money set aside is a ceiling for runs not priced yet and is never spent
+// money, so it is kept out of the spent figure and named on its own.
+func (m model) heldNote() string {
+	held := m.status.Budget.HeldTodayUSD
+	if held <= 0 || m.width < 70 {
+		return ""
+	}
+	return fmt.Sprintf(" · $%.2f set aside", held)
 }
 
 // spend is today's total spending and the total daily cap (0 when uncapped).
