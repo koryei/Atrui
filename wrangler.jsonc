@@ -1,0 +1,17 @@
+// Publishes the landing page (the site/ folder) on Cloudflare.
+// Deploy with:  npx wrangler deploy
+// The two custom domains below create their own DNS records in the
+// Cloudflare zone for atrui.tech, so no manual DNS step is needed.
+{
+  "name": "atrui-site",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./site",
+    // Unknown addresses show site/404.html with a real 404 status.
+    "not_found_handling": "404-page"
+  },
+  "routes": [
+    { "pattern": "atrui.tech", "custom_domain": true },
+    { "pattern": "www.atrui.tech", "custom_domain": true }
+  ]
+}
