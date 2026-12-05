@@ -85,3 +85,23 @@ func TestRequireMainBranchRefusesAnotherBranch(t *testing.T) {
 		t.Errorf("err = %v, want it to name the branch and say how to fix it", err)
 	}
 }
+
+// Someone with two keys must be able to run on two accounts even though the
+// shipped roster lists ten: an account whose key is not in .env at all is left
+// out, exactly like one with a placeholder, instead of stopping the start.
+func TestAccountWithNoKeyIsLeftOutNotFatal(t *testing.T) {
+	t.Setenv("AGENTRUN_KEY_1", "ar_live_real")
+	t.Setenv("AGENTRUN_KEY_3", "")
+	account := pool.Account{ID: "agentrun_3", APIKeyEnv: "AGENTRUN_KEY_3"}
+
+	if !hasPlaceholderKey(account) {
+		t.Fatal("an account with an empty key should be left out")
+	}
+	warnings := placeholderWarnings([]pool.Account{account})
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "is not set in .env") || !strings.Contains(warnings[0], "agentrun_3") {
+		t.Errorf("warnings = %v, want one saying AGENTRUN_KEY_3 is not set", warnings)
+	}
+	if err := errNoAccountKeys([]pool.Account{account}); !strings.Contains(err.Error(), "no account has an API key") {
+		t.Errorf("error = %v, want the one-line no-keys message", err)
+	}
+}

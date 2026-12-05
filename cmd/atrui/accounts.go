@@ -87,21 +87,35 @@ func checkAccountsReady(accounts []pool.Account) error {
 	return fmt.Errorf("API accounts are not ready (copy .env.example to .env and fill it in):\n  - %s", strings.Join(problems, "\n  - "))
 }
 
-// hasPlaceholderKey is true for an account whose key is still the
-// "REPLACE_WITH_..." text copied from .env.example. Such an account cannot
-// work, so `atrui start` leaves it out instead of trying it on every ticket.
+// hasPlaceholderKey is true for an account that has no usable key yet: its
+// variable is missing from .env, empty, or still the "REPLACE_WITH_..." text
+// copied from .env.example. Such an account cannot work, so `atrui start`
+// leaves it out instead of refusing to start. This lets someone with two keys
+// run on two accounts while the shipped roster lists ten.
 func hasPlaceholderKey(a pool.Account) bool {
-	return strings.HasPrefix(os.Getenv(a.APIKeyEnv), "REPLACE_WITH")
+	key := strings.TrimSpace(os.Getenv(a.APIKeyEnv))
+	return key == "" || strings.HasPrefix(key, "REPLACE_WITH")
 }
 
 // placeholderWarnings explains why each left-out account is not being used.
 func placeholderWarnings(skipped []pool.Account) []string {
 	var out []string
 	for _, a := range skipped {
-		out = append(out, fmt.Sprintf("%s is still the placeholder in .env, so %s is left out until you add a real key", a.APIKeyEnv, a.ID))
+		why := "is still the placeholder in .env"
+		if strings.TrimSpace(os.Getenv(a.APIKeyEnv)) == "" {
+			why = "is not set in .env"
+		}
+		out = append(out, fmt.Sprintf("%s %s, so %s is left out until you add a real key", a.APIKeyEnv, why, a.ID))
 	}
 	sort.Strings(out)
 	return out
+}
+
+// errNoAccountKeys is the one message shown when the roster lists accounts
+// but none of them has a key, so there is nothing to run on.
+func errNoAccountKeys(skipped []pool.Account) error {
+	return fmt.Errorf("no account has an API key yet. Put at least one real key in .env (for example AGENTRUN_KEY_1=...), then run atrui again.\n  - %s",
+		strings.Join(placeholderWarnings(skipped), "\n  - "))
 }
 
 // defaultMaxWorkers is the most tickets run at once by default: a "burst wave"

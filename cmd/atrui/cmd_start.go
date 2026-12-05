@@ -62,6 +62,9 @@ func runStart(args []string, stdout, stderr io.Writer) error {
 	defer a.Close()
 
 	accounts := a.pool.ListAccounts()
+	if len(accounts) == 0 && len(a.skipped) > 0 {
+		return errNoAccountKeys(a.skipped)
+	}
 	if cfg.Workers == autoWorkersFlag {
 		cfg.Workers = autoWorkers(accounts)
 	}
