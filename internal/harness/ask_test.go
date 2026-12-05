@@ -141,3 +141,21 @@ func TestSeatHomeCannotBeOverriddenByRequestEnv(t *testing.T) {
 		t.Fatalf("last env entry = %q", last)
 	}
 }
+
+// A question whose charge AgentRun has not settled yet says so: its cost is
+// the amount held, not what the answer really cost, and a caller (the doctor
+// command) must not present the hold as a price.
+func TestAgentRunAskSaysWhenTheChargeIsStillHeld(t *testing.T) {
+	f := newFakeAgentRun(t)
+	f.onPoll = func(int) map[string]any { return runWithCost("held", 1) }
+	got, err := NewWith(quickAdapter()).Ask(context.Background(), Question{
+		Agent: AgentAgentRun, Text: "Say OK.",
+		Endpoint: f.endpoint(), APIKey: testKey, Model: "particle/particle-1", RunMeter: newRunMeter(t, 5),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.ChargePending || got.CostUSD != 1 {
+		t.Errorf("ChargePending = %v, cost = %v, want a pending charge holding $1", got.ChargePending, got.CostUSD)
+	}
+}
