@@ -173,6 +173,7 @@ works on a phone. Raw technical text stays behind a **Details** button.
 ```bash
 atrui share                       # a look-only link
 atrui share --collaborator        # they can also add goals
+atrui share --code                # a six-digit code to type on the relay (needs `atrui relay`)
 atrui share --list                # see who has a link
 atrui share --revoke <id>         # stop a link working
 ```
@@ -244,7 +245,14 @@ home network.
 atrui          # start Atrui as usual (in one window)
 atrui relay    # in another: connect it (default relay: https://app.atrui.tech)
 atrui share --collaborator   # now also prints the link that works from anywhere
+atrui share --code           # or a six-digit code instead of a long link
 ```
+
+A six-digit code is the easy way to let someone in: they open
+`https://app.atrui.tech`, type the six digits, and land in your workspace. A code
+works once and lasts ten minutes; the person it was made for keeps access for as
+long as the invite behind it lasts (`--for`, a week by default). Anyone with a code
+that has not been used yet can get in, so send it only to the person it is for.
 
 Be honest with yourself about what a relay is: it is a middleman that can see the
 traffic passing through it, because the traffic is not encrypted end to end. It

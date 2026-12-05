@@ -108,7 +108,8 @@ curl -sI https://app.atrui.tech/ | grep -i x-robots-tag       # noindex, nofollo
 ```
 
 Then prove the whole thing works, using the real tunnel from the Go code (this
-test opens a room, sends requests through it and checks the answers):
+test opens a room, sends requests through it, makes a six-digit code and uses it,
+and checks the answers):
 
 ```bash
 ATRUI_TEST_WORKER_URL=https://app.atrui.tech \
@@ -129,9 +130,21 @@ works from outside.
 
 ### Someone you invited
 
-They open the link you sent them. If they only have the code, they can go to
-<https://app.atrui.tech>, paste the invite link into the box and press **Open**.
-Your computer has to be on and running `atrui relay` for it to work.
+Make them a six-digit code on the computer that owns the dashboard:
+
+```bash
+atrui share --code                  # look only
+atrui share --code --collaborator   # they can add goals too
+```
+
+They open <https://app.atrui.tech>, type the six digits, and are in. The code works
+once and lasts ten minutes. If they only have a long link instead, the box under
+"Have a link instead?" takes that. Your computer has to be on and running
+`atrui relay` for it to work.
+
+Six digits are easy to guess in theory, so the relay limits guessing: five wrong
+codes per visitor in ten minutes, thirty a minute across everyone, and a code is
+gone after one use. Send a code only to the person it is for.
 
 ### Free-plan limits
 
