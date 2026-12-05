@@ -1,0 +1,14 @@
+.git
+.github
+.env
+.env.*
+.atrui
+atrui
+bin
+profiles
+worktrees
+*.db
+*.db-wal
+*.db-shm
+site
+docs
