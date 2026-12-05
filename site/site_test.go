@@ -4,6 +4,8 @@
 package site
 
 import (
+	"encoding/json"
+	"image/png"
 	"os"
 	"regexp"
 	"strconv"
@@ -104,5 +106,124 @@ func TestPageHasTheInstallCommandThreeTabsAndTheCredit(t *testing.T) {
 		if !strings.Contains(html, want) {
 			t.Errorf("index.html lacks %q", want)
 		}
+	}
+}
+
+// ---- search and sharing -------------------------------------------------
+
+func metaContent(t *testing.T, html, attr, name string) string {
+	t.Helper()
+	re := regexp.MustCompile(`<meta\s+` + attr + `="` + regexp.QuoteMeta(name) + `"\s+content="([^"]*)"`)
+	m := re.FindStringSubmatch(html)
+	if m == nil {
+		t.Fatalf("index.html has no <meta %s=%q>", attr, name)
+	}
+	return m[1]
+}
+
+func TestPageHasTheMetadataSearchEnginesAndShareCardsNeed(t *testing.T) {
+	html := read(t, "index.html")
+
+	title := regexp.MustCompile(`<title>([^<]*)</title>`).FindStringSubmatch(html)
+	if title == nil || len([]rune(title[1])) > 60 {
+		t.Errorf("the <title> is missing or longer than 60 characters: %v", title)
+	}
+	if d := metaContent(t, html, "name", "description"); len([]rune(d)) < 70 || len([]rune(d)) > 160 {
+		t.Errorf("the description is %d characters, want 70 to 160", len([]rune(d)))
+	}
+	if !strings.Contains(html, `<link rel="canonical" href="https://atrui.tech/">`) {
+		t.Error("the canonical address is missing")
+	}
+	if got := metaContent(t, html, "name", "twitter:card"); got != "summary_large_image" {
+		t.Errorf("twitter:card = %q", got)
+	}
+	for _, name := range []string{"og:title", "og:description", "og:url", "og:image", "og:image:alt", "og:site_name"} {
+		if metaContent(t, html, "property", name) == "" {
+			t.Errorf("%s is empty", name)
+		}
+	}
+	for _, name := range []string{"twitter:title", "twitter:description", "twitter:image", "twitter:image:alt"} {
+		if metaContent(t, html, "name", name) == "" {
+			t.Errorf("%s is empty", name)
+		}
+	}
+}
+
+func TestShareImageIsTheRightSizeAndEveryIconExists(t *testing.T) {
+	f, err := os.Open("assets/og-image.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	cfg, err := png.DecodeConfig(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Width != 1200 || cfg.Height != 630 {
+		t.Errorf("og-image.png is %dx%d, want 1200x630", cfg.Width, cfg.Height)
+	}
+	for name, size := range map[string]int{"apple-touch-icon.png": 180, "icon-192.png": 192, "icon-512.png": 512, "favicon-32.png": 32} {
+		g, err := os.Open("assets/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := png.DecodeConfig(g)
+		g.Close()
+		if err != nil || c.Width != size || c.Height != size {
+			t.Errorf("%s should be %dx%d (error: %v, got %dx%d)", name, size, size, err, c.Width, c.Height)
+		}
+	}
+}
+
+func TestStructuredDataManifestAndSitemapAreValid(t *testing.T) {
+	html := read(t, "index.html")
+	m := regexp.MustCompile(`(?s)<script type="application/ld\+json">(.*?)</script>`).FindStringSubmatch(html)
+	if m == nil {
+		t.Fatal("the schema.org data is missing")
+	}
+	var ld struct {
+		Graph []map[string]any `json:"@graph"`
+	}
+	if err := json.Unmarshal([]byte(m[1]), &ld); err != nil {
+		t.Fatalf("the schema.org data is not valid JSON: %v", err)
+	}
+	types := map[string]bool{}
+	for _, node := range ld.Graph {
+		if s, ok := node["@type"].(string); ok {
+			types[s] = true
+		}
+	}
+	if !types["WebSite"] || !types["SoftwareApplication"] {
+		t.Errorf("schema.org types = %v, want WebSite and SoftwareApplication", types)
+	}
+	if strings.Contains(m[1], "aggregateRating") || strings.Contains(m[1], "ratingValue") {
+		t.Error("the schema.org data claims ratings; there are none to show")
+	}
+
+	var manifest struct {
+		Name  string `json:"name"`
+		Icons []struct {
+			Src string `json:"src"`
+		} `json:"icons"`
+	}
+	if err := json.Unmarshal([]byte(read(t, "site.webmanifest")), &manifest); err != nil || manifest.Name != "Atrui" {
+		t.Fatalf("site.webmanifest is invalid: %v", err)
+	}
+	for _, icon := range manifest.Icons {
+		if _, err := os.Stat(icon.Src); err != nil {
+			t.Errorf("the manifest names %s, which does not exist", icon.Src)
+		}
+	}
+
+	sitemap := read(t, "sitemap.xml")
+	if !strings.Contains(sitemap, "<loc>https://atrui.tech/</loc>") {
+		t.Error("sitemap.xml does not list the home page")
+	}
+	robots := read(t, "robots.txt")
+	if !strings.Contains(robots, "Sitemap: https://atrui.tech/sitemap.xml") || strings.Contains(robots, "Disallow: /\n") {
+		t.Error("robots.txt must point at the sitemap and must not block the site")
+	}
+	if !strings.Contains(read(t, "404.html"), "noindex") {
+		t.Error("404.html should not be indexed")
 	}
 }
