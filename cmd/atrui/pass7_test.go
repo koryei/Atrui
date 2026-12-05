@@ -136,50 +136,58 @@ func TestAgentsLearnWhoTheyAreFromTheirEnvironment(t *testing.T) {
 	}
 }
 
-func TestRoutingSendsWorkersToSolAndEscalatesComplexWorkInMoonshot(t *testing.T) {
-	o := &orchestrator{cfg: orchestratorConfig{pass7: pass7{
-		Project: "demo", WorkerTier: pool.TierBrain, WorkerModel: "sol", EscalateModel: "astra",
-	}}}
-	simple := blackboard.Ticket{ID: "T-1", Role: "dev"}
-	complexTicket := blackboard.Ticket{ID: "T-2", Role: "dev", Complex: true}
+// Normal first-try tickets (build, ui, docs, test) go to Particle-1. Complex
+// and architecture tickets, and any ticket whose first try failed, go to GPT-6.2
+// Sol. GPT-6.2 Astra is kept for moonshot projects and third tries.
+func TestRoutingStartsOnParticleAndEscalatesToSolThenAstra(t *testing.T) {
+	o := &orchestrator{cfg: orchestratorConfig{pass7: pass7{Project: "demo", Tiered: true}}}
+	tierOf := func(ticket blackboard.Ticket) pool.Tier { return o.routeFor(ticket).Tier() }
 
-	if r := o.routeFor(simple); r.Force != pool.TierBrain || r.Model != "sol" || r.TicketID != "demo/T-1" {
-		t.Errorf("simple route = %+v", r)
+	for _, role := range []string{"dev", "build", "ui", "design", "docs", "test", "qa"} {
+		if got := tierOf(blackboard.Ticket{ID: "T-1", Role: role}); got != pool.TierVolume {
+			t.Errorf("a first-try %q ticket goes to %s, want %s (Particle-1)", role, got, pool.TierVolume)
+		}
 	}
-	if r := o.routeFor(complexTicket); r.Model != "sol" {
-		t.Errorf("complex work escalated without moonshot or catch-up: %+v", r)
+	if r := o.routeFor(blackboard.Ticket{ID: "T-1", Role: "dev"}); r.TicketID != "demo/T-1" {
+		t.Errorf("ledger ticket id = %q, want demo/T-1", r.TicketID)
 	}
+
+	escalations := []struct {
+		name   string
+		ticket blackboard.Ticket
+		want   pool.Tier
+	}{
+		{"a complex ticket", blackboard.Ticket{Role: "dev", Complex: true}, pool.TierBrain},
+		{"an architecture ticket", blackboard.Ticket{Role: "arch"}, pool.TierBrain},
+		{"a ticket on its second try", blackboard.Ticket{Role: "dev", Attempts: 1}, pool.TierBrain},
+		{"a ticket on its third try", blackboard.Ticket{Role: "dev", Attempts: 2}, pool.TierAstra},
+	}
+	for _, c := range escalations {
+		if got := tierOf(c.ticket); got != c.want {
+			t.Errorf("%s goes to %s, want %s", c.name, got, c.want)
+		}
+	}
+
+	// Moonshot projects get Astra for their complex work, never for simple work.
 	o.cfg.Moonshot = true
-	if r := o.routeFor(complexTicket); r.Model != "astra" {
-		t.Errorf("moonshot should escalate complex work: %+v", r)
+	if got := tierOf(blackboard.Ticket{Role: "dev", Complex: true}); got != pool.TierAstra {
+		t.Errorf("moonshot complex work goes to %s, want %s", got, pool.TierAstra)
 	}
-	if r := o.routeFor(simple); r.Model != "sol" {
-		t.Errorf("moonshot must not escalate simple work: %+v", r)
-	}
-	if got := o.reasoningFor(complexTicket); got != "high" {
-		t.Errorf("complex reasoning = %q", got)
-	}
-	if got := o.reasoningFor(simple); got != "medium" {
-		t.Errorf("simple reasoning = %q", got)
-	}
-	retry := simple
-	retry.Attempts = 1
-	if got := o.reasoningFor(retry); got != "high" {
-		t.Errorf("retry reasoning = %q", got)
+	if got := tierOf(blackboard.Ticket{Role: "dev"}); got != pool.TierVolume {
+		t.Errorf("moonshot simple work goes to %s, want %s", got, pool.TierVolume)
 	}
 }
 
-func TestCatchUpEscalatesWhenSpendingIsBehindThePace(t *testing.T) {
-	f := newSwarmWith(t, agentRunRoster())
-	o := f.o
-	o.cfg.EscalateModel, o.cfg.DailyTargetUSD = "astra", 1000
-	late := time.Date(2026, 1, 1, 23, 0, 0, 0, time.UTC) // nothing spent, almost the whole day gone
-	if !o.behindPace(late) {
-		t.Error("with no spending late in the day the project should be behind its pace")
+func TestReasoningRisesWithComplexityAndRetries(t *testing.T) {
+	o := &orchestrator{cfg: orchestratorConfig{pass7: pass7{Project: "demo", Tiered: true}}}
+	if got := o.reasoningFor(blackboard.Ticket{Role: "dev", Complex: true}); got != "high" {
+		t.Errorf("complex reasoning = %q", got)
 	}
-	o.setDailyTarget(0)
-	if o.behindPace(late) {
-		t.Error("without a target there is no pace to fall behind")
+	if got := o.reasoningFor(blackboard.Ticket{Role: "dev"}); got != "medium" {
+		t.Errorf("simple reasoning = %q", got)
+	}
+	if got := o.reasoningFor(blackboard.Ticket{Role: "dev", Attempts: 1}); got != "high" {
+		t.Errorf("retry reasoning = %q", got)
 	}
 }
 
