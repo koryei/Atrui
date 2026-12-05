@@ -132,6 +132,7 @@ func (o *orchestrator) applyReply(ticketID string, reply notify.Reply) {
 		o.logf("ticket %s: a human replied %q; leaving it blocked", ticketID, shorten(reply.Text, 80))
 		return
 	}
+	o.failures.forget(ticketID) // a person asked for a fresh start
 	note := "unblocked by a human: " + shorten(reply.Text, 200)
 	if err := o.board.Requeue(ticketID, note, true); err != nil {
 		o.logf("ticket %s: could not unblock it: %v", ticketID, err)

@@ -239,6 +239,7 @@ func (r *ticketRun) merge(ctx context.Context) {
 		o.logf("ticket %s: merged as %s but could not be marked done: %v", t.ID, sha, err)
 		return
 	}
+	o.failures.forget(t.ID)
 	o.logf("ticket %s: done, merged as %s", t.ID, sha)
 	r.outcome = outcomeMerged
 	o.publishMerged(ctx, r, merged.CommitSHA)
@@ -254,7 +255,7 @@ func describeMergeError(err error) error {
 	if errors.As(err, &acceptance) {
 		// The last line of output goes on the first line, because that is the
 		// only part the feed shows, and it usually says what went wrong.
-		return fmt.Errorf("%v%s. Its output ended with:\n%s", acceptance, lastOutputLine(acceptance.Output), tailOf(acceptance.Output, 1000))
+		return fmt.Errorf("%w%s. Its output ended with:\n%s", acceptance, lastOutputLine(acceptance.Output), tailOf(acceptance.Output, 1000))
 	}
 	return err
 }
@@ -286,7 +287,7 @@ func (r *ticketRun) blockForEnvironment(failure *blackboard.AcceptanceError) {
 		what, failure.Cmd, failure.ExitCode, lastOutputLine(failure.Output))
 	text = shorten(text, maxNoteLength)
 
-	o.publish(bus.EventTicketFailed, t.ID, firstLine(text), map[string]any{"attempt": o.attemptsOf(t.ID), "environment": true})
+	o.publish(bus.EventTicketFailed, t.ID, firstLine(text), map[string]any{"attempt": o.attemptsOf(t.ID), "environment": true, "kind": string(blackboard.FailureEnvironment)})
 	o.collab(t.ID, orchestratorName, "You", "Stopped: this computer cannot run the tests")
 	o.logf("ticket %s: %s", t.ID, text)
 	r.outcome = outcomeBlocked
@@ -311,12 +312,20 @@ func (r *ticketRun) requeue(note string) {
 func (r *ticketRun) fail(reason error) {
 	o, t := r.o, r.ticket
 	attempts := o.attemptsOf(t.ID)
+	failure := blackboard.ClassifyFailure(reason, r.agentNote, o.previousSignature(t, attempts))
+	o.failures.remember(t.ID, failure.Signature)
+	if failure.Kind.Stops() {
+		// Another try cannot change the answer: say so and stop spending.
+		r.stopRetrying(failure.Kind, explainStop(failure.Kind, reason, r.agentNote))
+		return
+	}
+
 	r.outcome = outcomeFailed
 	if attempts >= blackboard.MaxAttempts {
 		r.outcome = outcomeBlocked
 	}
 	text := shorten(reason.Error(), maxNoteLength)
-	o.publish(bus.EventTicketFailed, t.ID, firstLine(text), map[string]any{"attempt": attempts})
+	o.publish(bus.EventTicketFailed, t.ID, firstLine(text), map[string]any{"attempt": attempts, "kind": string(failure.Kind)})
 	if attempts < blackboard.MaxAttempts {
 		o.collab(t.ID, orchestratorName, agentName(t.ID), fmt.Sprintf("Sent back for another try (attempt %d of %d)", attempts+1, blackboard.MaxAttempts))
 	} else {
