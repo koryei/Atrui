@@ -180,3 +180,20 @@ type PlayFrame struct {
 // longer than maxGap between two moments is shortened to maxGap, so waiting
 // for a slow model does not make the replay drag. Frames are not reordered.
 func Replay(frames []Keyframe, maxGap time.Duration) Playback { return replay(frames, maxGap) }
+
+// TicketCost adds up what one ticket's runs have cost, from the event log.
+// settled is money really spent; held counts the runs whose charge is still
+// unknown, so a caller can price them at a sensible guess instead of at the
+// much larger amount set aside for them.
+func TicketCost(events []bus.Event, project, ticket string) (settled float64, held int) {
+	return ticketCost(events, project, ticket)
+}
+
+// DefaultRunCostUSD is what one run is assumed to cost until real runs say
+// otherwise.
+const DefaultRunCostUSD = 0.10
+
+// TypicalRunCost is the middle (median) of the real costs of the runs in the
+// log, or DefaultRunCostUSD when none has been priced yet. It is the guess used
+// for runs whose charge has not arrived.
+func TypicalRunCost(events []bus.Event) float64 { return typicalRunCost(events) }

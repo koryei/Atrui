@@ -47,6 +47,10 @@ type orchestratorConfig struct {
 	// MaxConcurrentTests is how many acceptance or check commands may run at
 	// the same time. Zero means the default (4).
 	MaxConcurrentTests int
+	// TicketCapUSD is the most one ticket may cost across all its attempts. When
+	// its attempts reach it the ticket is blocked instead of tried again. Zero
+	// means the default (defaultTicketCapUSD); a negative number turns the cap off.
+	TicketCapUSD float64
 	// ReplyPollInterval is how often the chat is checked for human answers.
 	ReplyPollInterval time.Duration
 	// Drain makes Run return once nothing more can be started, instead of
@@ -90,6 +94,9 @@ func (c orchestratorConfig) withDefaults() orchestratorConfig {
 	if c.MaxConcurrentTests <= 0 {
 		c.MaxConcurrentTests = defaultMaxConcurrentTests
 	}
+	if c.TicketCapUSD == 0 {
+		c.TicketCapUSD = defaultTicketCapUSD
+	}
 	if c.IdleRetire <= 0 {
 		c.IdleRetire = 30 * time.Second
 	}
@@ -132,6 +139,12 @@ type orchestrator struct {
 	claimMu sync.Mutex
 
 	replies replyTracker
+
+	// waste warns when too much money buys work that never merges.
+	waste wasteWatch
+
+	// hold stops the project's workers after repeated environment failures.
+	hold projectHold
 
 	// breaker pauses a goal whose first tasks fail the same way.
 	breaker goalBreaker
@@ -284,6 +297,12 @@ func (o *orchestrator) claim() (job, claimResult) {
 	o.claimMu.Lock()
 	defer o.claimMu.Unlock()
 
+	if o.hold.holding() != "" {
+		if o.cfg.Drain {
+			return job{}, claimDrained // a one-off run ends instead of waiting for a person
+		}
+		return job{}, claimNothing
+	}
 	if o.accountMode {
 		return o.claimOnAccount()
 	}

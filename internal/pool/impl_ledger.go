@@ -302,8 +302,11 @@ func sums(q interface {
 // spendSummary is what the ledger knows about one account's spending.
 type spendSummary struct {
 	todayMicro, totalMicro int64
-	requestsToday          int
-	firstDay               string // empty when nothing was ever recorded
+	// heldTodayMicro is today's booked money that is not final: reservations
+	// in flight and parked runs waiting for their real charge.
+	heldTodayMicro int64
+	requestsToday  int
+	firstDay       string // empty when nothing was ever recorded
 	// tierToday is today's spending on each tier, in micro-dollars.
 	tierToday map[Tier]int64
 }
@@ -315,8 +318,9 @@ func (l *ledger) spendByAccount() (map[string]spendSummary, error) {
 			COALESCE(SUM(CASE WHEN day = ? THEN cost_micro ELSE 0 END), 0),
 			COALESCE(SUM(cost_micro), 0),
 			COALESCE(SUM(CASE WHEN day = ? THEN 1 ELSE 0 END), 0),
-			MIN(day)
-		FROM ledger GROUP BY account_id`, day, day)
+			MIN(day),
+			COALESCE(SUM(CASE WHEN day = ? AND settled = 0 THEN cost_micro ELSE 0 END), 0)
+		FROM ledger GROUP BY account_id`, day, day, day)
 	if err != nil {
 		return nil, err
 	}
@@ -326,7 +330,7 @@ func (l *ledger) spendByAccount() (map[string]spendSummary, error) {
 			id string
 			s  spendSummary
 		)
-		if err := rows.Scan(&id, &s.todayMicro, &s.totalMicro, &s.requestsToday, &s.firstDay); err != nil {
+		if err := rows.Scan(&id, &s.todayMicro, &s.totalMicro, &s.requestsToday, &s.firstDay, &s.heldTodayMicro); err != nil {
 			rows.Close()
 			return nil, err
 		}

@@ -570,7 +570,9 @@
     if (!cap) { spent = providers.reduce((n, p) => n + (p.spent_today_usd || 0), 0); cap = providers.reduce((n, p) => n + (p.daily_cap_usd || 0), 0); }
     paint("budget", [spent, cap], () => {
       const fig = h("div", { class: "budget-fig" }, money(spent), cap ? h("span", { text: " of " + money(cap) + " today" }) : h("span", { text: " spent today, no daily limit set" }));
+      const held = (s.budget && s.budget.held_today_usd) || 0;
       const out = [h("h2", { text: "Today" }), fig];
+      if (held > 0) out.push(h("div", { class: "fig", text: money(held) + " is set aside for runs that are not priced yet. It is not spent." }));
       if (cap) out.push(h("div", { class: "bar" + (spent >= cap * 0.9 ? " hot" : ""), role: "img", "aria-label": money(spent) + " of " + money(cap) + " spent today" }, h("i", { style: "transform:scaleX(" + Math.min(1, spent / cap) + ")" })));
       return out;
     });
@@ -581,7 +583,7 @@
         const card = h("div", { class: "card" }, h("h3", null, glyph(look[p.state] || "stuck"), saidState(p.state), p.name),
           h("p", { text: [p.detail, p.active ? p.active + " working now" : p.state === "ready" ? "ready" : p.state].filter(Boolean).join(" · ") }));
         if (p.daily_cap_usd) card.append(h("div", { class: "bar" + (p.spent_today_usd >= p.daily_cap_usd * 0.9 ? " hot" : "") }, h("i", { style: "transform:scaleX(" + Math.min(1, p.spent_today_usd / p.daily_cap_usd) + ")" })),
-          h("div", { class: "fig", text: money(p.spent_today_usd) + " of " + money(p.daily_cap_usd) }));
+          h("div", { class: "fig", text: money(p.spent_today_usd) + " of " + money(p.daily_cap_usd) + (p.held_today_usd ? " · " + money(p.held_today_usd) + " set aside" : "") }));
         else if (p.spent_today_usd) card.append(h("div", { class: "fig", text: money(p.spent_today_usd) + " today" }));
         return card;
       });

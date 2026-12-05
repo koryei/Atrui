@@ -37,7 +37,8 @@ func providerViews(accounts []pool.Account, seats []pool.Seat) []web.ProviderVie
 		g := group(accountProviderName(a), "key")
 		g.count++
 		g.active += a.InFlight
-		g.spent += a.SpentTodayUSD
+		g.spent += paidToday(a)
+		g.held += a.HeldTodayUSD
 		g.cap += a.DailyBudgetUSD
 		g.states = append(g.states, accountState(a))
 	}
@@ -56,18 +57,18 @@ func providerViews(accounts []pool.Account, seats []pool.Seat) []web.ProviderVie
 		g := groups[name]
 		views = append(views, web.ProviderView{
 			Name: g.name, Detail: plural(g.count, g.unit), State: g.state(),
-			Active: g.active, SpentTodayUSD: g.spent, DailyCapUSD: g.cap,
+			Active: g.active, SpentTodayUSD: g.spent, HeldTodayUSD: g.held, DailyCapUSD: g.cap,
 		})
 	}
 	return views
 }
 
 type providerGroup struct {
-	name, unit string
-	count      int
-	active     int
-	spent, cap float64
-	states     []string
+	name, unit       string
+	count            int
+	active           int
+	spent, held, cap float64
+	states           []string
 }
 
 // state is what the group as a whole is doing: ready if any member can take

@@ -220,7 +220,15 @@ type Account struct {
 	CooldownReason string    `json:"cooldown_reason,omitempty"`
 	LastUsedAt     time.Time `json:"last_used_at,omitzero"`
 
-	SpentTodayUSD     float64 `json:"spent_today_usd"`
+	// SpentTodayUSD is what the ledger has booked today: money already paid
+	// plus money still set aside (see HeldTodayUSD). The ceilings are checked
+	// against this worst-case figure.
+	SpentTodayUSD float64 `json:"spent_today_usd"`
+	// HeldTodayUSD is the part of SpentTodayUSD that is only set aside: runs in
+	// flight, and finished runs whose real charge is not known yet. It is a
+	// ceiling, usually many times the real cost, so a screen must never show it
+	// as money spent.
+	HeldTodayUSD      float64 `json:"held_today_usd"`
 	SpentTotalUSD     float64 `json:"spent_total_usd"`
 	RemainingTodayUSD float64 `json:"remaining_today_usd"`
 	// TierRemainingTodayUSD is what the account may still spend today on each

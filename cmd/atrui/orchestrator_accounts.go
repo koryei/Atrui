@@ -110,6 +110,12 @@ func (r *ticketRun) runOnAccount(ctx context.Context) bool {
 		res, err := o.agents.ExecuteTicket(ctx, req)
 		r.spent += res.CostUSD
 		r.turns += res.Turns
+		if res.CostUSD > 0 {
+			// A run that failed or was stopped still cost money. Recording every
+			// priced run, not only the good ones, is what lets the figures say
+			// how much was wasted.
+			r.publishUsage(res)
+		}
 
 		switch {
 		case ctx.Err() != nil:
@@ -122,7 +128,6 @@ func (r *ticketRun) runOnAccount(ctx context.Context) bool {
 			o.outages.recovered(r.lease.Account.ID)
 			r.failedCheck = res.FailedCheck
 			r.agentNote = strings.TrimSpace(res.Summary + " " + tailOf(res.Output, 400))
-			r.publishUsage(res)
 			o.logf("ticket %s: agent finished on %s: %d requests, %d tokens in, %d out, $%.4f (%s)",
 				t.ID, r.holder(), r.turns, res.Usage.PromptTokens, res.Usage.CompletionTokens, r.spent, shorten(firstLine(res.Summary), 600))
 			return true

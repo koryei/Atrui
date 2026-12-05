@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"sort"
 
@@ -28,7 +29,7 @@ func accountViews(accounts []pool.Account) []web.AccountView {
 		views = append(views, web.AccountView{
 			ID: a.ID, Tiers: tiers, Priority: a.Priority, State: string(a.State),
 			InFlight: a.InFlight, MaxConcurrent: a.MaxConcurrent,
-			DailyBudgetUSD: a.DailyBudgetUSD, SpentTodayUSD: a.SpentTodayUSD, RemainingTodayUSD: a.RemainingTodayUSD,
+			DailyBudgetUSD: a.DailyBudgetUSD, SpentTodayUSD: paidToday(a), HeldTodayUSD: a.HeldTodayUSD, RemainingTodayUSD: a.RemainingTodayUSD,
 			TotalBudgetUSD: a.TotalBudgetUSD, SpentTotalUSD: a.SpentTotalUSD, RemainingTotalUSD: a.RemainingTotalUSD,
 			BurnPerDayUSD: a.BurnPerDayUSD, DaysLeftAtBurn: a.DaysLeftAtBurn,
 			CooldownUntil: a.CooldownUntil, CooldownReason: a.CooldownReason,
@@ -43,7 +44,8 @@ func budgetView(accounts []pool.Account) web.BudgetView {
 	var b web.BudgetView
 	for _, a := range accounts {
 		b.DailyBudgetUSD += a.DailyBudgetUSD
-		b.SpentTodayUSD += a.SpentTodayUSD
+		b.SpentTodayUSD += paidToday(a)
+		b.HeldTodayUSD += a.HeldTodayUSD
 		b.RemainingTodayUSD += a.RemainingTodayUSD
 		b.TotalBudgetUSD += a.TotalBudgetUSD
 		b.SpentTotalUSD += a.SpentTotalUSD
@@ -82,4 +84,12 @@ func activeRouteViews(routes []pool.ActiveRoute) []web.ActiveRouteView {
 		views = append(views, web.ActiveRouteView{TicketID: r.TicketID, AccountID: r.AccountID, Tier: string(r.Tier), Model: r.Model, Since: r.Since})
 	}
 	return views
+}
+
+// paidToday is what an account has really spent today: the ledger's booked
+// figure without the money that is only set aside for runs not yet priced.
+// It is rounded to a millionth of a dollar, the ledger's own unit, so that
+// subtracting two figures never leaves floating-point dust.
+func paidToday(a pool.Account) float64 {
+	return math.Round(max(0, a.SpentTodayUSD-a.HeldTodayUSD)*1e6) / 1e6
 }

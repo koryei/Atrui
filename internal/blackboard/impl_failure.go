@@ -20,11 +20,11 @@ func classifyFailure(err error, agentWords, previous string) Failure {
 		if declaresImpossible(agentWords) {
 			return Failure{Kind: FailureImpossible, Signature: "impossible: " + signatureOf(agentWords)}
 		}
-		return repeated(Failure{Kind: FailureOther, Signature: "nothing to commit"}, previous)
+		return Failure{Kind: FailureOther, Signature: "nothing to commit"}
 	case isTransient(err):
 		return Failure{Kind: FailureTransient}
 	}
-	return repeated(Failure{Kind: FailureOther, Signature: signatureOf(err.Error())}, previous)
+	return Failure{Kind: FailureOther, Signature: signatureOf(err.Error())}
 }
 
 // classifyGate handles a failed setup or test command.
@@ -35,8 +35,10 @@ func classifyGate(gate *AcceptanceError, previous string) Failure {
 	return repeated(Failure{Kind: FailureOther, Signature: signatureOf(tellingLine(gate.Output))}, previous)
 }
 
-// repeated turns a failure into FailureTestRepeat when it is the same failure
-// the previous attempt ended in.
+// repeated turns a failed check into FailureTestRepeat when the same test
+// failed in the previous attempt too. Only checks are compared: a different
+// kind of failure twice (an agent crash, an empty result) still gets its
+// ordinary retries, because a new attempt may behave differently.
 func repeated(f Failure, previous string) Failure {
 	if f.Signature != "" && f.Signature == previous {
 		f.Kind = FailureTestRepeat

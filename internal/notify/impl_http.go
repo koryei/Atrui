@@ -99,6 +99,7 @@ func alertText(a Alert) string {
 		KindTicketFailed: "A ticket needs your help",
 		KindMilestone:    "Milestone reached",
 		KindRunaway:      "A run was stopped by the safety limit",
+		KindWaste:        "Money is going on work that does not merge",
 	}[a.Kind]
 	if a.TicketID != "" {
 		title += " (" + a.TicketID + ")"

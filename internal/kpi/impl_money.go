@@ -134,3 +134,46 @@ func averageStages(events []bus.Event, from, to time.Time) (map[string]float64, 
 	}
 	return averages, attempts
 }
+
+func ticketCost(events []bus.Event, project, ticket string) (settled float64, held int) {
+	var mine []bus.Event
+	for _, ev := range events {
+		if ev.Project == project && ev.Ticket == ticket {
+			mine = append(mine, ev)
+		}
+	}
+	total, _ := splitMoney(mine)
+	pending := 0
+	for _, ev := range mine {
+		if ev.Type != bus.EventRunUsage {
+			continue
+		}
+		if p, _ := ev.Data["pending"].(bool); p {
+			pending++
+		}
+		if s, _ := ev.Data["settled"].(bool); s {
+			pending--
+		}
+	}
+	return total.SpentUSD(), max(0, pending)
+}
+
+func typicalRunCost(events []bus.Event) float64 {
+	var costs []float64
+	for _, ev := range events {
+		if ev.Type != bus.EventRunUsage {
+			continue
+		}
+		if p, _ := ev.Data["pending"].(bool); p {
+			continue
+		}
+		if cost := number(ev.Data["cost_usd"]); cost > 0 {
+			costs = append(costs, cost)
+		}
+	}
+	if len(costs) == 0 {
+		return DefaultRunCostUSD
+	}
+	slices.Sort(costs)
+	return costs[len(costs)/2]
+}
