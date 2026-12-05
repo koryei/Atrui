@@ -1,0 +1,50 @@
+<!doctype html>
+<!--
+  Source of site/assets/og-image.png (1200x630): the picture shown when the link
+  to atrui.tech is shared. Open this file in Chrome at exactly 1200x630 and take
+  a screenshot to rebuild it. Colours and type follow BRAND_KIT.md.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Atrui share image</title>
+<style>
+  @font-face { font-family: "Inter"; src: url("../../site/fonts/inter-latin.woff2") format("woff2"); font-weight: 100 900; }
+  @font-face { font-family: "JetBrains Mono"; src: url("../../site/fonts/jetbrains-mono-latin.woff2") format("woff2"); font-weight: 100 800; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1200px; height: 630px; background: #09090B; overflow: hidden; }
+  body { position: relative; font-family: "Inter", sans-serif; color: #ECECEF; font-variant-numeric: tabular-nums; }
+  .frame { position: absolute; inset: 28px; border: 1px solid #222228; border-radius: 20px; }
+  .brand { position: absolute; left: 76px; top: 70px; display: flex; align-items: center; gap: 14px; }
+  .brand svg { width: 44px; height: 44px; }
+  .brand b { font-size: 30px; font-weight: 600; letter-spacing: -0.02em; }
+  h1 { position: absolute; left: 76px; top: 160px; font-size: 70px; font-weight: 500; line-height: 1.04; letter-spacing: -0.04em; }
+  h1 span { position: relative; display: inline-block; }
+  h1 span::after { content: ""; position: absolute; left: 0; right: 0; bottom: -12px; height: 3px; background: #F59E0B; }
+  .cmd { position: absolute; left: 76px; bottom: 76px; display: flex; align-items: center; gap: 14px; height: 60px; padding: 0 24px;
+    border: 1px solid #222228; border-radius: 12px; background: #111114; font: 500 22px "JetBrains Mono", monospace; color: #ECECEF; }
+  .cmd i { font-style: normal; color: #F59E0B; }
+  .url { position: absolute; right: 76px; bottom: 92px; font: 500 22px "JetBrains Mono", monospace; color: #9B9BA6; }
+  .tree { position: absolute; right: 76px; top: 96px; width: 280px; height: 300px; }
+</style>
+</head>
+<body>
+  <div class="frame"></div>
+  <div class="brand">
+    <svg viewBox="0 0 32 32" aria-hidden="true">
+      <path d="M11 16h5M16 7v18M16 7h6M16 16h6M16 25h6" fill="none" stroke="#858590" stroke-width="1.9" stroke-linecap="round"/>
+      <circle cx="7.5" cy="16" r="4" fill="#F59E0B"/>
+      <circle cx="25" cy="7" r="2.8" fill="#ECECEF"/><circle cx="25" cy="16" r="2.8" fill="#ECECEF"/><circle cx="25" cy="25" r="2.8" fill="#ECECEF"/>
+    </svg>
+    <b>Atrui</b>
+  </div>
+  <h1>An unlimited<br>autonomous AI<br><span>engineering factory.</span></h1>
+  <svg class="tree" viewBox="0 0 32 32" aria-hidden="true">
+    <path d="M11 16h5M16 7v18M16 7h6M16 16h6M16 25h6" fill="none" stroke="#222228" stroke-width="0.5" stroke-linecap="round"/>
+    <circle cx="7.5" cy="16" r="3" fill="#F59E0B"/>
+    <circle cx="25" cy="7" r="2" fill="#ECECEF"/><circle cx="25" cy="16" r="2" fill="#ECECEF"/><circle cx="25" cy="25" r="2" fill="#ECECEF"/>
+  </svg>
+  <div class="cmd"><i>$</i>go install github.com/koryei/atrui/cmd/atrui@latest</div>
+  <div class="url">atrui.tech</div>
+</body>
+</html>
