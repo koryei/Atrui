@@ -144,6 +144,9 @@ func exitCode(name string, err error, stderr io.Writer) int {
 		return 0
 	case errors.As(err, new(usageError)):
 		return 2 // the flag package already explained the mistake
+	case name == "atrui":
+		fmt.Fprintf(stderr, "atrui: %v\n", err) // bare `atrui`: no command name to repeat
+		return 1
 	default:
 		fmt.Fprintf(stderr, "atrui %s: %v\n", name, err)
 		return 1
