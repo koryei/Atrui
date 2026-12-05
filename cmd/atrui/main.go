@@ -25,6 +25,7 @@ Commands:
   relay    open your dashboard from a phone or anywhere, with no port opened
   status   a short summary, without the full screen
   project  work on several projects at once
+  projects how many projects there are and what each is for
   version  which Atrui is this?
   doctor   test the connected providers and show exactly what each answers
   update   install the newest Atrui
@@ -94,6 +95,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		"ping":     runPing,     // cmd:ping
 		"done":     runDone,     // cmd:done
 		"project":  runProject,  // cmd:project
+		"projects": runProjects, // cmd:projects
 		"connect":  runConnect,  // cmd:connect
 		"share":    runShare,    // cmd:share
 
