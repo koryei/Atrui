@@ -353,14 +353,14 @@ func (j *agentRunJob) finish(ctx context.Context, run arRun, waitErr error, up u
 // bringBack copies the finished files into the worktree.
 func (j *agentRunJob) bringBack(ctx context.Context, run arRun, up uploads) Result {
 	j.req.OnProgress.report(Progress{Kind: ProgressStep, Step: "Bringing the finished files back"})
-	report, err := fetchChangesReporting(ctx, j.client, run.RunID, j.req.WorkDir, j.req.FileScope, up.unsent, j.a.filesWait, j.a.pollMin, j.req.OnProgress)
+	report, err := fetchChangesRestoring(ctx, j.client, run.RunID, j.req.WorkDir, j.req.FileScope, up.unsent, j.a.filesWait, j.a.pollMin, j.req.OnProgress, up.marks)
 	if err != nil {
 		return failure("the run finished but its files could not be brought back: " + err.Error())
 	}
 	res := Result{Success: true, Summary: "AgentRun finished the ticket: " + report.String()}
 	res.Output = shorten(finalAnswer(run), maxOutput)
-	if len(up.skipped) > 0 {
-		res.Output += "\n(not sent, because they looked like they held a secret: " + strings.Join(up.skipped, ", ") + ")"
+	if len(up.redacted) > 0 {
+		res.Output += "\n" + describeRedacted(up.redacted)
 	}
 	return res
 }
