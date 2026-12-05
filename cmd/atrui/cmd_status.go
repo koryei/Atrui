@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/koryei/atrui/internal/blackboard"
 	"github.com/koryei/atrui/internal/pool"
@@ -27,6 +28,7 @@ func runStatus(args []string, stdout, stderr io.Writer) error {
 
 	printSeatSummary(stdout, a.pool.ListSeats())
 	printTicketSummary(stdout, tickets)
+	printMoneySummary(stdout, time.Now())
 	return printNextTicket(stdout, a.board)
 }
 

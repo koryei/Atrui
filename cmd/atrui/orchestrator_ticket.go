@@ -46,6 +46,11 @@ type ticketRun struct {
 	holding bool
 	env     *sandbox.Env
 	cleanup context.Context // not cancelled by shutdown, so cleanup always finishes
+
+	// timing says how long each stage of this attempt took, and outcome how it
+	// ended. finish reports both, so the dashboard can show where time goes.
+	timing  attemptTiming
+	outcome string
 }
 
 // runTicket carries one claimed ticket from workspace to merge.
@@ -54,12 +59,14 @@ func (o *orchestrator) runTicket(ctx context.Context, j job) {
 		o: o, ticket: j.ticket, seat: j.seat, lease: j.lease, route: j.route,
 		holding: true, cleanup: context.WithoutCancel(ctx),
 	}
+	r.timing.begin()
 	defer r.finish()
 	r.execute(ctx)
 }
 
 func (r *ticketRun) finish() {
 	r.announceFinish()
+	r.publishTiming()
 	if r.env != nil {
 		if err := r.o.env.DestroyEnv(r.cleanup, r.env.ID); err != nil {
 			r.o.logf("ticket %s: could not remove its worktree: %v", r.ticket.ID, err)
@@ -78,7 +85,9 @@ func (r *ticketRun) execute(ctx context.Context) {
 
 	// A ticket starts from the branch it will land on. With stage on, that is
 	// stage, so the scope check only sees what the agent itself changed.
+	endWorkspace := r.timing.stage(&r.timing.workspace)
 	env, err := o.env.CreateEnv(ctx, sandbox.Spec{TicketID: t.ID, FileScope: t.FileScope, BaseBranch: o.cfg.Stage})
+	endWorkspace()
 	switch {
 	case err == nil:
 		r.env = &env
@@ -94,7 +103,10 @@ func (r *ticketRun) execute(ctx context.Context) {
 	}
 
 	r.announceSpawn()
-	if !r.runAgent(ctx) {
+	endAgent := r.timing.stage(&r.timing.agent)
+	ok := r.runAgent(ctx)
+	endAgent()
+	if !ok {
 		return
 	}
 	r.merge(ctx)
@@ -197,11 +209,13 @@ func (o *orchestrator) cooldownFor(retryAfter time.Duration) time.Duration {
 func (r *ticketRun) merge(ctx context.Context) {
 	o, t := r.o, r.ticket
 
+	endGate := r.timing.stage(&r.timing.gate)
 	merged, err := o.board.CommitAndMerge(ctx, blackboard.MergeRequest{
 		TicketID: t.ID, WorktreePath: r.env.Path, Branch: r.env.Branch, Message: o.messageFor(t),
 		TestGate: o.testGate, Target: o.cfg.Stage, FailedCheck: r.failedCheck,
 		Setup: projectSetup(r.env.Path),
 	})
+	endGate()
 	if err != nil {
 		if ctx.Err() != nil {
 			r.requeue("interrupted by shutdown")
@@ -226,6 +240,7 @@ func (r *ticketRun) merge(ctx context.Context) {
 		return
 	}
 	o.logf("ticket %s: done, merged as %s", t.ID, sha)
+	r.outcome = outcomeMerged
 	o.publishMerged(ctx, r, merged.CommitSHA)
 	o.afterStageMerge(r.cleanup)
 	o.checkGoal(t)
@@ -304,6 +319,7 @@ func (r *ticketRun) blockForEnvironment(failure *blackboard.AcceptanceError) {
 	o.publish(bus.EventTicketFailed, t.ID, firstLine(text), map[string]any{"attempt": o.attemptsOf(t.ID), "environment": true})
 	o.collab(t.ID, orchestratorName, "You", "Stopped: this computer cannot run the tests")
 	o.logf("ticket %s: %s", t.ID, text)
+	r.outcome = outcomeBlocked
 	if err := o.board.MarkStatus(t.ID, blackboard.StatusBlocked, "blocked: "+text); err != nil {
 		o.logf("ticket %s: could not block it: %v", t.ID, err)
 	}
@@ -312,6 +328,7 @@ func (r *ticketRun) blockForEnvironment(failure *blackboard.AcceptanceError) {
 
 // requeue puts the ticket back without counting the attempt against it.
 func (r *ticketRun) requeue(note string) {
+	r.outcome = outcomeRequeued
 	r.o.logf("ticket %s: back on the queue (%s)", r.ticket.ID, note)
 	if err := r.o.board.Requeue(r.ticket.ID, note, false); err != nil {
 		r.o.logf("ticket %s: could not requeue: %v", r.ticket.ID, err)
@@ -324,6 +341,10 @@ func (r *ticketRun) requeue(note string) {
 func (r *ticketRun) fail(reason error) {
 	o, t := r.o, r.ticket
 	attempts := o.attemptsOf(t.ID)
+	r.outcome = outcomeFailed
+	if attempts >= blackboard.MaxAttempts {
+		r.outcome = outcomeBlocked
+	}
 	text := shorten(reason.Error(), maxNoteLength)
 	o.publish(bus.EventTicketFailed, t.ID, firstLine(text), map[string]any{"attempt": attempts})
 	if attempts < blackboard.MaxAttempts {
@@ -351,6 +372,9 @@ func (r *ticketRun) fail(reason error) {
 // attemptsOf reads how many times a ticket has been started, fresh from the
 // board. A claim has already counted the current attempt.
 func (o *orchestrator) attemptsOf(id string) int {
+	if o.board == nil {
+		return 1
+	}
 	tickets, err := o.board.ListTickets()
 	if err != nil {
 		return 1

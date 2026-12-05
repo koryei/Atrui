@@ -45,6 +45,47 @@ type Scorecard struct {
 	LinesRemoved int `json:"lines_removed"`
 	// SpendByProject is the money spent per project name.
 	SpendByProject map[string]float64 `json:"spend_by_project"`
+	// Money splits the spending into what produced a commit, what produced
+	// nothing, and what is still only set aside. See Money.
+	Money Money `json:"money"`
+	// MoneyByProject is the same split for each project.
+	MoneyByProject map[string]Money `json:"money_by_project"`
+	// StageSeconds is the average time an attempt spent in each stage (see the
+	// Stage constants), over TimedAttempts attempts.
+	StageSeconds  map[string]float64 `json:"stage_seconds"`
+	TimedAttempts int                `json:"timed_attempts"`
+}
+
+// Stage names used in Scorecard.StageSeconds.
+const (
+	StageWorkspace = "workspace"       // making the task's own copy of the project
+	StageAgent     = "agent"           // the agent writing the change
+	StageGate      = "check_and_merge" // commit, install, tests and merge
+	StageTotal     = "total"           // the whole attempt
+)
+
+// Money says where spending went. Only settled costs count as spent: a run
+// whose final cost is not known yet is "held", which is a ceiling the provider
+// has set aside, usually many times the real cost.
+type Money struct {
+	// MergedUSD is spent on the run that ended in a commit.
+	MergedUSD float64 `json:"merged_usd"`
+	// WastedUSD is spent on runs that did not: an earlier try of a task that
+	// later merged, or any try of a task that never did.
+	WastedUSD float64 `json:"wasted_usd"`
+	// HeldUSD is set aside for runs whose real cost is not settled yet.
+	HeldUSD float64 `json:"held_usd"`
+}
+
+// SpentUSD is MergedUSD plus WastedUSD: everything actually paid.
+func (m Money) SpentUSD() float64 { return m.MergedUSD + m.WastedUSD }
+
+// WastePct is the share of the spending that produced no commit, 0 to 100.
+func (m Money) WastePct() float64 {
+	if spent := m.SpentUSD(); spent > 0 {
+		return 100 * m.WastedUSD / spent
+	}
+	return 0
 }
 
 // Compute reads events (in any order) and returns the scorecard for the

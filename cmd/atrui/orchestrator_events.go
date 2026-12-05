@@ -34,6 +34,7 @@ func (r *ticketRun) publishUsage(res harness.Result) {
 		"completion_tokens": res.Usage.CompletionTokens,
 		"cached_tokens":     res.Usage.CachedTokens,
 		"turns":             res.Turns,
+		"attempt":           r.o.attemptsOf(r.ticket.ID),
 	}
 	if res.ChargePending {
 		// AgentRun has not said what the run cost. CostUSD is only the cap it
@@ -53,6 +54,7 @@ func (o *orchestrator) publishMerged(ctx context.Context, r *ticketRun, sha stri
 	added, removed := o.linesChanged(ctx, sha)
 	o.publish(bus.EventTicketMerged, r.ticket.ID, r.ticket.Title, map[string]any{
 		"sha":        sha,
+		"attempt":    o.attemptsOf(r.ticket.ID),
 		"first_pass": o.attemptsOf(r.ticket.ID) <= 1,
 		"tested":     r.ticket.AcceptanceCmd != "", // the task's own check ran and passed before it was merged
 		"added":      added,

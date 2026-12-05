@@ -263,6 +263,15 @@ type KPIView struct {
 	LinesAdded       int                `json:"lines_added"`
 	LinesRemoved     int                `json:"lines_removed"`
 	SpendByProject   map[string]float64 `json:"spend_by_project"`
+	// MergedUSD, WastedUSD and HeldUSD split the spending: money behind a
+	// commit, money behind nothing, and money only set aside for runs whose
+	// real cost is not known yet. WastePct is wasted over merged plus wasted.
+	MergedUSD float64 `json:"merged_usd"`
+	WastedUSD float64 `json:"wasted_usd"`
+	HeldUSD   float64 `json:"held_usd"`
+	WastePct  float64 `json:"waste_pct"`
+	// StageSeconds is the average time an attempt spent per stage.
+	StageSeconds map[string]float64 `json:"stage_seconds"`
 }
 
 // AccountView is one API account: its state and how much of its budget is left.

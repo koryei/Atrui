@@ -597,6 +597,10 @@
         ["+" + k.lines_added + " / −" + k.lines_removed, "lines"],
       ];
       if (k.has_cache_data) tiles.push([k.cache_hit_pct.toFixed(0) + "%", "of prompts reused (cheaper)"]);
+      if (k.merged_usd || k.wasted_usd) tiles.push([money(k.wasted_usd) + " (" + Math.round(k.waste_pct) + "%)", "spent on work that did not merge"]);
+      if (k.held_usd) tiles.push([money(k.held_usd), "set aside, not spent yet"]);
+      const ss = k.stage_seconds || {};
+      if (ss.total) tiles.push([Math.round(ss.total) + " s", "per attempt (agent " + Math.round(ss.agent || 0) + " s, tests and merge " + Math.round(ss.check_and_merge || 0) + " s)"]);
       return tiles.map(([n, label]) => h("div", { class: "stat" }, h("b", { text: n }), h("span", { text: label })));
     });
     const titles = {};
