@@ -22,8 +22,18 @@ import (
 	"time"
 )
 
+// DefaultPort is the port the dashboard prefers. 28784 spells ATRUI on a phone
+// keypad, and it sits below the range operating systems hand out to programs
+// at random (32768 and up on Linux), so it rarely meets anything else. Port
+// 3000, which Node, Rails and many other tools use, is deliberately avoided.
+const DefaultPort = "28784"
+
 // DefaultAddr is where the dashboard listens unless told otherwise.
-const DefaultAddr = ":3000"
+const DefaultAddr = ":" + DefaultPort
+
+// FallbackPorts is how many ports after DefaultPort are tried when it is
+// taken, before the computer is asked for any free one.
+const FallbackPorts = 10
 
 // Status is one snapshot of everything the dashboard shows. It is sent to the
 // browser as JSON.
@@ -553,7 +563,8 @@ type Safety interface {
 // Server is a running dashboard.
 type Server interface {
 	// Addr is the address actually being listened on, for example
-	// "127.0.0.1:3000". Useful when the requested port was 0.
+	// "127.0.0.1:28784". Useful when the requested port was 0 or the
+	// preferred port was taken.
 	Addr() string
 
 	// Shutdown stops the server, waiting for requests in flight until ctx ends.

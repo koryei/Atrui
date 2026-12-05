@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -25,8 +26,10 @@ type server struct {
 	closeOnce sync.Once
 }
 
-// StartServer begins serving the dashboard on addr (":3000" if empty) and
-// returns as soon as it is listening. The server stops when ctx ends or when
+// StartServer begins serving the dashboard on addr and returns as soon as it
+// is listening. An empty addr means "choose for me": DefaultAddr, then the
+// ports after it, then any free port. An address that was asked for by name is
+// never changed, so a typo or a busy port is reported instead of guessed around. The server stops when ctx ends or when
 // Shutdown is called, whichever comes first.
 func StartServer(ctx context.Context, addr string, provider StatusProvider) (Server, error) {
 	return StartServerWith(ctx, addr, provider, Options{})
@@ -37,10 +40,13 @@ func StartServerWith(ctx context.Context, addr string, provider StatusProvider, 
 	if provider == nil {
 		return nil, errors.New("a status provider is required")
 	}
+	var listener net.Listener
+	var err error
 	if addr == "" {
-		addr = DefaultAddr
+		listener, err = listenNearDefault()
+	} else {
+		listener, err = net.Listen("tcp", addr)
 	}
-	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("start dashboard: %w", err)
 	}
@@ -62,6 +68,25 @@ func StartServerWith(ctx context.Context, addr string, provider StatusProvider, 
 	}()
 	go s.stopWhenDone(ctx)
 	return s, nil
+}
+
+// listenNearDefault listens on DefaultPort, or the next free port after it. If
+// every one of those is taken it lets the computer choose, so starting Atrui
+// never fails just because other programs are using ports.
+func listenNearDefault() (net.Listener, error) {
+	first, _ := strconv.Atoi(DefaultPort)
+	var lastErr error
+	for port := first; port <= first+FallbackPorts; port++ {
+		listener, err := net.Listen("tcp", ":"+strconv.Itoa(port))
+		if err == nil {
+			return listener, nil
+		}
+		lastErr = err
+	}
+	if listener, err := net.Listen("tcp", ":0"); err == nil {
+		return listener, nil
+	}
+	return nil, lastErr
 }
 
 func (s *server) Addr() string { return s.listener.Addr().String() }
