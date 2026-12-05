@@ -212,6 +212,13 @@ func (sw *fleet) saveGoal(run *projectRun, log *goalLog, rec goalRecord) {
 func queueTasks(o *orchestrator, tasks []blackboard.Ticket) []string {
 	var ids []string
 	for _, t := range tasks {
+		if o.cfg.FullCheck != "" {
+			// The whole suite runs on stage before anything is pushed, so each
+			// task only needs the tests near its own files.
+			if quick := quickCheckFor(o.repo, t.FileScope); quick != "" {
+				t.AcceptanceCmd = quick
+			}
+		}
 		if err := o.board.AddTicket(t); err != nil {
 			o.logf("could not queue task %s: %v", t.ID, err)
 			continue

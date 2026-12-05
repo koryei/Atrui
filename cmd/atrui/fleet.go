@@ -125,6 +125,10 @@ func projectSettings(p projects.Project, a *app, cache contract.Cache, accounts,
 			s.Remote = "origin"
 		}
 	}
+	if stage && quickGateOn(p.Path) {
+		// A large project is checked quickly per task and in full before a push.
+		s.FullCheck, s.FullSetup = projectCheck(p.Path), projectSetup(p.Path)
+	}
 	// Refreshing also saves the profile for `atrui projects` and the dashboards.
 	if prof, _, err := profile.Refresh(p.Path); err == nil {
 		s.ProjectBrief = prof.Brief()
