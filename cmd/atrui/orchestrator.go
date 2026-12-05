@@ -47,6 +47,10 @@ type orchestratorConfig struct {
 	// MaxConcurrentTests is how many acceptance or check commands may run at
 	// the same time. Zero means the default (4).
 	MaxConcurrentTests int
+	// TicketCapUSD is the most one ticket may cost across all its attempts. When
+	// its attempts reach it the ticket is blocked instead of tried again. Zero
+	// means the default (defaultTicketCapUSD); a negative number turns the cap off.
+	TicketCapUSD float64
 	// ReplyPollInterval is how often the chat is checked for human answers.
 	ReplyPollInterval time.Duration
 	// Drain makes Run return once nothing more can be started, instead of
@@ -89,6 +93,9 @@ func (c orchestratorConfig) withDefaults() orchestratorConfig {
 	}
 	if c.MaxConcurrentTests <= 0 {
 		c.MaxConcurrentTests = defaultMaxConcurrentTests
+	}
+	if c.TicketCapUSD == 0 {
+		c.TicketCapUSD = defaultTicketCapUSD
 	}
 	if c.IdleRetire <= 0 {
 		c.IdleRetire = 30 * time.Second

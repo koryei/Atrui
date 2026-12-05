@@ -323,6 +323,16 @@ func (r *ticketRun) fail(reason error) {
 		return
 	}
 
+	if attempts < blackboard.MaxAttempts {
+		// Another try is about to be allowed: not if this task has already cost
+		// its whole allowance.
+		if spent, over := o.overTicketCap(t.ID); over {
+			r.stopAtCap(spent, reason.Error())
+			o.noteResult(t, failureWay(failure))
+			return
+		}
+	}
+
 	r.outcome = outcomeFailed
 	if attempts >= blackboard.MaxAttempts {
 		r.outcome = outcomeBlocked
