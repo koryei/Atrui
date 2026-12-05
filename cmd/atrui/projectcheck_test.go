@@ -16,7 +16,7 @@ func TestTheProjectCheckComesFromWhatTheProjectIsMadeOf(t *testing.T) {
 		{"go", map[string]string{"go.mod": "module x"}, "go vet ./... && go test ./..."},
 		{"npm", map[string]string{"package.json": `{"scripts":{"test":"vitest run"}}`}, "npm test --silent"},
 		{"npm placeholder", map[string]string{"package.json": `{"scripts":{"test":"echo \"Error: no test specified\" && exit 1"}}`}, ""},
-		{"rust", map[string]string{"Cargo.toml": "[package]"}, "cargo test --quiet"},
+		{"rust", map[string]string{"Cargo.toml": "[package]"}, "cargo test --workspace --message-format=short"},
 		{"nothing known", map[string]string{"README.md": "hi"}, ""},
 	}
 	for _, c := range cases {

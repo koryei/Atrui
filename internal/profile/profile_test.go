@@ -151,3 +151,26 @@ func TestRefreshSavesOnlyWhenSomethingChanged(t *testing.T) {
 		t.Error("a new about.md must update the stored profile")
 	}
 }
+
+func TestARustWorkspaceForTheBrowserIsNamedAsSuch(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "Cargo.toml", "[workspace]\nmembers = [\"web\"]\n[workspace.package]\ndescription = \"A tiny physics playground\"\n")
+	write(t, dir, ".cargo/config.toml", "[build]\ntarget = \"wasm32-unknown-unknown\"\n")
+
+	p, _ := Read(dir)
+
+	if got := strings.Join(p.Stack, ","); got != "Rust,Cargo workspace,WebAssembly" {
+		t.Errorf("stack = %q", got)
+	}
+	if p.Purpose != "A tiny physics playground" {
+		t.Errorf("purpose = %q", p.Purpose)
+	}
+}
+
+func TestAPlainRustCrateIsNotCalledAWorkspaceOrWebAssembly(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "Cargo.toml", "[package]\nname = \"solo\"\n")
+	if p, _ := Read(dir); strings.Join(p.Stack, ",") != "Rust" {
+		t.Errorf("stack = %v", p.Stack)
+	}
+}
