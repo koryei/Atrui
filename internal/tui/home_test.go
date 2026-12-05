@@ -80,7 +80,7 @@ func TestTheHomeCanvasShowsTheMarkTheComposerAndThreeWaysToStart(t *testing.T) {
 	m := loaded(t, &fakeSource{status: st})
 	view := m.View()
 	for _, want := range []string{
-		" ███  █████ ████  █   █ █", // the first row of the block wordmark
+		" ███  █████ ████  █   █  ███", // the first row of the block wordmark
 		"What do you want to build?",
 		"Add sign-in with email",
 		"Speed up the slowest page",
