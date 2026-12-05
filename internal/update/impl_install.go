@@ -134,14 +134,21 @@ func build(ctx context.Context, target string) error {
 	}
 	defer os.RemoveAll(dir)
 
-	cmd := exec.CommandContext(ctx, goTool, "install", "github.com/"+Repo+"/cmd/atrui@latest")
-	// GOBIN puts the result in our own folder, so the person's Go setup is
-	// left exactly as it was.
-	cmd.Env = append(os.Environ(), "GOBIN="+dir, "CGO_ENABLED=0")
-	var out strings.Builder
-	cmd.Stdout, cmd.Stderr = &out, &out
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("build the newest Atrui: %w\n%s", err, strings.TrimSpace(out.String()))
+	// Go's public module proxy remembers what "newest" meant for a while, so
+	// asking it can hand back code that is hours old. Fetching straight from
+	// GitHub always gives the real newest code; the proxy is only the fallback
+	// for a computer that has no git installed.
+	var lastErr error
+	for _, proxy := range []string{"direct", ""} {
+		out, err := goInstall(ctx, goTool, dir, proxy)
+		if err == nil {
+			lastErr = nil
+			break
+		}
+		lastErr = fmt.Errorf("build the newest Atrui: %w\n%s", err, out)
+	}
+	if lastErr != nil {
+		return lastErr
 	}
 
 	built := filepath.Join(dir, "atrui")
@@ -154,6 +161,23 @@ func build(ctx context.Context, target string) error {
 	}
 	defer f.Close()
 	return replace(target, f, "")
+}
+
+// goInstall builds the newest main branch into dir. An empty proxy keeps the
+// person's own Go setting; "direct" skips the module proxy and asks GitHub.
+// Go still checks what it downloads against its public checksum database.
+func goInstall(ctx context.Context, goTool, dir, proxy string) (string, error) {
+	cmd := exec.CommandContext(ctx, goTool, "install", "github.com/"+Repo+"/cmd/atrui@main")
+	// GOBIN puts the result in our own folder, so the person's Go setup is
+	// left exactly as it was.
+	cmd.Env = append(os.Environ(), "GOBIN="+dir, "CGO_ENABLED=0")
+	if proxy != "" {
+		cmd.Env = append(cmd.Env, "GOPROXY="+proxy)
+	}
+	var out strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err := cmd.Run()
+	return strings.TrimSpace(out.String()), err
 }
 
 // replace writes r beside target and renames it into place. When wantSHA is
