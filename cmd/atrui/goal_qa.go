@@ -61,8 +61,8 @@ func projectBuild(dir string) string {
 			return manager + " run build"
 		}
 		return "npm run build"
-	case exists(filepath.Join(dir, "Cargo.toml")):
-		return "cargo build"
+	case isRustProject(dir):
+		return rustBuild(dir)
 	}
 	return ""
 }

@@ -44,8 +44,8 @@ func detectedCheck(dir string) string {
 		return "go vet ./... && go test ./..."
 	case hasNpmTest(filepath.Join(dir, "package.json")):
 		return nodeTestCommand(nodeManager(dir))
-	case exists(filepath.Join(dir, "Cargo.toml")):
-		return "cargo test --quiet"
+	case isRustProject(dir):
+		return rustCheck(dir)
 	}
 	return ""
 }
