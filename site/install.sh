@@ -29,7 +29,7 @@ Linux) os=linux ;;
 Darwin) os=darwin ;;
 *)
 	fail "this installer works on Linux and macOS; ${os:-this system} is not supported yet.
-Build it yourself with: go install github.com/$REPO/cmd/$NAME@latest"
+Build it yourself with: go install github.com/$REPO/cmd/$NAME@main"
 	;;
 esac
 
@@ -109,7 +109,10 @@ else
 Install Go from https://go.dev/dl/ and run this again."
 	say "No published build yet; building the newest code with Go…"
 	build=$(mktemp -d "${TMPDIR:-/tmp}/atrui-build.XXXXXX") || fail "could not make a folder to build in."
-	GOBIN="$build" CGO_ENABLED=0 go install "github.com/$REPO/cmd/$NAME@latest" ||
+	# Go's public module proxy can serve a stale "newest", so ask GitHub
+	# directly first and only fall back to the proxy when that fails.
+	GOPROXY=direct GOBIN="$build" CGO_ENABLED=0 go install "github.com/$REPO/cmd/$NAME@main" ||
+		GOBIN="$build" CGO_ENABLED=0 go install "github.com/$REPO/cmd/$NAME@main" ||
 		fail "the build failed; nothing was installed."
 	cp "$build/$NAME" "$tmp" || fail "could not read the built program."
 	rm -rf "$build"
