@@ -72,8 +72,11 @@ func TestAgentRunParksTheCapWhenTheChargeIsStillHeld(t *testing.T) {
 	if !res.ChargePending || res.CostUSD != 2 {
 		t.Errorf("ChargePending = %v, cost = %v, want pending with the cap as the cost for now", res.ChargePending, res.CostUSD)
 	}
-	if !strings.HasPrefix(res.Summary, "[charge not settled after ") || !strings.Contains(res.Summary, "held") {
-		t.Errorf("summary = %q, want the unsettled charge named first, with the state AgentRun showed", res.Summary)
+	if !strings.HasPrefix(res.Summary, "AgentRun finished the ticket") {
+		t.Errorf("summary = %q, want what the agent did first", res.Summary)
+	}
+	if !strings.HasSuffix(res.Summary, "until it settles]") || !strings.Contains(res.Summary, "[charge not settled after ") || !strings.Contains(res.Summary, "held") {
+		t.Errorf("summary = %q, want the unsettled charge named last, with the state AgentRun showed", res.Summary)
 	}
 }
 
@@ -247,7 +250,7 @@ func TestAgentRunExplainsAnUnknownHeldCharge(t *testing.T) {
 	if len(meter.parked) != 1 {
 		t.Errorf("parked = %v, want the run parked with its cap", meter.parked)
 	}
-	if !strings.HasPrefix(res.Summary, "[charge not settled after ") || !strings.Contains(res.Summary, "usd=null charge_state=held") {
+	if !strings.Contains(res.Summary, "[charge not settled after ") || !strings.Contains(res.Summary, "usd=null charge_state=held") {
 		t.Errorf("summary = %q, want the unknown held charge spelled out", res.Summary)
 	}
 }

@@ -131,3 +131,42 @@ func TestABigLogIsMovedAsideAtTheNextStart(t *testing.T) {
 	}
 
 }
+
+// vitest ends its output with a performance tip. The failure the feed shows
+// has to be the failing test, not the tip.
+func TestTheFailureLineIsTheFailedTestNotTheFooter(t *testing.T) {
+	output := `
+ ✓ apps/cli/src/a.test.ts (50 tests) 403ms
+ FAIL  apps/cli/src/serve-link.test.ts > remy serve link > opens the page
+AssertionError: expected [ …(8) ] to have a length of 1 but got 8
+
+ Test Files  1 failed | 230 passed (232)
+      Tests  1 failed | 3615 passed (3628)
+
+    Isolate  232 workers spawned
+             at least ~32.30s faster with isolate: false — reuses workers across files instead of one per file
+`
+	got := lastOutputLine(output)
+	if !strings.Contains(got, "AssertionError") {
+		t.Errorf("line = %q, want the assertion that failed, not the footer", got)
+	}
+	if strings.Contains(got, "isolate: false") {
+		t.Errorf("line = %q, the footer tip must not be shown", got)
+	}
+}
+
+func TestAnOutputWithNoFailureWordsShowsItsLastLine(t *testing.T) {
+	if got := lastOutputLine("starting\nsh: 1: pnpm: not found\n"); got != ": sh: 1: pnpm: not found" {
+		t.Errorf("line = %q", got)
+	}
+	if got := lastOutputLine(""); got != "" {
+		t.Errorf("line = %q, want nothing for no output", got)
+	}
+}
+
+func TestTheNearestFailedTestWins(t *testing.T) {
+	got := lastOutputLine("FAIL  a.test.ts > first\nsomething\nFAIL  b.test.ts > second\nTests  2 failed\n")
+	if !strings.Contains(got, "b.test.ts") {
+		t.Errorf("line = %q, want the nearest failed test", got)
+	}
+}
