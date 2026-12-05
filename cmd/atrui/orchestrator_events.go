@@ -28,13 +28,23 @@ func (o *orchestrator) applyPass7(req *harness.Request, t blackboard.Ticket) {
 // publishUsage records what a finished run cost, so the dashboard can work
 // out the cache hit rate and the cost per commit.
 func (r *ticketRun) publishUsage(res harness.Result) {
-	r.o.publish(bus.EventRunUsage, r.ticket.ID, "", map[string]any{
+	data := map[string]any{
 		"cost_usd":          res.CostUSD,
 		"prompt_tokens":     res.Usage.PromptTokens,
 		"completion_tokens": res.Usage.CompletionTokens,
 		"cached_tokens":     res.Usage.CachedTokens,
 		"turns":             res.Turns,
-	})
+	}
+	if res.ChargePending {
+		// AgentRun has not said what the run cost. CostUSD is only the cap it
+		// is holding, which is usually many times the real figure, so it is
+		// reported as held and never as spent. The real cost is published as
+		// its own event when the charge settles (see chargeReconciler).
+		data["cost_usd"] = 0.0
+		data["held_usd"] = res.CostUSD
+		data["pending"] = true
+	}
+	r.o.publish(bus.EventRunUsage, r.ticket.ID, "", data)
 }
 
 // publishMerged records a merged ticket with the lines it added and removed.

@@ -67,6 +67,12 @@ func describeEvent(ev bus.Event, titleOf func(ticket string) string) (web.Activi
 		}
 	case bus.EventRunUsage:
 		cost, _ := ev.Data["cost_usd"].(float64)
+		if held, _ := ev.Data["held_usd"].(float64); dataBool(ev, "pending") && held > 0 {
+			// Money is set aside, not spent: say so, so the feed never claims
+			// a dollar for a run that cost cents.
+			line.Kind, line.Text = kindWork, fmt.Sprintf("Final cost of %s not known yet (up to $%.2f is set aside)", quote(title), held)
+			return line, true
+		}
 		if cost <= 0 {
 			return web.ActivityView{}, false
 		}
