@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"runtime"
 	"strconv"
@@ -172,4 +173,46 @@ func parseVersion(v string) ([3]int, bool) {
 		out[i] = n
 	}
 	return out, true
+}
+
+// Head asks GitHub for the commit at the tip of the main branch. The "sha"
+// media type makes GitHub answer with just the hash, not the whole commit.
+func (c *githubChecker) Head(ctx context.Context) (string, error) {
+	url := c.base + "/repos/" + c.repo + "/commits/main"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return "", fmt.Errorf("ask GitHub for the newest commit: %w", err)
+	}
+	req.Header.Set("Accept", "application/vnd.github.sha")
+	req.Header.Set("User-Agent", "atrui")
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("ask GitHub for the newest commit: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("ask GitHub for the newest commit: %s", resp.Status)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 256))
+	if err != nil {
+		return "", fmt.Errorf("read GitHub's answer: %w", err)
+	}
+	sha := strings.TrimSpace(string(data))
+	if len(sha) < 7 {
+		return "", fmt.Errorf("GitHub sent %q instead of a commit hash", sha)
+	}
+	return sha, nil
+}
+
+// sameCommit compares two commit hashes where one may be shortened.
+func sameCommit(a, b string) bool {
+	a, b = strings.ToLower(strings.TrimSpace(a)), strings.ToLower(strings.TrimSpace(b))
+	if len(a) < 7 || len(b) < 7 {
+		return false
+	}
+	if len(a) > len(b) {
+		a, b = b, a
+	}
+	return strings.HasPrefix(b, a)
 }
