@@ -41,6 +41,7 @@ type (
 		share bool // the text is an invite link
 	}
 	connectDoneMsg struct{ err error }
+	updateDoneMsg  struct{ err error }
 )
 
 type model struct {
@@ -50,9 +51,13 @@ type model struct {
 	loadErr error
 	loaded  bool
 
-	prompt  string // what is typed in the workspace prompt
-	thread  int    // the selected goal
-	project int    // the selected project
+	prompt string // what is typed in the workspace prompt
+	// promptPrefix is put in front of what is typed before it is sent, so the
+	// same box can ask for a goal or for a spending limit. It is empty for a
+	// goal, which is the usual case.
+	promptPrefix string
+	thread       int // the selected goal
+	project      int // the selected project
 	// active names the project new goals go to ("" until one is chosen).
 	active  string
 	flash   string // the last answer or problem, shown once
@@ -73,6 +78,8 @@ type model struct {
 	// details shows the raw text behind feed lines (such as error messages),
 	// which is hidden by default.
 	details bool
+	// menu is the command palette, opened with / or ctrl+k.
+	menu menu
 
 	width, height int
 }
@@ -122,6 +129,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.flashRaw = msg.err.Error()
 		}
 		return m, m.fetch()
+	case updateDoneMsg:
+		m.flashRaw = ""
+		m.flash, m.flashOK = "Back from updating. Restart Atrui to use the new version.", true
+		if msg.err != nil {
+			m.flash, m.flashOK = "The update did not finish. Press ctrl+d for details.", false
+			m.flashRaw = msg.err.Error()
+		}
+		return m, m.fetch()
 	case tea.WindowSizeMsg:
 		m.width, m.height = max(msg.Width, 60), max(msg.Height, 16)
 	case tea.KeyMsg:
@@ -136,7 +151,10 @@ func (m model) onCommandDone(msg commandDoneMsg) model {
 	case msg.err != nil:
 		m.flash, m.flashOK = msg.err.Error(), false
 	case msg.share:
+		// The link is drawn on the Projects view, so go there: "copy the link
+		// above" has to be true wherever the share was started from.
 		m.invite, m.flash, m.flashOK = msg.text, "Invite ready. Copy the link above.", true
+		m.view = viewProjects
 	default:
 		m.flash, m.flashOK = msg.text, true
 	}
@@ -171,6 +189,20 @@ func (m model) threads() []web.ThreadView {
 func (m model) onKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if k.Type == tea.KeyCtrlC {
 		return m, tea.Quit
+	}
+	// The command menu owns every key while it is open, so a stray letter
+	// filters the list instead of reaching the view underneath.
+	if m.menu.open {
+		if k.String() == "ctrl+k" {
+			return m.closeMenu(), nil
+		}
+		return m.onMenuKey(k)
+	}
+	// ctrl+k opens the menu from anywhere. A bare "/" opens it only when
+	// nothing is being typed, so a path such as src/main.go can still be
+	// typed into the prompt.
+	if k.String() == "ctrl+k" || (k.String() == "/" && m.prompt == "") {
+		return m.openMenu(), nil
 	}
 	switch k.String() {
 	case "tab":
@@ -211,18 +243,24 @@ func (m model) switchTo(key string) (model, bool) {
 func (m model) onWorkspaceKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch k.Type {
 	case tea.KeyEnter:
-		goal := strings.TrimSpace(m.prompt)
-		if goal == "" {
+		text := strings.TrimSpace(m.prompt)
+		if text == "" {
 			return m, nil
 		}
-		m.prompt, m.flash, m.flashOK = "", "Sending your goal…", true
-		command := "goal " + goal
-		if len(m.status.Projects) > 1 && m.active != "" {
-			command = "goal @" + m.active + " " + goal
+		// The prefix decides what the box is asking for: a goal, or a
+		// spending limit when /budget opened it.
+		command, said := "goal "+text, "Sending your goal…"
+		switch {
+		case m.promptPrefix != "":
+			command, said = m.promptPrefix+text, "Saving the new limit…"
+		case len(m.status.Projects) > 1 && m.active != "":
+			command = "goal @" + m.active + " " + text
 		}
+		m.prompt, m.promptPrefix = "", ""
+		m.flash, m.flashOK = said, true
 		return m, m.submit(command, false)
 	case tea.KeyEsc:
-		m.prompt, m.flash = "", ""
+		m.prompt, m.promptPrefix, m.flash = "", "", ""
 	case tea.KeyUp:
 		m.thread = max(m.thread-1, 0)
 	case tea.KeyDown:

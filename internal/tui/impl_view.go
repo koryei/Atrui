@@ -117,10 +117,11 @@ func (m model) spend() (spent, cap float64) {
 }
 
 // bottom is everything under the body: the prompt (workspace only), the
-// answer to the last action, and the keys that work right now.
+// answer to the last action, and the keys that work right now. The command
+// menu is a modal, so it hides the prompt and carries its own key hints.
 func (m model) bottom() string {
 	var lines []string
-	if m.view == viewWorkspace {
+	if m.view == viewWorkspace && !m.menu.open {
 		lines = append(lines, m.promptBox())
 	}
 	if m.flash != "" {
@@ -133,7 +134,9 @@ func (m model) bottom() string {
 			lines = append(lines, mutedStyle.Render(clip("  "+strings.Join(strings.Fields(m.flashRaw), " "), m.width)))
 		}
 	}
-	lines = append(lines, mutedStyle.Width(m.width).Render(m.help()))
+	if !m.menu.open {
+		lines = append(lines, mutedStyle.Width(m.width).Render(m.help()))
+	}
 	// A newer Atrui is worth one quiet line, never a pop-up: the work on
 	// screen matters more than the program's own housekeeping.
 	if v := m.status.UpdateAvailable; v != "" {
@@ -166,24 +169,26 @@ func creditLine(width int) string {
 func (m model) help() string {
 	switch m.view {
 	case viewWorkspace:
-		return "enter send   @file or a link attaches it   ↑↓ pick a goal   ctrl+d details   tab next view   ctrl+c quit"
+		return "enter send   @file attaches it   ↑↓ pick a goal   / commands   ctrl+d details   tab next view   ctrl+c quit"
 	case viewProviders:
-		return "+ connect a provider   1 2 3 4 or tab: switch   q quit"
+		return "+ connect a provider   / commands   1 2 3 4 or tab: switch   q quit"
 	case viewSwarm:
-		return "r replay 1x 5x 20x   p all projects or one   1 2 3 4 or tab: switch   q quit"
+		return "r replay 1x 5x 20x   p all projects or one   / commands   1 2 3 4 or tab: switch   q quit"
 	}
-	return "↑↓ choose   enter work on it   s share (look only)   a share (can add goals)   q quit"
+	return "↑↓ choose   enter work on it   s share (look only)   a share (can add goals)   / commands   q quit"
 }
 
 // promptBox is the big input at the bottom of the workspace.
 func (m model) promptBox() string {
 	inner := m.width - 4
 	text := amberStyle.Render("› ")
-	if m.prompt == "" {
+	// The prefix is part of what will be sent, so it is shown as typed text.
+	shown := m.promptPrefix + m.prompt
+	if shown == "" {
 		text += mutedStyle.Render("What do you want to build?")
 	} else {
 		// Long text shows its end, where the cursor is.
-		r := []rune(m.prompt)
+		r := []rune(shown)
 		if len(r) > inner-3 {
 			r = append([]rune("…"), r[len(r)-(inner-4):]...)
 		}
@@ -199,6 +204,9 @@ func (m model) promptBox() string {
 // ---- the three views -----------------------------------------------------
 
 func (m model) body() string {
+	if m.menu.open {
+		return m.menuView()
+	}
 	switch m.view {
 	case viewProviders:
 		return m.providersView()
