@@ -26,14 +26,16 @@ const (
 
 	// The orchestrator node sits on the left, the three workers on the right.
 	orchestratorX, orchestratorY, orchestratorR = 16.0, 25.0, 11.0
-	workerX, workerR                            = 84.0, 9.0
+	workerX, workerR                            = 84.0, 6.5
 	// edgeHalf is half the thickness of the lines joining them.
-	edgeHalf = 2.2
+	edgeHalf = 2.0
 )
 
 // workerYs are the heights of the three worker nodes: one above the
-// orchestrator, one level with it, one below.
-var workerYs = [3]float64{9, 25, 41}
+// orchestrator, one level with it, one below. They are spread as far apart as
+// the box allows, because at the sizes the screen draws them a tighter spacing
+// runs the three circles into one another and the mark reads as a bar.
+var workerYs = [3]float64{6.5, 25, 43.5}
 
 // markBitmap draws the mark into a w by h grid of pixels, where one pixel is
 // pxW characters wide and pxH characters tall. The pixel size is what lets the

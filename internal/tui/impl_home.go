@@ -94,7 +94,7 @@ func (m model) homeArt(room int) []string {
 	// The picture is the first thing to give way. Everything under it needs
 	// about fourteen rows: a gap, the tagline, a gap, the composer, a gap, the
 	// chips, a gap and the pills.
-	artRows := min(max(room-14, 0), 10)
+	artRows := min(max(room-14, 0), 14)
 	artCols := artRows * 4 // the mark is twice as wide as it is tall, and a
 	// braille cell is half as wide as it is tall.
 	for artRows > 0 && artCols+3+bannerW > m.width-4 {

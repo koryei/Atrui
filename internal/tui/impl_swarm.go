@@ -378,16 +378,16 @@ func (m model) collabFeed(sw web.SwarmView) string {
 // only the room the rest of the view does not need, and gives up entirely on a
 // short or narrow terminal, where the message matters more than the picture.
 func (m model) swarmArt() []string {
-	rows := min(max(m.height-24, 0), 12)
+	rows := min(max(m.height-22, 0), 14)
 	cols := rows * 4 // the mark is twice as wide as it is tall, and a braille
 	// cell is half as wide as it is tall.
 	if cols > m.width-4 {
 		cols = (m.width - 4) / 4 * 4
 		rows = cols / 4
 	}
-	// Below ten rows the three workers on the right run into each other and
-	// the mark reads as a blob, so the message is better off on its own.
-	if rows < 10 || cols < 40 {
+	// Below twelve rows the three workers on the right run into each other
+	// and the mark reads as a blob, so the message is better off on its own.
+	if rows < 12 || cols < 48 {
 		return nil
 	}
 	return centerBlock(artLines(renderArt(m.look, cols, rows)), m.width)
