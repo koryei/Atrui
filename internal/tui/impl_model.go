@@ -84,9 +84,12 @@ type model struct {
 	loadErr error
 	loaded  bool
 
-	prompt  string // what is typed in the workspace prompt
-	thread  int    // the selected goal
-	project int    // the selected project
+	prompt string // what is typed in the workspace prompt
+	// cursor is where the caret sits in prompt, counted in runes rather than
+	// bytes so a name with an accent or an emoji moves one step at a time.
+	cursor  int
+	thread  int // the selected goal
+	project int // the selected project
 	// starter is the picked way to start on the home canvas, or -1 for none.
 	starter int
 	// active names the project new goals go to ("" until one is chosen).
@@ -109,6 +112,9 @@ type model struct {
 	// details shows the raw text and the change behind feed lines, which are
 	// hidden by default.
 	details bool
+	// clearedAt is when /clear last emptied the screen. Goals finished before
+	// it come off the list; nothing is deleted, so a restart brings them back.
+	clearedAt time.Time
 
 	// frame turns the working spinner, and spinning says whether its tick is
 	// running, so an idle screen costs nothing.
@@ -311,16 +317,33 @@ func (m model) clamp() model {
 // threads are the goals of the active project (all of them when only one
 // project exists).
 func (m model) threads() []web.ThreadView {
-	if len(m.status.Projects) < 2 || m.active == "" {
-		return m.status.Threads
-	}
 	var out []web.ThreadView
 	for _, t := range m.status.Threads {
-		if t.Project == m.active {
-			out = append(out, t)
+		if len(m.status.Projects) >= 2 && m.active != "" && t.Project != m.active {
+			continue
 		}
+		if m.hiddenByClear(t) {
+			continue
+		}
+		out = append(out, t)
 	}
 	return out
+}
+
+// hiddenByClear says whether /clear has taken a goal off the screen. Only
+// finished goals go: one that is still running, or that needs a person, stays
+// visible, because hiding live work would be a way to lose it. A goal with no
+// recorded start time also stays, since there is no way to tell whether it
+// came before the clear.
+func (m model) hiddenByClear(t web.ThreadView) bool {
+	if m.clearedAt.IsZero() || t.Created.IsZero() {
+		return false
+	}
+	switch t.State {
+	case "working", "planning", "needs you":
+		return false
+	}
+	return t.Created.Before(m.clearedAt)
 }
 
 // busy says whether anything is happening right now, which is when the
@@ -417,7 +440,8 @@ func (m model) onWorkspaceKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// On the home canvas, enter takes the picked starter into the prompt
 		// so it can be changed before it is sent.
 		if m.homeShown() && m.prompt == "" && m.starter >= 0 {
-			m.prompt, m.starter = starterPrompts[m.starter], -1
+			m = m.setPrompt(starterPrompts[m.starter])
+			m.starter = -1
 			return m, nil
 		}
 		line := strings.TrimSpace(m.prompt)
@@ -431,7 +455,21 @@ func (m model) onWorkspaceKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m.sendGoal(line)
 	case tea.KeyEsc:
-		m.prompt, m.flash, m.pop, m.starter = "", "", popover{}, -1
+		m.prompt, m.cursor, m.flash, m.pop, m.starter = "", 0, "", popover{}, -1
+	case tea.KeyLeft:
+		m.cursor = max(m.caret()-1, 0)
+	case tea.KeyRight:
+		m.cursor = min(m.caret()+1, len(m.promptRunes()))
+	case tea.KeyHome, tea.KeyCtrlA:
+		m.cursor = 0
+	case tea.KeyEnd, tea.KeyCtrlE:
+		m.cursor = len(m.promptRunes())
+	case tea.KeyDelete:
+		if m.pop.standalone {
+			break
+		}
+		m = m.deleteAtCaret()
+		m = m.syncPopover()
 	case tea.KeyUp:
 		if m.homeShown() {
 			m.starter = max(m.starter-1, 0)
@@ -451,12 +489,10 @@ func (m model) onWorkspaceKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			break
 		}
-		if r := []rune(m.prompt); len(r) > 0 {
-			m.prompt = string(r[:len(r)-1])
-		}
+		m = m.deleteBeforeCaret()
 		m = m.syncPopover()
 	case tea.KeyCtrlU:
-		m.prompt, m.pop = "", popover{}
+		m.prompt, m.cursor, m.pop = "", 0, popover{}
 	case tea.KeyCtrlD:
 		m.details = !m.details
 		if m.details {
@@ -464,14 +500,14 @@ func (m model) onWorkspaceKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	case tea.KeyCtrlB:
 		// The one command with no other key: change a project's daily cap.
-		m.prompt = "/budget "
+		m = m.setPrompt("/budget ")
 		m = m.syncPopover()
 	case tea.KeySpace:
 		if m.pop.standalone {
 			m.pop.query += " "
 			break
 		}
-		m.prompt = appendPrompt(m.prompt, " ")
+		m = m.insertAtCaret(" ")
 		m = m.syncPopover()
 	case tea.KeyRunes:
 		if m.pop.standalone {
@@ -485,7 +521,7 @@ func (m model) onWorkspaceKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.flash, m.starter = "", -1
-		m.prompt = appendPrompt(m.prompt, string(k.Runes))
+		m = m.insertAtCaret(string(k.Runes))
 		m = m.syncPopover()
 	}
 	m, cmd := m.startFileFetch()
@@ -501,14 +537,60 @@ func (m model) startFileFetch() (model, tea.Cmd) {
 	return m, m.loadFiles()
 }
 
-// appendPrompt adds typed or pasted text, turning line breaks into spaces so a
-// pasted paragraph stays one goal.
-func appendPrompt(prompt, text string) string {
+// promptRunes is the prompt as runes, which is the unit the caret counts in.
+func (m model) promptRunes() []rune { return []rune(m.prompt) }
+
+// caret is the cursor held inside the prompt. A stale value can never point
+// past the end, so every edit below can trust it.
+func (m model) caret() int { return min(max(m.cursor, 0), len(m.promptRunes())) }
+
+// setPrompt replaces the whole line and puts the caret at its end, which is
+// where it belongs after the program fills the line in.
+func (m model) setPrompt(text string) model {
+	m.prompt = text
+	m.cursor = len([]rune(text))
+	return m
+}
+
+// insertAtCaret puts text where the caret is and leaves the caret after it, so
+// typing in the middle of a line reads the way it does in any other editor.
+// Line breaks become spaces, because a pasted paragraph is still one goal.
+func (m model) insertAtCaret(text string) model {
 	text = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ").Replace(text)
-	if len([]rune(prompt))+len([]rune(text)) > maxPrompt {
-		return prompt
+	r := m.promptRunes()
+	at := m.caret()
+	added := []rune(text)
+	if len(r)+len(added) > maxPrompt {
+		return m
 	}
-	return prompt + text
+	m.prompt = string(r[:at]) + text + string(r[at:])
+	m.cursor = at + len(added)
+	return m
+}
+
+// deleteBeforeCaret removes the rune to the left of the caret, which is what
+// backspace does.
+func (m model) deleteBeforeCaret() model {
+	r := m.promptRunes()
+	at := m.caret()
+	if at == 0 {
+		return m
+	}
+	m.prompt = string(r[:at-1]) + string(r[at:])
+	m.cursor = at - 1
+	return m
+}
+
+// deleteAtCaret removes the rune under the caret, which is what the delete key
+// does. It is the one edit that leaves the caret where it is.
+func (m model) deleteAtCaret() model {
+	r := m.promptRunes()
+	at := m.caret()
+	if at >= len(r) {
+		return m
+	}
+	m.prompt = string(r[:at]) + string(r[at+1:])
+	return m
 }
 
 func (m model) onProvidersKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {

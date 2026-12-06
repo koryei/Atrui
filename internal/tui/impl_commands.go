@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -21,7 +22,7 @@ import (
 func (m model) runCommandLine(line string) (model, tea.Cmd) {
 	// The line has been read, so the prompt is done with it. Leaving it there
 	// would mean the next enter ran the same command again.
-	m.prompt, m.pop = "", popover{}
+	m.prompt, m.cursor, m.pop = "", 0, popover{}
 	line = strings.TrimSpace(line)
 	name, rest, _ := strings.Cut(strings.TrimPrefix(line, "/"), " ")
 	rest = strings.TrimSpace(rest)
@@ -68,7 +69,7 @@ func (m model) runCommandLine(line string) (model, tea.Cmd) {
 	case "budget":
 		if rest == "" {
 			// Nothing to set yet, so put the person where they can type it.
-			m.prompt = "/budget "
+			m = m.setPrompt("/budget ")
 			m = m.syncPopover()
 			return m, nil
 		}
@@ -104,8 +105,7 @@ func (m model) runCommandLine(line string) (model, tea.Cmd) {
 		return m.setFont(rest)
 
 	case "clear":
-		m.prompt, m.pop = "", popover{}
-		return m, nil
+		return m.clearWorkspace()
 
 	case "quit":
 		return m, tea.Quit
@@ -115,11 +115,44 @@ func (m model) runCommandLine(line string) (model, tea.Cmd) {
 	return m, nil
 }
 
+// clearWorkspace empties the screen so it reads as a fresh start. It is a
+// view operation, not a delete: the tickets, the lessons, the spending and the
+// git history are all untouched, and a restart brings the finished goals back.
+//
+// Only finished goals come off the list. One that is still running, or that
+// needs a person, stays visible, because hiding live work would be a way to
+// lose it. That is also why the flash line says how many were put away rather
+// than claiming the workspace is empty when it is not.
+func (m model) clearWorkspace() (model, tea.Cmd) {
+	before := len(m.threads())
+
+	m.prompt, m.cursor, m.pop = "", 0, popover{}
+	m.starter, m.thread = -1, 0
+	m.flash, m.flashRaw, m.flashOK = "", "", false
+	m.details, m.invite = false, ""
+	m.swarmProject = ""
+	m.replaySpeed, m.replayAt, m.replayLast = 0, time.Time{}, time.Time{}
+	m.diffs = nil
+	m.clearedAt = time.Now()
+
+	hidden := before - len(m.threads())
+	switch {
+	case before == 0:
+		m.flash, m.flashOK = "The workspace is already empty.", true
+	case hidden == 0:
+		m.flash, m.flashOK = "Cleared the screen. Nothing finished to put away.", true
+	default:
+		m.flash, m.flashOK = "Cleared "+plural(hidden, "finished goal")+
+			". Anything still running stays on screen.", true
+	}
+	return m, nil
+}
+
 // sendGoal starts a new goal from what was typed. When more than one project
 // is registered the goal names the active one, so it lands where the person is
 // looking rather than wherever the daemon happens to be.
 func (m model) sendGoal(text string) (model, tea.Cmd) {
-	m.prompt, m.pop = "", popover{}
+	m.prompt, m.cursor, m.pop = "", 0, popover{}
 	m.flash, m.flashOK = "Sending your goal…", true
 	command := "goal " + text
 	if len(m.status.Projects) > 1 && m.active != "" {
