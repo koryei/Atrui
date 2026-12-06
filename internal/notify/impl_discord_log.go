@@ -6,11 +6,35 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
+	"time"
 )
 
 // discordSuppressEmbeds stops Discord drawing a preview card under every link,
-// which would bury the log.
+// which would bury the log. It does not affect the card Atrui sends itself.
 const discordSuppressEmbeds = 1 << 2
+
+// The brand's colours, as the hex the cards are edged in. Amber is the accent
+// and means work in progress, emerald means done, crimson means a person is
+// needed. They are the same four the terminal screen uses.
+const (
+	ColourAmber   = "#F59E0B"
+	ColourEmerald = "#10B981"
+	ColourCyan    = "#38BDF8"
+	ColourCrimson = "#EF4444"
+)
+
+// Discord's own limits on one embed. A card that breaks one is rejected
+// outright, so every part is cut to fit before it is sent.
+const (
+	embedTitleMax       = 256
+	embedDescriptionMax = 4096
+	embedFieldNameMax   = 256
+	embedFieldValueMax  = 1024
+	embedFooterMax      = 2048
+	embedFieldsMax      = 25
+)
 
 type discordLog struct {
 	webhook string
@@ -25,10 +49,12 @@ func newDiscordLog(cfg Config) (LogSink, error) {
 	return &discordLog{webhook: cfg.WebhookURL, client: httpClient(cfg)}, nil
 }
 
-func (l *discordLog) Send(ctx context.Context, content string) error {
+// Send posts one card as a Discord embed: a coloured edge, a title, the lines,
+// any labelled facts, and a footer with the tally.
+func (l *discordLog) Send(ctx context.Context, card LogCard) error {
 	body := map[string]any{
 		"username": "Atrui",
-		"content":  truncate(content, MaxLogMessage),
+		"embeds":   []any{discordEmbed(card)},
 		// No pings: task titles and test output must never notify a server.
 		"allowed_mentions": map[string]any{"parse": []string{}},
 		"flags":            discordSuppressEmbeds,
@@ -37,4 +63,70 @@ func (l *discordLog) Send(ctx context.Context, content string) error {
 		return fmt.Errorf("discord: send log: %w", err)
 	}
 	return nil
+}
+
+// discordEmbed turns a card into the shape Discord draws. It is shared by the
+// running log and by the alerts, so a message about a stuck task looks like
+// the rest of the channel rather than like a different program.
+func discordEmbed(card LogCard) map[string]any {
+	embed := map[string]any{
+		"author": map[string]any{"name": "Atrui"},
+		"color":  discordColour(card.Colour),
+	}
+	if title := strings.TrimSpace(card.Title); title != "" {
+		embed["title"] = truncate(title, embedTitleMax)
+	}
+	if body := strings.TrimSpace(card.Description); body != "" {
+		embed["description"] = truncate(body, min(embedDescriptionMax, MaxLogMessage))
+	}
+	if footer := strings.TrimSpace(card.Footer); footer != "" {
+		embed["footer"] = map[string]any{"text": truncate(footer, embedFooterMax)}
+	}
+	if fields := discordFields(card.Fields); len(fields) > 0 {
+		embed["fields"] = fields
+	}
+	// A timestamp is what makes a card read as a moment rather than as a
+	// message: Discord shows it in the reader's own time zone.
+	at := card.At
+	if at.IsZero() {
+		at = time.Now()
+	}
+	embed["timestamp"] = at.UTC().Format(time.RFC3339)
+	return embed
+}
+
+// discordFields turns the card's facts into Discord's field shape, dropping
+// any that are empty and stopping at the number Discord accepts.
+func discordFields(fields []LogField) []any {
+	out := make([]any, 0, len(fields))
+	for _, field := range fields {
+		name, value := strings.TrimSpace(field.Name), strings.TrimSpace(field.Value)
+		if name == "" || value == "" {
+			continue
+		}
+		if len(out) == embedFieldsMax {
+			break
+		}
+		out = append(out, map[string]any{
+			"name":   truncate(name, embedFieldNameMax),
+			"value":  truncate(value, embedFieldValueMax),
+			"inline": field.Inline,
+		})
+	}
+	return out
+}
+
+// discordColour turns "#F59E0B" into the number Discord wants. A colour that
+// cannot be read becomes the brand's amber rather than nothing, because a card
+// with no edge looks like an error.
+func discordColour(hex string) int {
+	hex = strings.TrimPrefix(strings.TrimSpace(hex), "#")
+	if len(hex) != 6 {
+		hex = strings.TrimPrefix(ColourAmber, "#")
+	}
+	value, err := strconv.ParseUint(hex, 16, 32)
+	if err != nil {
+		value, _ = strconv.ParseUint(strings.TrimPrefix(ColourAmber, "#"), 16, 32)
+	}
+	return int(value)
 }
