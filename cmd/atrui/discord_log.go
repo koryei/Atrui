@@ -30,9 +30,16 @@ const (
 	// logWebhookEnv holds the Discord webhook for the log. It is a secret, so
 	// it belongs in .env. Without it nothing is sent.
 	logWebhookEnv = "ATRUI_LOG_WEBHOOK_URL"
-	// logEvery is how long lines are collected before they are sent as one
-	// card. Discord allows about 30 webhook messages a minute.
+	// logEvery is how often the log looks at what is waiting. Discord allows
+	// about 30 webhook messages a minute, so this is well inside the limit.
 	logEvery = 3 * time.Second
+	// logQuiet is how long the oldest waiting line is held before it is sent.
+	// A card every three seconds would read as a ticker; a card every few
+	// seconds reads as a story.
+	logQuiet = 6 * time.Second
+	// logBatchMax is how many lines are worth holding back for. Past this the
+	// card goes out whether or not the batch has had its moment.
+	logBatchMax = 8
 	// logQueueMax bounds the lines kept while Discord cannot be reached.
 	logQueueMax = 300
 	// logDetailMax is how much of an error's first line is quoted.
@@ -212,7 +219,9 @@ func (l *activityLog) start(events bus.Bus, opening notify.LogCard) (stop func()
 			case ev := <-incoming:
 				l.take(ev)
 			case <-tick.C:
-				l.send(context.Background())
+				if l.ready() {
+					l.send(context.Background())
+				}
 			case <-quit:
 				l.finish(incoming)
 				return
@@ -227,6 +236,29 @@ func (l *activityLog) start(events bus.Bus, opening notify.LogCard) (stop func()
 			unsubscribe()
 		})
 	}
+}
+
+// ready says whether what is waiting is worth a card yet. A problem goes out at
+// once, because it is the one thing a person has to act on. Everything else
+// waits a few seconds so that a busy run arrives as a few full cards rather
+// than as a stream of one-line ones.
+func (l *activityLog) ready() bool {
+	if len(l.queue) == 0 {
+		return false
+	}
+	// A card that stands on its own is never held back.
+	if l.queue[0].card != nil {
+		return true
+	}
+	if len(l.queue) >= logBatchMax {
+		return true
+	}
+	for _, entry := range l.queue {
+		if entry.kind == kindProblem {
+			return true
+		}
+	}
+	return time.Since(l.queue[0].at) >= logQuiet
 }
 
 // finish reads the events already waiting and sends everything, within a limit.

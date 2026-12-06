@@ -437,3 +437,31 @@ func TestDiscordLogIsOptional(t *testing.T) {
 		t.Errorf("a bad address should be warned about, got %q", out.String())
 	}
 }
+
+// A card every few seconds with one line on it reads as a ticker. The log
+// holds ordinary lines until the batch has had a moment to fill, but sends a
+// problem the moment it appears, because that is the one thing a person has to
+// act on.
+func TestTheLogWaitsForABatchButNeverForAProblem(t *testing.T) {
+	now := time.Now()
+	cases := []struct {
+		name  string
+		queue []logEntry
+		want  bool
+	}{
+		{"nothing waiting", nil, false},
+		{"one fresh line", []logEntry{{kind: kindDone, at: now}}, false},
+		{"one line that has waited", []logEntry{{kind: kindDone, at: now.Add(-logQuiet)}}, true},
+		{"a problem, however fresh", []logEntry{{kind: kindDone, at: now}, {kind: kindProblem, at: now}}, true},
+		{"a full batch", make([]logEntry, logBatchMax), true},
+		{"a card that stands on its own", []logEntry{{card: &notify.LogCard{Title: "Atrui"}}}, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			l := &activityLog{queue: c.queue}
+			if got := l.ready(); got != c.want {
+				t.Errorf("ready = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
