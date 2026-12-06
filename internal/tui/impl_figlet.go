@@ -63,7 +63,7 @@ const smushRules = smEqual | smLowline | smHierarchy | smPair | smBigX | smHardb
 // banner rather than as text.
 var figFontNames = []string{
 	"ANSI Shadow", "Standard", "Slant", "Big", "Block",
-	"Doom", "Ghost", "Mini", "Small", "Star Wars",
+	"Doom", "Ghost", "Graffiti", "Mini", "Small", "Star Wars",
 }
 
 // figFontFiles maps a font's display name to the file it is read from. The
@@ -77,6 +77,7 @@ var figFontFiles = map[string]string{
 	"Block":       "fonts/Block.flf",
 	"Doom":        "fonts/Doom.flf",
 	"Ghost":       "fonts/Ghost.flf",
+	"Graffiti":    "fonts/Graffiti.flf",
 	"Mini":        "fonts/Mini.flf",
 	"Small":       "fonts/Small.flf",
 	"Star Wars":   "fonts/Star_Wars.flf",
