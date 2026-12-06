@@ -40,6 +40,7 @@ type fakeAgentRun struct {
 	// Records.
 	agents        map[string]bool   // ids of the agents that exist
 	agentAskedFor map[string]string // id asked for -> id given
+	agentOwner    map[string]string // id -> the key that made it; unset: any key may use it
 	agentCreates  int               // POST /agents calls
 	agentBodies   []map[string]any
 	runBodies     []map[string]any
@@ -58,7 +59,7 @@ type fakeAgentRun struct {
 func newFakeAgentRun(t *testing.T) *fakeAgentRun {
 	t.Helper()
 	f := &fakeAgentRun{
-		t: t, agents: map[string]bool{}, agentAskedFor: map[string]string{}, uploaded: map[string]string{}, pendingUpload: map[string]string{},
+		t: t, agents: map[string]bool{}, agentAskedFor: map[string]string{}, agentOwner: map[string]string{}, uploaded: map[string]string{}, pendingUpload: map[string]string{},
 		outFiles: map[string]string{},
 	}
 	f.api = httptest.NewServer(http.HandlerFunc(f.serveAPI))
@@ -117,7 +118,7 @@ func (f *fakeAgentRun) serveAPI(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && path == "/capabilities" && f.maxFiles > 0:
 		writeJSON(w, http.StatusOK, map[string]any{"limits": map[string]any{"max_files_per_run": f.maxFiles}})
 	case r.Method == http.MethodGet && strings.HasPrefix(path, "/agents/") && strings.Count(path, "/") == 2:
-		f.getAgent(w, strings.TrimPrefix(path, "/agents/"))
+		f.getAgent(w, r, strings.TrimPrefix(path, "/agents/"))
 	case r.Method == http.MethodPost && path == "/files":
 		f.reserveFile(w, r)
 	case r.Method == http.MethodPut && strings.HasPrefix(path, "/uploads/"):
@@ -166,12 +167,21 @@ func (f *fakeAgentRun) createAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	f.agents[id] = true
 	f.agentAskedFor[asked] = id
+	f.agentOwner[id] = r.Header.Get("Authorization")
 	writeJSON(w, http.StatusCreated, map[string]any{"agent_id": id})
 }
 
-func (f *fakeAgentRun) getAgent(w http.ResponseWriter, asked string) {
+// hidden mirrors hosted AgentRun: agent ids are unique across the whole
+// service (a second create is "agent_exists"), but a key only sees the agents
+// of its own workspace and gets "not found" for anyone else's.
+func (f *fakeAgentRun) hidden(r *http.Request, id string) bool {
+	owner, owned := f.agentOwner[id]
+	return owned && owner != r.Header.Get("Authorization")
+}
+
+func (f *fakeAgentRun) getAgent(w http.ResponseWriter, r *http.Request, asked string) {
 	id, ok := f.agentAskedFor[asked]
-	if !ok {
+	if !ok || f.hidden(r, id) {
 		writeJSON(w, http.StatusNotFound, errorBody("not_found", "no such agent", 0))
 		return
 	}
@@ -218,7 +228,7 @@ func (f *fakeAgentRun) startRun(w http.ResponseWriter, r *http.Request) {
 	f.runBodies = append(f.runBodies, body)
 	agent := strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/v2"), "/agents/"), "/runs")
 	f.startedOn = append(f.startedOn, agent)
-	if !f.agents[agent] {
+	if !f.agents[agent] || f.hidden(r, agent) {
 		writeJSON(w, http.StatusNotFound, errorBody("not_found", "Nothing is at this path", 0))
 		return
 	}

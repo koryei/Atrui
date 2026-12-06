@@ -31,7 +31,7 @@ func TestAgentRunStartsTheRunOnTheAgentIdTheServerReturned(t *testing.T) {
 		t.Fatalf("the run should work on the server's own agent id: %s", res.Summary)
 	}
 	f.snapshot(func() {
-		want := "minted-" + definitionFor("particle/particle-1").ID
+		want := "minted-" + definitionFor("particle/particle-1", testKey).ID
 		if len(f.startedOn) != 1 || f.startedOn[0] != want {
 			t.Errorf("runs were started on %v, want exactly %q (the id the server returned)", f.startedOn, want)
 		}
@@ -41,7 +41,7 @@ func TestAgentRunStartsTheRunOnTheAgentIdTheServerReturned(t *testing.T) {
 func TestAgentRunReadsBackTheIdOfAnAgentThatAlreadyExists(t *testing.T) {
 	f := newFakeAgentRun(t)
 	f.mintAgentIDs = true
-	asked := definitionFor("particle/particle-1").ID
+	asked := definitionFor("particle/particle-1", testKey).ID
 	f.agents["minted-"+asked], f.agentAskedFor[asked] = true, "minted-"+asked
 
 	res := mustRun(t, quickAdapter(), agentRunRequest(f, newRunMeter(t, 5), ticketFolder(t)))

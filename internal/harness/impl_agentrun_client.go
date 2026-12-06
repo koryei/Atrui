@@ -439,8 +439,8 @@ type agentDefinition struct {
 // "404 not_found". Only when the answer carries no id is the asked-for one used.
 //
 // "It already exists" is success, because the asked-for id is derived from the
-// whole definition, so an agent with that id is the same one; its real id is
-// then read back.
+// whole definition and from the account's key, so an agent with that id is this
+// account's own copy of the same one; its real id is then read back.
 func (c *arClient) createAgent(ctx context.Context, def agentDefinition) (string, error) {
 	body := map[string]any{"definition": def}
 	headers := map[string]string{"Idempotency-Key": "atrui-agent-" + def.ID}
