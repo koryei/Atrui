@@ -140,6 +140,36 @@ task:
 
 If a file name does not exist, Atrui tells you right away instead of guessing.
 
+## When is a goal finished?
+
+A goal is not finished when its first tasks are saved. Atrui works in waves:
+it builds a set of tasks, then checks the result (builds the project, runs the
+whole test suite, looks for leftovers such as "TODO" or "not implemented", and
+asks a strong model whether anything is still missing). Any gap becomes the
+next wave. Only when the final check passes does the goal count as finished,
+and only then do **Ship to main** and **Rollback wave** unlock. Under the goal
+you see one line such as `Wave 3 · 18 tasks merged · Auditing remaining gaps…`.
+
+If a provider cannot answer, the goal waits and tries again. If a wave saves
+nothing new, the goal stops and asks you what to do.
+
+## Rust and other kinds of project
+
+Atrui looks at what your project is made of and uses the right test command.
+That includes Rust: a folder with a `Cargo.toml` (even a workspace of several
+crates, or a WebAssembly project) is tested with `cargo test --workspace`, and
+each task is first checked with just the crates it touched. Rust compiler
+errors are read properly, so two different errors are never mistaken for the
+same one. Details are in [Rust and WebAssembly](docs/ADVANCED.md#rust-and-webassembly).
+
+## Choose the model for some work
+
+By default cheap work goes to the cheap model and hard work to a stronger one.
+To force a model for one goal, write `tier:astra`, `tier:sol` or
+`tier:particle` anywhere in it, for example `Add rigid body physics tier:astra`.
+To do it for a whole kind of work in one project, list words in
+`.atrui/tiers`, such as `astra: graphics, physics, shader, engine`.
+
 ## The web dashboard
 
 While Atrui runs, open <http://localhost:28784> (if another program already uses that port, Atrui takes the next free one and prints the exact address). It shows the same four views
@@ -329,7 +359,7 @@ atrui              open the workspace (and set up the first time)
 atrui connect      connect or add an AI service
 atrui share        make a link for a teammate
 atrui relay        open your dashboard from anywhere, with no port opened
-atrui status       a short summary, without the full screen
+atrui status       a short summary, with how fast Atrui's own socket is answering
 atrui project      work on several projects at once
 atrui projects     how many projects there are and what each one is for
 atrui lessons      what this project has learned from failed tasks
