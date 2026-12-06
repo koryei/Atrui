@@ -1,0 +1,181 @@
+package notify
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+// A card becomes an embed with a coloured edge, a title, the lines, the facts
+// and a footer, which is what makes it read as a card rather than as a wall of
+// text.
+func TestACardBecomesAnEmbed(t *testing.T) {
+	at := time.Date(2026, 12, 6, 14, 35, 0, 0, time.UTC)
+	embed := discordEmbed(LogCard{
+		Title:       "remy",
+		Description: "✓ Committed “Add retries”",
+		Colour:      ColourEmerald,
+		Fields:      []LogField{{Name: "Spent", Value: "$0.42", Inline: true}},
+		Footer:      "✓ 1 done",
+		At:          at,
+	})
+
+	if got, _ := embed["title"].(string); got != "remy" {
+		t.Errorf("title = %q", got)
+	}
+	if got, _ := embed["description"].(string); got != "✓ Committed “Add retries”" {
+		t.Errorf("description = %q", got)
+	}
+	if got, _ := embed["color"].(int); got != 0x10B981 {
+		t.Errorf("colour = %#x, want emerald", got)
+	}
+	if got, _ := embed["timestamp"].(string); got != "2026-12-06T14:35:00Z" {
+		t.Errorf("timestamp = %q", got)
+	}
+	footer, _ := embed["footer"].(map[string]any)
+	if got, _ := footer["text"].(string); got != "✓ 1 done" {
+		t.Errorf("footer = %q", got)
+	}
+	fields, _ := embed["fields"].([]any)
+	if len(fields) != 1 {
+		t.Fatalf("%d fields", len(fields))
+	}
+	field, _ := fields[0].(map[string]any)
+	if field["name"] != "Spent" || field["value"] != "$0.42" || field["inline"] != true {
+		t.Errorf("field = %v", field)
+	}
+}
+
+// A card with nothing in it still produces a valid embed, because a quiet
+// batch of lines is still worth posting.
+func TestAnEmptyCardStillMakesAnEmbed(t *testing.T) {
+	embed := discordEmbed(LogCard{})
+	if _, ok := embed["color"]; !ok {
+		t.Error("an empty card has no coloured edge")
+	}
+	if _, ok := embed["timestamp"]; !ok {
+		t.Error("an empty card has no timestamp")
+	}
+	for _, key := range []string{"title", "description", "footer", "fields"} {
+		if _, ok := embed[key]; ok {
+			t.Errorf("an empty card carries %q", key)
+		}
+	}
+}
+
+// Discord rejects an embed that breaks its limits, so every part is cut to fit
+// before it is sent.
+func TestEveryPartIsCutToDiscordsLimits(t *testing.T) {
+	embed := discordEmbed(LogCard{
+		Title:       strings.Repeat("t", embedTitleMax+50),
+		Description: strings.Repeat("d", embedDescriptionMax+50),
+		Footer:      strings.Repeat("f", embedFooterMax+50),
+		Fields: []LogField{{
+			Name:  strings.Repeat("n", embedFieldNameMax+50),
+			Value: strings.Repeat("v", embedFieldValueMax+50),
+		}},
+	})
+	if got, _ := embed["title"].(string); len([]rune(got)) > embedTitleMax {
+		t.Errorf("the title is %d characters", len([]rune(got)))
+	}
+	if got, _ := embed["description"].(string); len([]rune(got)) > embedDescriptionMax {
+		t.Errorf("the description is %d characters", len([]rune(got)))
+	}
+	footer, _ := embed["footer"].(map[string]any)
+	if got, _ := footer["text"].(string); len([]rune(got)) > embedFooterMax {
+		t.Errorf("the footer is %d characters", len([]rune(got)))
+	}
+	fields, _ := embed["fields"].([]any)
+	field, _ := fields[0].(map[string]any)
+	if got, _ := field["name"].(string); len([]rune(got)) > embedFieldNameMax {
+		t.Errorf("the field name is %d characters", len([]rune(got)))
+	}
+	if got, _ := field["value"].(string); len([]rune(got)) > embedFieldValueMax {
+		t.Errorf("the field value is %d characters", len([]rune(got)))
+	}
+}
+
+// Discord accepts at most twenty-five fields, so a card with more is cut
+// rather than rejected.
+func TestTooManyFieldsAreCut(t *testing.T) {
+	fields := make([]LogField, embedFieldsMax+5)
+	for i := range fields {
+		fields[i] = LogField{Name: "n", Value: "v"}
+	}
+	embed := discordEmbed(LogCard{Fields: fields})
+	got, _ := embed["fields"].([]any)
+	if len(got) != embedFieldsMax {
+		t.Errorf("%d fields survived, want %d", len(got), embedFieldsMax)
+	}
+}
+
+// A field with no name or no value is dropped, because Discord rejects it and
+// an empty label tells a reader nothing.
+func TestEmptyFieldsAreDropped(t *testing.T) {
+	embed := discordEmbed(LogCard{Fields: []LogField{
+		{Name: "", Value: "v"},
+		{Name: "n", Value: "  "},
+		{Name: "Kept", Value: "yes"},
+	}})
+	got, _ := embed["fields"].([]any)
+	if len(got) != 1 {
+		t.Fatalf("%d fields survived, want one", len(got))
+	}
+	field, _ := got[0].(map[string]any)
+	if field["name"] != "Kept" {
+		t.Errorf("the wrong field survived: %v", field)
+	}
+}
+
+// A colour that cannot be read becomes the brand's amber rather than nothing,
+// because a card with no edge looks like an error.
+func TestABadColourBecomesAmber(t *testing.T) {
+	amber := 0xF59E0B
+	for _, hex := range []string{"", "not-a-colour", "#12345", "#zzzzzz"} {
+		if got := discordColour(hex); got != amber {
+			t.Errorf("discordColour(%q) = %#x, want amber", hex, got)
+		}
+	}
+	if got := discordColour("#EF4444"); got != 0xEF4444 {
+		t.Errorf("discordColour(crimson) = %#x", got)
+	}
+	if got := discordColour("10B981"); got != 0x10B981 {
+		t.Errorf("a colour without the hash = %#x", got)
+	}
+}
+
+// The alert card puts the reason in the title, the detail in the body and what
+// to do next in its own field, so the instruction is not lost in a paragraph.
+func TestTheAlertCardSeparatesTheReasonFromTheInstruction(t *testing.T) {
+	card := alertCard(Alert{Kind: KindTicketFailed, TicketID: "T-7", Message: "failed 3 times: tests are red"})
+	if card.Title != "A ticket needs your help" {
+		t.Errorf("title = %q", card.Title)
+	}
+	if card.Description != "failed 3 times: tests are red" {
+		t.Errorf("description = %q", card.Description)
+	}
+	if card.Colour != ColourCrimson {
+		t.Errorf("colour = %q, want crimson", card.Colour)
+	}
+	var names []string
+	for _, field := range card.Fields {
+		names = append(names, field.Name)
+	}
+	if strings.Join(names, ",") != "Ticket,What to do" {
+		t.Errorf("fields = %v", names)
+	}
+}
+
+// Only a stuck ticket asks for an answer, so only that alert carries the
+// instruction. A milestone is news, not a question.
+func TestOnlyAStuckTicketAsksForAnAnswer(t *testing.T) {
+	card := alertCard(Alert{Kind: KindMilestone, Message: "everything on the list is done"})
+	for _, field := range card.Fields {
+		if field.Name == "What to do" {
+			t.Error("a milestone asked for an answer")
+		}
+	}
+	if card.Colour != ColourEmerald {
+		t.Errorf("a milestone is edged %q, want emerald", card.Colour)
+	}
+}
