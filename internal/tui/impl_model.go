@@ -112,6 +112,9 @@ type model struct {
 	// details shows the raw text and the change behind feed lines, which are
 	// hidden by default.
 	details bool
+	// clearedAt is when /clear last emptied the screen. Goals finished before
+	// it come off the list; nothing is deleted, so a restart brings them back.
+	clearedAt time.Time
 
 	// frame turns the working spinner, and spinning says whether its tick is
 	// running, so an idle screen costs nothing.
@@ -314,16 +317,33 @@ func (m model) clamp() model {
 // threads are the goals of the active project (all of them when only one
 // project exists).
 func (m model) threads() []web.ThreadView {
-	if len(m.status.Projects) < 2 || m.active == "" {
-		return m.status.Threads
-	}
 	var out []web.ThreadView
 	for _, t := range m.status.Threads {
-		if t.Project == m.active {
-			out = append(out, t)
+		if len(m.status.Projects) >= 2 && m.active != "" && t.Project != m.active {
+			continue
 		}
+		if m.hiddenByClear(t) {
+			continue
+		}
+		out = append(out, t)
 	}
 	return out
+}
+
+// hiddenByClear says whether /clear has taken a goal off the screen. Only
+// finished goals go: one that is still running, or that needs a person, stays
+// visible, because hiding live work would be a way to lose it. A goal with no
+// recorded start time also stays, since there is no way to tell whether it
+// came before the clear.
+func (m model) hiddenByClear(t web.ThreadView) bool {
+	if m.clearedAt.IsZero() || t.Created.IsZero() {
+		return false
+	}
+	switch t.State {
+	case "working", "planning", "needs you":
+		return false
+	}
+	return t.Created.Before(m.clearedAt)
 }
 
 // busy says whether anything is happening right now, which is when the

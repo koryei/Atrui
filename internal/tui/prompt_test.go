@@ -3,6 +3,9 @@ package tui
 import (
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/koryei/atrui/internal/web"
 )
 
 // The arrow keys move a caret through the prompt, so a typo in the middle of a
@@ -122,5 +125,69 @@ func TestALongLineScrollsToKeepTheCaretVisible(t *testing.T) {
 		if !strings.Contains(drawn, "▏") {
 			t.Errorf("caret at %d drew no caret: %q", at, drawn)
 		}
+	}
+}
+
+// /clear empties the screen. Finished goals come off the list; one that is
+// still running, or that needs a person, stays, because hiding live work would
+// be a way to lose it.
+func TestClearPutsFinishedGoalsAwayAndKeepsLiveOnes(t *testing.T) {
+	old := time.Now().Add(-time.Hour)
+	st := web.Status{Threads: []web.ThreadView{
+		{ID: "done", Title: "Finished", State: "done", Created: old},
+		{ID: "live", Title: "Running", State: "working", Created: old},
+		{ID: "stuck", Title: "Stuck", State: "needs you", Created: old},
+	}}
+	m := loaded(t, &fakeSource{status: st}).(model)
+	if got := len(m.threads()); got != 3 {
+		t.Fatalf("%d goals before the clear, want 3", got)
+	}
+
+	m, _ = m.runCommandLine("/clear")
+
+	left := m.threads()
+	if len(left) != 2 {
+		t.Fatalf("%d goals after the clear, want 2", len(left))
+	}
+	for _, thread := range left {
+		if thread.ID == "done" {
+			t.Error("a finished goal survived the clear")
+		}
+	}
+	if !strings.Contains(m.flash, "1 finished goal") {
+		t.Errorf("flash = %q, want it to say what was put away", m.flash)
+	}
+}
+
+// /clear is a view operation: it must not touch the snapshot, so the project's
+// tickets, lessons and spending are all still there afterwards.
+func TestClearLeavesTheProjectAlone(t *testing.T) {
+	st := sample()
+	m := loaded(t, &fakeSource{status: st}).(model)
+	before := len(m.status.Threads)
+
+	m, _ = m.runCommandLine("/clear")
+
+	if got := len(m.status.Threads); got != before {
+		t.Errorf("the snapshot lost goals: %d, was %d", got, before)
+	}
+	if m.prompt != "" || m.cursor != 0 {
+		t.Errorf("the prompt survived the clear: %q at %d", m.prompt, m.cursor)
+	}
+	if m.details || m.invite != "" || m.swarmProject != "" {
+		t.Error("the screen kept state that a fresh start should not have")
+	}
+}
+
+// A goal with no recorded start time cannot be shown to have come before the
+// clear, so it stays rather than disappearing on a guess.
+func TestClearKeepsGoalsWithNoStartTime(t *testing.T) {
+	st := web.Status{Threads: []web.ThreadView{
+		{ID: "unknown", Title: "No date", State: "done"},
+	}}
+	m := loaded(t, &fakeSource{status: st}).(model)
+	m, _ = m.runCommandLine("/clear")
+	if got := len(m.threads()); got != 1 {
+		t.Errorf("%d goals left, want the undated one kept", got)
 	}
 }

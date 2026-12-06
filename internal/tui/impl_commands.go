@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -104,14 +105,46 @@ func (m model) runCommandLine(line string) (model, tea.Cmd) {
 		return m.setFont(rest)
 
 	case "clear":
-		m.prompt, m.cursor, m.pop = "", 0, popover{}
-		return m, nil
+		return m.clearWorkspace()
 
 	case "quit":
 		return m, tea.Quit
 	}
 
 	m.flash, m.flashOK = "There is no /"+name+" command.", false
+	return m, nil
+}
+
+// clearWorkspace empties the screen so it reads as a fresh start. It is a
+// view operation, not a delete: the tickets, the lessons, the spending and the
+// git history are all untouched, and a restart brings the finished goals back.
+//
+// Only finished goals come off the list. One that is still running, or that
+// needs a person, stays visible, because hiding live work would be a way to
+// lose it. That is also why the flash line says how many were put away rather
+// than claiming the workspace is empty when it is not.
+func (m model) clearWorkspace() (model, tea.Cmd) {
+	before := len(m.threads())
+
+	m.prompt, m.cursor, m.pop = "", 0, popover{}
+	m.starter, m.thread = -1, 0
+	m.flash, m.flashRaw, m.flashOK = "", "", false
+	m.details, m.invite = false, ""
+	m.swarmProject = ""
+	m.replaySpeed, m.replayAt, m.replayLast = 0, time.Time{}, time.Time{}
+	m.diffs = nil
+	m.clearedAt = time.Now()
+
+	hidden := before - len(m.threads())
+	switch {
+	case before == 0:
+		m.flash, m.flashOK = "The workspace is already empty.", true
+	case hidden == 0:
+		m.flash, m.flashOK = "Cleared the screen. Nothing finished to put away.", true
+	default:
+		m.flash, m.flashOK = "Cleared "+plural(hidden, "finished goal")+
+			". Anything still running stays on screen.", true
+	}
 	return m, nil
 }
 
