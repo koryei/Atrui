@@ -13,6 +13,7 @@ import (
 
 	"github.com/koryei/atrui/internal/bus"
 	"github.com/koryei/atrui/internal/notify"
+	"github.com/koryei/atrui/internal/tui"
 )
 
 // The running log in Discord: the same plain sentences the workspace shows,
@@ -98,6 +99,7 @@ func logLine(ev bus.Event, titleOf func(ticket string) string) (logEntry, bool) 
 type logTally struct {
 	merged  int
 	failed  int
+	planned int // how many tasks the planner put on the list
 	working map[string]bool
 	spent   float64
 	started time.Time
@@ -110,6 +112,12 @@ func (t *logTally) take(ev bus.Event) {
 		t.working = map[string]bool{}
 	}
 	switch ev.Type {
+	case bus.EventGoalPlanned:
+		// Every goal adds its tasks to the list, so the bar counts the whole
+		// run rather than only the goal that was planned last.
+		if n := dataInt(ev, "tasks"); n > 0 {
+			t.planned += n
+		}
 	case bus.EventTicketStarted:
 		if ev.Ticket != "" {
 			t.working[ev.Ticket] = true
@@ -130,13 +138,16 @@ func (t *logTally) take(ev bus.Event) {
 	}
 }
 
-// footer is the quiet line under the lines: what has finished, what is still
-// going, what needs a person, what it cost and how long it has been running.
-// Only the parts that are true are shown, so a fresh run does not open with a
-// row of zeroes.
+// footer is the quiet line under the lines: how far the run has got, what is
+// still going, what needs a person, what it cost and how long it has been
+// running. Only the parts that are true are shown, so a fresh run does not open
+// with a row of zeroes.
 func (t *logTally) footer() string {
 	var parts []string
-	if t.merged > 0 {
+	if bar := t.progressBar(); bar != "" {
+		parts = append(parts, bar)
+	} else if t.merged > 0 {
+		// Without a plan to measure against, the count is all there is.
 		parts = append(parts, fmt.Sprintf("✓ %d done", t.merged))
 	}
 	if n := len(t.working); n > 0 {
@@ -154,6 +165,21 @@ func (t *logTally) footer() string {
 		}
 	}
 	return strings.Join(parts, " · ")
+}
+
+// progressBar draws how much of the planned list is settled — committed or
+// given up on — as ten cells and a count. It is empty until the planner has
+// said how many tasks there are, because a bar with no total is a lie.
+func (t *logTally) progressBar() string {
+	if t.planned <= 0 {
+		return ""
+	}
+	done := min(t.merged+t.failed, t.planned)
+	const cells = 10
+	filled := (done*cells + t.planned/2) / t.planned // rounded, so it never lags
+	filled = min(max(filled, 0), cells)
+	return strings.Repeat("▰", filled) + strings.Repeat("▱", cells-filled) +
+		fmt.Sprintf(" %d/%d", done, t.planned)
 }
 
 // activityLog collects lines and sends them in cards. Only its own goroutine
@@ -362,16 +388,18 @@ func cardColour(entries []logEntry) string {
 	return colour
 }
 
-// openingCard is the first thing in the channel: what is being watched, when
-// it started, and what the symbols mean.
+// openingCard is the first thing in the channel: the wordmark, what is being
+// watched, when it started, and what the symbols mean. The wordmark is set in
+// the same block letters the terminal screen opens with, so the channel and
+// the screen look like one program.
 func openingCard(names []string, at time.Time) notify.LogCard {
 	watched := "this project"
 	if len(names) > 0 {
 		watched = "**" + strings.Join(names, "**, **") + "**"
 	}
 	return notify.LogCard{
-		Title: "Atrui is running",
-		Description: "Watching " + watched + ".\n\n" +
+		Description: "```\n" + tui.Banner("ATRUI") + "\n```\n\n" +
+			"Watching " + watched + ".\n\n" +
 			"● planning   ▸ building   ✓ committed   ✗ needs you",
 		Colour: notify.ColourAmber,
 		Fields: []notify.LogField{
@@ -387,12 +415,14 @@ func openingCard(names []string, at time.Time) notify.LogCard {
 // thing worth scrolling back for.
 func (l *activityLog) closingCard() notify.LogCard {
 	card := notify.LogCard{
-		Title:  "Atrui stopped",
-		Colour: notify.ColourEmerald,
-		Footer: "Start it again with `atrui`.",
-		At:     time.Now(),
+		Title:       "✓ Atrui stopped",
+		Description: l.tally.verdict(),
+		Colour:      notify.ColourEmerald,
+		Footer:      "Start it again with `atrui`.",
+		At:          time.Now(),
 	}
 	if l.tally.failed > 0 {
+		card.Title = "✗ Atrui stopped"
 		card.Colour = notify.ColourCrimson
 	}
 	card.Fields = []notify.LogField{
@@ -406,6 +436,23 @@ func (l *activityLog) closingCard() notify.LogCard {
 		card.Fields = append(card.Fields, notify.LogField{Name: "Ran for", Value: fmt.Sprintf("%dm", int(d.Minutes())), Inline: true})
 	}
 	return card
+}
+
+// verdict is the one sentence the closing card leads with: what the run came
+// to, in the plainest words that are still true.
+func (t *logTally) verdict() string {
+	switch {
+	case t.failed == 1:
+		return "One task still needs you. Scroll up for the first error."
+	case t.failed > 1:
+		return fmt.Sprintf("%d tasks still need you. Scroll up for the first error.", t.failed)
+	case t.merged == 0:
+		return "Nothing was committed this run."
+	case t.planned > 0 && t.merged >= t.planned:
+		return fmt.Sprintf("Everything on the list is done: %s committed.", plural(t.merged, "task"))
+	default:
+		return fmt.Sprintf("%s committed.", plural(t.merged, "task"))
+	}
 }
 
 // discordTime is a moment in Discord's own timestamp syntax, which every

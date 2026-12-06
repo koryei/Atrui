@@ -111,12 +111,13 @@ func TestDiscordLogPostsTheRunToTheWebhook(t *testing.T) {
 
 	all := strings.Join(titles, "\n") + "\n" + strings.Join(descriptions, "\n") + "\n" + strings.Join(footers, "\n")
 	for _, want := range []string{
-		"Atrui is running", // the run opens with a card
-		"Atrui stopped",    // and closes with one
+		"█████╗ ████████╗██████╗ ██╗   ██╗██╗", // the run opens with the wordmark
+		"Watching this project.",
+		"✗ Atrui stopped", // and closes with a card that says how it went
+		"One task still needs you.",
 		"✓ Tests passed • Committed “Add retries”",
 		"[hidden]",      // the key is blanked
-		"✓ 1 done",      // the footer counts what finished
-		"✗ 1 needs you", // and what needs a person
+		"✗ 1 needs you", // the footer counts what needs a person
 		"$0.42 today",   // and what it cost
 	} {
 		if !strings.Contains(all, want) {
@@ -199,11 +200,13 @@ func TestAFinishedTicketStopsCountingAsWorking(t *testing.T) {
 }
 
 // The opening card names what is being watched and says what the symbols mean,
-// so a person who joins the channel later can read it.
+// so a person who joins the channel later can read it. It opens with the same
+// block letters the terminal screen does, so the channel and the screen look
+// like one program.
 func TestTheOpeningCardExplainsTheSymbols(t *testing.T) {
 	card := openingCard([]string{"remy", "atrui"}, time.Unix(1_700_000_000, 0))
-	if card.Title != "Atrui is running" {
-		t.Errorf("title = %q", card.Title)
+	if !strings.HasPrefix(card.Description, "```\n") {
+		t.Errorf("the wordmark is not in a code block: %s", card.Description)
 	}
 	for _, want := range []string{"**remy**", "**atrui**", "● planning", "▸ building", "✓ committed", "✗ needs you"} {
 		if !strings.Contains(card.Description, want) {
@@ -224,9 +227,81 @@ func TestTheClosingCardIsCrimsonWhenSomethingNeedsAPerson(t *testing.T) {
 	if clean.Colour != notify.ColourEmerald {
 		t.Errorf("a clean run closed %s", clean.Colour)
 	}
+	if !strings.HasPrefix(clean.Title, "✓") {
+		t.Errorf("a clean run closed with the title %q", clean.Title)
+	}
 	blocked := (&activityLog{tally: logTally{merged: 2, failed: 1, started: time.Now()}}).closingCard()
 	if blocked.Colour != notify.ColourCrimson {
 		t.Errorf("a blocked run closed %s", blocked.Colour)
+	}
+	if !strings.HasPrefix(blocked.Title, "✗") {
+		t.Errorf("a blocked run closed with the title %q", blocked.Title)
+	}
+}
+
+// The closing card leads with one plain sentence saying what the run came to,
+// so a person who only reads the last message still knows where they stand.
+func TestTheClosingCardSaysWhatTheRunCameTo(t *testing.T) {
+	cases := []struct {
+		name  string
+		tally logTally
+		want  string
+	}{
+		{"nothing happened", logTally{}, "Nothing was committed this run."},
+		{"one task blocked", logTally{merged: 2, failed: 1}, "One task still needs you."},
+		{"several blocked", logTally{merged: 2, failed: 3}, "3 tasks still need you."},
+		{"the whole list", logTally{merged: 4, planned: 4}, "Everything on the list is done: 4 tasks committed."},
+		{"part of the list", logTally{merged: 2, planned: 5}, "2 tasks committed."},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := c.tally.verdict(); !strings.Contains(got, c.want) {
+				t.Errorf("verdict = %q, want it to say %q", got, c.want)
+			}
+		})
+	}
+}
+
+// The footer draws how far the run has got as a bar, so a glance at the channel
+// says whether it is nearly over. A bar with no total would be a lie, so there
+// is none until the planner has said how many tasks there are.
+func TestTheFooterDrawsHowFarTheRunHasGot(t *testing.T) {
+	if got := (&logTally{merged: 3}).progressBar(); got != "" {
+		t.Errorf("a tally with no plan drew %q", got)
+	}
+	cases := []struct {
+		name  string
+		tally logTally
+		want  string
+	}{
+		{"nothing yet", logTally{planned: 10}, "▱▱▱▱▱▱▱▱▱▱ 0/10"},
+		{"half", logTally{planned: 10, merged: 5}, "▰▰▰▰▰▱▱▱▱▱ 5/10"},
+		{"nearly there", logTally{planned: 10, merged: 9}, "▰▰▰▰▰▰▰▰▰▱ 9/10"},
+		{"all done", logTally{planned: 4, merged: 4}, "▰▰▰▰▰▰▰▰▰▰ 4/4"},
+		// A task given up on is settled too, so the bar still fills.
+		{"one given up on", logTally{planned: 2, merged: 1, failed: 1}, "▰▰▰▰▰▰▰▰▰▰ 2/2"},
+		// More settled than planned cannot happen, but a bar must never
+		// overflow if it does.
+		{"over the total", logTally{planned: 2, merged: 5}, "▰▰▰▰▰▰▰▰▰▰ 2/2"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := c.tally.progressBar(); got != c.want {
+				t.Errorf("bar = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+// The bar replaces the plain count of finished work rather than repeating it,
+// because the two say the same thing.
+func TestTheBarReplacesTheFinishedCount(t *testing.T) {
+	got := (&logTally{planned: 4, merged: 2}).footer()
+	if strings.Contains(got, "✓ 2 done") {
+		t.Errorf("the footer repeats the count the bar already shows: %q", got)
+	}
+	if !strings.Contains(got, "2/4") {
+		t.Errorf("the footer lacks the bar: %q", got)
 	}
 }
 
