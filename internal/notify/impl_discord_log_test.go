@@ -30,7 +30,7 @@ func TestACardBecomesAnEmbed(t *testing.T) {
 	if got, _ := embed["color"].(int); got != 0x10B981 {
 		t.Errorf("colour = %#x, want emerald", got)
 	}
-	if got, _ := embed["timestamp"].(string); got != "2026-12-06T14:35:00Z" {
+	if got, _ := embed["timestamp"].(string); got != "2026-12-06T14:35:00.000Z" {
 		t.Errorf("timestamp = %q", got)
 	}
 	footer, _ := embed["footer"].(map[string]any)
@@ -238,5 +238,26 @@ func TestTheCardDoesNotRepeatTheWebhookName(t *testing.T) {
 	embed := discordEmbed(LogCard{Title: "remy · working"})
 	if author, ok := embed["author"]; ok {
 		t.Errorf("the card carries an author block: %v", author)
+	}
+}
+
+// Discord documents the embed timestamp as yyyy-mm-ddThh:mm:ss.msZ. Discord
+// itself accepts a time without milliseconds, but stricter validators do not:
+// Discohook rejects such a card as "must be date in ISO 8601 format". The
+// milliseconds are always written, and the zone is always Z.
+func TestTheTimestampIsInDiscordsDocumentedShape(t *testing.T) {
+	at := time.Date(2026, 12, 6, 14, 35, 0, 0, time.UTC)
+	embed := discordEmbed(LogCard{Title: "remy", At: at})
+	got, _ := embed["timestamp"].(string)
+	if got != "2026-12-06T14:35:00.000Z" {
+		t.Fatalf("timestamp = %q, want 2026-12-06T14:35:00.000Z", got)
+	}
+	if _, err := time.Parse(time.RFC3339, got); err != nil {
+		t.Errorf("the timestamp does not parse as RFC 3339: %v", err)
+	}
+	// A time in another zone is converted, so the trailing Z is always true.
+	elsewhere := time.Date(2026, 12, 6, 9, 35, 0, 0, time.FixedZone("EST", -5*60*60))
+	if got, _ := discordEmbed(LogCard{At: elsewhere})["timestamp"].(string); got != "2026-12-06T14:35:00.000Z" {
+		t.Errorf("a non-UTC time became %q, want the same moment in UTC", got)
 	}
 }
