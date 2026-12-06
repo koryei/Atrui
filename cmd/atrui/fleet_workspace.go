@@ -322,7 +322,12 @@ func (sw *fleet) announceReferences(run *projectRun, thread string, refs []refer
 const (
 	planReferenceBytes = 40 << 10
 	taskReferenceBytes = 8 << 10
-	projectFilesShown  = 80
+	// projectFilesShown is how many of the project's real paths the planner is
+	// given. It is generous on purpose: a planner that cannot see the file it
+	// should change invents a path, and a task whose files do not exist writes
+	// nothing. Four hundred paths is a few thousand tokens and covers the
+	// folders a goal usually touches.
+	projectFilesShown = 400
 )
 
 // planningInput builds what the planner reads (the goal, the project's files,
@@ -330,12 +335,10 @@ const (
 func planningInput(ctx context.Context, run *projectRun, goal string, refs []reference) (string, ticketDefaults) {
 	var b strings.Builder
 	b.WriteString("Goal: " + goal + "\n")
-	if listing, err := run.orch.run(ctx, "git", "ls-files"); err == nil && strings.TrimSpace(listing) != "" {
-		lines := strings.Split(strings.TrimSpace(listing), "\n")
-		if len(lines) > projectFilesShown {
-			lines = append(lines[:projectFilesShown], "… and more")
+	if listing, err := run.orch.run(ctx, "git", "ls-files"); err == nil {
+		if section := fileListForPlanner(listing); section != "" {
+			b.WriteString(section)
 		}
-		b.WriteString("\nFiles already in the project:\n" + strings.Join(lines, "\n") + "\n")
 	}
 	if len(refs) > 0 {
 		b.WriteString("\nAttached reference material:\n" + describeReferences(refs, planReferenceBytes))
@@ -346,6 +349,27 @@ func planningInput(ctx context.Context, run *projectRun, goal string, refs []ref
 		description += "\n\nReference material the person attached:\n" + describeReferences(refs, taskReferenceBytes)
 	}
 	return b.String(), ticketDefaults{Description: description, AcceptanceCmd: projectCheck(run.dir)}
+}
+
+// fileListForPlanner turns `git ls-files` output into the section of the
+// planner's question that lists the project's real paths, or "" when the
+// project has no files yet.
+//
+// The list is capped at projectFilesShown so a huge repository cannot crowd out
+// the goal itself, and the cap is stated rather than hidden: a planner that
+// knows the list is partial will reuse a path it can see instead of inventing
+// one it cannot.
+func fileListForPlanner(listing string) string {
+	trimmed := strings.TrimSpace(listing)
+	if trimmed == "" {
+		return ""
+	}
+	lines := strings.Split(trimmed, "\n")
+	total := len(lines)
+	if total > projectFilesShown {
+		lines = append(lines[:projectFilesShown], fmt.Sprintf("… and %d more files", total-projectFilesShown))
+	}
+	return "\nFiles already in the project (the real paths, copy them exactly):\n" + strings.Join(lines, "\n") + "\n"
 }
 
 // owner is the name shown for the person at this computer.
