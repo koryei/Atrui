@@ -6,7 +6,9 @@ binary so the screen never reads from disk to draw its own name.
 
 They were fetched from the font set that ascii-magic.com's text-to-ascii page
 serves (`https://pub-76499eb758d942ca8ea20206de006180.r2.dev/text-to-ascii/fonts/`),
-which is the same collection as the original FIGlet distribution.
+which is the same collection as the original FIGlet distribution. `Graffiti.flf`
+came from the same collection as shipped with pyfiglet, which mirrors the
+original FIGlet distribution.
 
 | File | Font | Author |
 | --- | --- | --- |
@@ -17,6 +19,7 @@ which is the same collection as the original FIGlet distribution.
 | `Block.flf` | Block | Glenn Chappell, 4/93 |
 | `Doom.flf` | Doom | Frans P. de Vries, 18 Jun 1996 |
 | `Ghost.flf` | Ghost | myflix, 2004 |
+| `Graffiti.flf` | Graffiti | Leigh Purdie & Tim Maggio, 5 Mar 1994 |
 | `Mini.flf` | Mini | Glenn Chappell, 4/93 |
 | `Small.flf` | Small | Glenn Chappell, 4/93 |
 | `Star_Wars.flf` | Star Wars | Ryan Youck, 25 Dec 1994 |
