@@ -267,7 +267,7 @@ func TestAgentRunToleratesAnAgentThatAlreadyExists(t *testing.T) {
 	f := newFakeAgentRun(t)
 	// The agent is already there from an earlier session (the fake knows it
 	// under the id it was asked for), so creating it again answers 409.
-	known := definitionFor("particle/particle-1").ID
+	known := definitionFor("particle/particle-1", testKey).ID
 	f.agents[known], f.agentAskedFor[known] = true, known
 
 	res := mustRun(t, quickAdapter(), agentRunRequest(f, newRunMeter(t, 5), ticketFolder(t)))
@@ -645,6 +645,34 @@ func TestAgentRunDoesNotStartWhenTheDayHasLessThanTheMinimumLeft(t *testing.T) {
 	f.snapshot(func() {
 		if len(f.runBodies) != 0 {
 			t.Errorf("%d run(s) were started with too little budget", len(f.runBodies))
+		}
+	})
+}
+
+// Every account must get an agent of its own. Agent ids are unique across the
+// whole service while each workspace sees only its own agents, so a shared id
+// works for the first account and is "not found" for every other one.
+func TestAgentRunGivesEveryAccountItsOwnAgent(t *testing.T) {
+	f := newFakeAgentRun(t)
+	adapter := quickAdapter()
+
+	for _, key := range []string{testKey, "ar_live_second_account"} {
+		req := agentRunRequest(f, newRunMeter(t, 5), ticketFolder(t))
+		req.APIKey = key
+
+		if res := mustRun(t, adapter, req); !res.Success {
+			t.Fatalf("the account with key %q could not run: %s", key, res.Summary)
+		}
+	}
+
+	f.snapshot(func() {
+		if len(f.agents) != 2 {
+			t.Errorf("%d agents were made, want one for each account", len(f.agents))
+		}
+		for id := range f.agents {
+			if strings.Contains(id, testKey) || strings.Contains(id, "second_account") {
+				t.Errorf("agent id %q contains the key itself", id)
+			}
 		}
 	})
 }
