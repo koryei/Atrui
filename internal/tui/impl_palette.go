@@ -304,7 +304,7 @@ func popoverBox(body string, width int) string {
 		Background(panel).
 		Padding(0, 1).
 		Width(max(width-2, 4)).
-		Render(body)
+		Render(fill(panel, body))
 }
 
 // fileKind is the short word for a file's type, from its extension.
