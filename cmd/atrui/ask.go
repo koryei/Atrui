@@ -54,7 +54,14 @@ func (o *orchestrator) sliceGoal(ctx context.Context, thread, question string, d
 const sliceInstructions = `You are the orchestrator. Cut the goal into small tickets, each touching one or two files.
 Use the project's existing files and folders where they fit, and any attached reference material.
 Reply with one line per ticket and nothing else: NEW_TICKET: <title> | <file1,file2>
-Put interface files first, so workers can build on them.` + "\n" + provableRule
+Put interface files first, so workers can build on them.
+
+Every ticket must name the exact files it will change, copied from the file list you were given.
+A ticket whose files do not exist yet is fine, but its path must sit in a folder that does exist.
+Never write a ticket that names no file, and never write a vague one such as "Finish remaining features",
+"UI/UX polish", "Improve performance" or "Clean up the code": a worker that is told to polish everything
+changes nothing, and the ticket is thrown away. Say which file, and what changes in it.
+If the goal is broad, cut it into the smallest pieces that each change one real file.` + "\n" + provableRule
 
 // planGoal asks the orchestrator to cut a goal into tasks, like sliceGoal, but
 // returns the tasks instead of queueing them. The caller queues them once the
@@ -166,9 +173,17 @@ func (o *orchestrator) applyAnswerTo(sink func(blackboard.Ticket) error, asker, 
 			kept = append(kept, "(left for a person: "+strings.TrimSpace(title)+")")
 			continue
 		}
+		scope := splitFiles(files)
+		if len(scope) == 0 {
+			// A task with no files cannot write anything: every write would be
+			// outside its scope, so it would run, cost money and be thrown
+			// away. Dropping it here is the cheap version of that.
+			kept = append(kept, "(dropped a task that named no file: "+strings.TrimSpace(title)+")")
+			continue
+		}
 		t := blackboard.Ticket{
 			ID: fmt.Sprintf("%s-%d-%d", asker, i+1, time.Now().Unix()), Title: strings.TrimSpace(title),
-			Role: "dev", FileScope: splitFiles(files), Thread: thread,
+			Role: "dev", FileScope: scope, Thread: thread,
 			Description: defaults.Description, AcceptanceCmd: defaults.AcceptanceCmd,
 		}
 		if err := sink(t); err != nil {

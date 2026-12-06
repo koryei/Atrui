@@ -81,6 +81,28 @@ type Status struct {
 	// one running, and empty when there is nothing to offer. The screen shows
 	// a quiet note when it is set.
 	UpdateAvailable string `json:"update_available,omitempty"`
+
+	// Recovery is set when a goal could not start because the project's own
+	// tests already fail. It carries the two ways out, so the screen can offer
+	// them as a choice instead of telling a person to edit a file by hand.
+	Recovery *RecoveryView `json:"recovery,omitempty"`
+}
+
+// RecoveryView is a goal that could not start because the project's tests
+// already fail, and the two ways out of it.
+type RecoveryView struct {
+	// Goal is the goal that did not start, and Project the project it was for.
+	Goal    string `json:"goal"`
+	Project string `json:"project"`
+	// Message is the one plain sentence the feed already shows.
+	Message string `json:"message"`
+	// Detail is the end of what the failing tests printed, so a person can see
+	// what actually broke.
+	Detail string `json:"detail,omitempty"`
+	// BuildCmd is the quicker check that can stand in for the failing tests.
+	// It is empty when Atrui could not work one out, and the screen then offers
+	// only the repair.
+	BuildCmd string `json:"build_cmd,omitempty"`
 }
 
 // SwarmView is the live swarm theater: the agents at work (and any that
@@ -255,6 +277,9 @@ type ProviderView struct {
 // ProjectView is one project's line in the dashboard.
 type ProjectView struct {
 	Name string `json:"name"`
+	// Path is the project's folder, so a switcher can tell two projects with
+	// similar names apart.
+	Path string `json:"path,omitempty"`
 	// Purpose is one line on what the project is for, and Stack what it is
 	// built with, both read from the project's own files (see internal/profile).
 	Purpose        string  `json:"purpose,omitempty"`

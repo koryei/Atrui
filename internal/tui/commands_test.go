@@ -109,10 +109,12 @@ func TestTheMenuOffersExactlyTheEightActions(t *testing.T) {
 	}
 }
 
-func TestChoosingProjectsOpensTheProjectsView(t *testing.T) {
+// /projects opens the switcher rather than the Projects view, because
+// switching is a thing you do in the middle of something else.
+func TestChoosingProjectsOpensTheSwitcher(t *testing.T) {
 	m, _ := runLine(t, &fakeSource{status: sample()}, "/projects")
-	if got := state(m).view; got != viewProjects {
-		t.Errorf("view = %v, want the projects view", got)
+	if got := state(m).pop.kind; got != popoverProjects {
+		t.Errorf("popover = %v, want the project switcher", got)
 	}
 }
 
@@ -128,7 +130,7 @@ func TestNewSendsAGoal(t *testing.T) {
 	got := src.(*fakeSource).submitted
 	// Two projects are registered, so the goal names the one being looked at
 	// rather than landing wherever the daemon happens to be.
-	if len(got) != 1 || got[0] != "goal @shop add a logout button" {
+	if len(got) != 1 || got[0] != "say @shop add a logout button" {
 		t.Fatalf("submitted = %q", got)
 	}
 }
@@ -234,13 +236,13 @@ func TestAnUnknownCommandSaysSo(t *testing.T) {
 // to relearn them.
 func TestTheOldNamesStillWork(t *testing.T) {
 	_, src := runLine(t, &fakeSource{status: sample()}, "/goal add a logout button")
-	if got := src.(*fakeSource).submitted; len(got) != 1 || got[0] != "goal @shop add a logout button" {
+	if got := src.(*fakeSource).submitted; len(got) != 1 || got[0] != "say @shop add a logout button" {
 		t.Fatalf("submitted = %q", got)
 	}
 
 	m, _ := runLine(t, &fakeSource{status: sample()}, "/project")
-	if got := state(m).view; got != viewProjects {
-		t.Errorf("/project opened %v, want the projects view", got)
+	if got := state(m).pop.kind; got != popoverProjects {
+		t.Errorf("/project opened %v, want the project switcher", got)
 	}
 }
 
@@ -249,7 +251,7 @@ func TestTheOldNamesStillWork(t *testing.T) {
 func TestACommandIsNeverSentAsAGoal(t *testing.T) {
 	_, src := runLine(t, &fakeSource{status: sample()}, "/connect")
 	for _, command := range src.(*fakeSource).submitted {
-		if strings.HasPrefix(command, "goal ") {
+		if strings.HasPrefix(command, "goal ") || strings.HasPrefix(command, "say ") {
 			t.Errorf("a command was sent as a goal: %q", command)
 		}
 	}

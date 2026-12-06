@@ -29,6 +29,8 @@ const (
 	popoverNone popoverKind = iota
 	popoverFiles
 	popoverCommands
+	popoverProjects
+	popoverRecovery
 )
 
 // popover is the open menu: which one, what has been typed after the trigger,
@@ -42,6 +44,14 @@ type popover struct {
 	// typing /. A standalone menu is not derived from the prompt, so it stays
 	// open while its own filter is typed and closes only on a choice or esc.
 	standalone bool
+
+	// The project switcher's add form: adding is true while it is collecting a
+	// new project, addField is which of the two fields is being typed in, and
+	// addPath and addBudget are what has been typed so far.
+	adding    bool
+	addField  int
+	addPath   string
+	addBudget string
 }
 
 // popoverItem is one row of a popover.
@@ -127,6 +137,10 @@ func (m model) popoverItems() []popoverItem {
 		return m.fileItems()
 	case popoverCommands:
 		return commandItems(m.pop.query)
+	case popoverProjects:
+		return m.projectItems()
+	case popoverRecovery:
+		return m.recoveryItems()
 	}
 	return nil
 }
@@ -191,6 +205,16 @@ func commandItems(query string) []popoverItem {
 // onPopoverKey handles the keys the open popover takes. It reports whether it
 // used the key, so the workspace can carry on with the rest.
 func (m model) onPopoverKey(k tea.KeyMsg) (model, tea.Cmd, bool) {
+	// The switcher's add form takes every key while it is open, because its
+	// two fields are free text.
+	if m.pop.kind == popoverProjects && m.pop.adding {
+		return m.onAddProjectKey(k)
+	}
+	// n starts the add form from the switcher, which is the one key the
+	// switcher adds to the usual menu keys.
+	if m.pop.kind == popoverProjects && k.Type == tea.KeyRunes && string(k.Runes) == "n" {
+		return m.startAddProject(), nil, true
+	}
 	items := m.popoverItems()
 	switch k.Type {
 	case tea.KeyUp:
@@ -213,6 +237,9 @@ func (m model) onPopoverKey(k tea.KeyMsg) (model, tea.Cmd, bool) {
 		}
 		return m.insertPopover(picked), nil, true
 	case tea.KeyEsc:
+		if m.pop.kind == popoverRecovery {
+			return m.dismissRecovery(), nil, true
+		}
 		m.pop = popover{}
 		return m, nil, true
 	}
@@ -239,6 +266,15 @@ func (m model) popoverView(width int) string { return m.popoverViewRows(width, p
 func (m model) popoverViewRows(width, rowLimit int) string {
 	if m.pop.kind == popoverNone {
 		return ""
+	}
+	if m.pop.kind == popoverProjects {
+		if m.pop.adding {
+			return m.addProjectView(width)
+		}
+		return m.projectSwitcherView(width, rowLimit)
+	}
+	if m.pop.kind == popoverRecovery {
+		return m.recoveryView(width)
 	}
 	items := m.popoverItems()
 	title := "Files"
@@ -271,6 +307,8 @@ func (m model) emptyPopover() string {
 	switch {
 	case m.pop.kind == popoverCommands:
 		return "No command matches that."
+	case m.pop.kind == popoverProjects:
+		return "No project matches that. Press n to add one."
 	case m.filesErr != nil:
 		return "This source cannot list files. Type the path instead."
 	case !m.filesAsked:

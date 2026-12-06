@@ -48,6 +48,13 @@ type fleet struct {
 	timeline kpi.Timeline
 	// ipc watches how fast the daemon's own socket answers.
 	ipc *bus.LatencyMonitor
+	// recoveries are goals that could not start because the project's own
+	// tests already fail, waiting for a person to choose a way out.
+	recoveries recoveryBook
+	// gates holds a per-goal check that stands in for the project's usual one,
+	// used while a repair goal fixes tests that are already broken.
+	gateMu sync.Mutex
+	gates  map[string]string
 }
 
 // projectsToRun lists the projects of this daemon: the registered ones, or
@@ -99,7 +106,14 @@ func newFleet(primary *app, list []projects.Project, cfg orchestratorConfig, b b
 		pc := cfg
 		pc.pass7 = projectSettings(p, pa, cache, accounts, stage)
 		pc.Bus, pc.SocketPath = b, sock
-		sw.runs = append(sw.runs, &projectRun{name: p.Name, dir: p.Path, orch: newOrchestrator(pa, pc), contracts: cache})
+		run := &projectRun{name: p.Name, dir: p.Path, orch: newOrchestrator(pa, pc), contracts: cache}
+		// A question asked from a chat channel is answered about the project
+		// it was asked in, the same way the terminal answers it.
+		name := p.Name
+		run.orch.chat = func(ctx context.Context, text string) (string, bool, error) {
+			return sw.converse(ctx, name, text)
+		}
+		sw.runs = append(sw.runs, run)
 	}
 	return sw, nil
 }
@@ -150,6 +164,7 @@ func projectSettings(p projects.Project, a *app, cache contract.Cache, accounts,
 func (sw *fleet) run(ctx context.Context, sock string) error {
 	sw.ctx = ctx
 	d := newDaemon(sw.bus)
+	d.fleet = sw
 	for _, r := range sw.runs {
 		d.add(r)
 	}

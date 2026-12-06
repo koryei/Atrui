@@ -27,13 +27,19 @@ func (sw *fleet) Status(ctx context.Context) (web.Status, error) {
 	status.KPIs = sw.kpiView(time.Now())
 	status.IPC = ipcView(sw.ipc)
 	status.UpdateAvailable = updateAvailable()
+	// A goal that could not start because the project's tests already fail is
+	// offered as a choice, so nobody has to edit a file by hand to get going.
+	if offer := sw.recoveries.newest(); offer != nil {
+		view := offer.view()
+		status.Recovery = &view
+	}
 	return status, nil
 }
 
 func (sw *fleet) projectViews() []web.ProjectView {
 	var views []web.ProjectView
 	for _, r := range sw.runs {
-		v := web.ProjectView{Name: r.name, Mode: "standard", DailyBudgetUSD: 0}
+		v := web.ProjectView{Name: r.name, Path: r.dir, Mode: "standard", DailyBudgetUSD: 0}
 		if r.orch.cfg.Moonshot {
 			v.Mode = "moonshot"
 		}

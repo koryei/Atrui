@@ -75,6 +75,14 @@ type Differ interface {
 	Diff(ctx context.Context, commit string) (string, error)
 }
 
+// Starter is an optional extra for a Source: the project the screen should
+// open on. A screen attached to a daemon that is already running uses it to
+// show the project whose folder it was started in, instead of whichever
+// project happens to come first. An empty name means "no preference".
+type Starter interface {
+	StartProject() string
+}
+
 // Rollbacker is an optional extra for a Source: undo every commit a goal made.
 // The undo is a new commit rather than a rewrite, so the work stays in the
 // history and can be brought back. Without it /rollback says so and does

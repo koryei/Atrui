@@ -50,6 +50,24 @@ func detectedCheck(dir string) string {
 	return ""
 }
 
+// buildCheck is the quicker command that proves the project still holds
+// together, used when its own tests already fail and a person chooses to carry
+// on with a build check for one goal. It returns "" when Atrui cannot work one
+// out, and the choice is then not offered at all.
+//
+// It starts from the build command the QA step already uses, so the two can
+// never disagree about how a project is built, and adds the one case QA does
+// not need: a TypeScript project with no build script still has a type check.
+func buildCheck(dir string) string {
+	if command := projectBuild(dir); command != "" {
+		return command
+	}
+	if exists(filepath.Join(dir, "tsconfig.json")) {
+		return "npx tsc --noEmit"
+	}
+	return ""
+}
+
 // nodeManager is the package manager a JavaScript project uses, told by which
 // lockfile it keeps. A project with none is treated as an npm project.
 func nodeManager(dir string) string {

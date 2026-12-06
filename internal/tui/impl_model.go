@@ -63,6 +63,9 @@ type (
 		text  string
 		err   error
 		share bool // the text is an invite link
+		// reply is true when the text is the orchestrator answering, which is
+		// drawn as a card above the prompt rather than a one-line flash.
+		reply bool
 	}
 	connectDoneMsg struct{ err error }
 	updateDoneMsg  struct{ err error }
@@ -93,7 +96,11 @@ type model struct {
 	// starter is the picked way to start on the home canvas, or -1 for none.
 	starter int
 	// active names the project new goals go to ("" until one is chosen).
-	active  string
+	active string
+	// unified shows every project's goals and agents at once, which is what
+	// "All Projects" in the switcher picks. It is separate from active so that
+	// choosing a project later does not have to guess what was meant.
+	unified bool
 	flash   string // the last answer or problem, shown once
 	flashOK bool
 	// flashRaw is the technical text behind a problem. It shows only after
@@ -115,6 +122,16 @@ type model struct {
 	// clearedAt is when /clear last emptied the screen. Goals finished before
 	// it come off the list; nothing is deleted, so a restart brings them back.
 	clearedAt time.Time
+	// recovery is the two-choice card shown when a goal could not start
+	// because the project's tests already fail, and recoverySeen is the goal
+	// whose card has already been answered or dismissed.
+	recovery     *web.RecoveryView
+	recoverySeen string
+
+	// reply is the orchestrator's answer to the last thing typed, drawn as a
+	// card above the prompt. It is cleared as soon as the person types again,
+	// so the screen never fills with old answers.
+	reply []string
 
 	// frame turns the working spinner, and spinning says whether its tick is
 	// running, so an idle screen costs nothing.
@@ -159,6 +176,14 @@ func newModel(src Source) model {
 			}
 		}
 	}
+	// A screen attached to a daemon that is already running opens on the
+	// project whose folder it was started in, rather than on whichever project
+	// comes first.
+	if starter, ok := src.(Starter); ok {
+		if name := starter.StartProject(); name != "" {
+			m.active = name
+		}
+	}
 	return m
 }
 
@@ -179,6 +204,18 @@ func (m model) fetch() tea.Cmd {
 		defer cancel()
 		s, err := m.src.Snapshot(ctx)
 		return snapshotMsg{status: s, err: err, took: time.Since(start)}
+	}
+}
+
+// submitReply sends a line to the orchestrator as conversation. The answer
+// comes back as a card above the prompt rather than a one-line flash, because
+// an answer is usually more than one line.
+func (m model) submitReply(command string) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), commandWait)
+		defer cancel()
+		text, err := m.src.Submit(ctx, command)
+		return commandDoneMsg{text: text, err: err, reply: true}
 	}
 }
 
@@ -251,6 +288,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.status, m.loadErr, m.loaded = msg.status, msg.err, true
 		m.latency = float64(msg.took) / float64(time.Millisecond)
 		m = m.clamp()
+		m = m.offerRecovery()
 		if m.busy() && !m.spinning {
 			m.spinning = true
 			return m, spin()
@@ -296,6 +334,9 @@ func (m model) onCommandDone(msg commandDoneMsg) model {
 	switch {
 	case msg.err != nil:
 		m.flash, m.flashOK = msg.err.Error(), false
+	case msg.reply:
+		m.reply = replyLines(msg.text)
+		m.flash, m.flashOK = "", true
 	case msg.share:
 		m.invite, m.flash, m.flashOK = msg.text, "Invite ready. Copy the link above.", true
 	default:
@@ -308,7 +349,7 @@ func (m model) onCommandDone(msg commandDoneMsg) model {
 func (m model) clamp() model {
 	m.thread = min(max(m.thread, 0), max(len(m.threads())-1, 0))
 	m.project = min(max(m.project, 0), max(len(m.status.Projects)-1, 0))
-	if m.active == "" && len(m.status.Projects) > 0 {
+	if m.active == "" && !m.unified && len(m.status.Projects) > 0 {
 		m.active = m.status.Projects[0].Name
 	}
 	return m
@@ -319,7 +360,7 @@ func (m model) clamp() model {
 func (m model) threads() []web.ThreadView {
 	var out []web.ThreadView
 	for _, t := range m.status.Threads {
-		if len(m.status.Projects) >= 2 && m.active != "" && t.Project != m.active {
+		if !m.unified && len(m.status.Projects) >= 2 && m.active != "" && t.Project != m.active {
 			continue
 		}
 		if m.hiddenByClear(t) {
@@ -385,6 +426,14 @@ func (m model) onKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if k.Type == tea.KeyCtrlK {
 		m.view = viewWorkspace
 		m.pop = popover{kind: popoverCommands, standalone: true}
+		return m, nil
+	}
+	// ctrl+p opens the project switcher from any view, for the same reason:
+	// changing which project you are looking at should not mean leaving the
+	// goal you were watching.
+	if k.Type == tea.KeyCtrlP {
+		m.view = viewWorkspace
+		m.pop = popover{kind: popoverProjects, standalone: true}
 		return m, nil
 	}
 	// An open popover takes tab and the arrows before the views do.
@@ -455,7 +504,7 @@ func (m model) onWorkspaceKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m.sendGoal(line)
 	case tea.KeyEsc:
-		m.prompt, m.cursor, m.flash, m.pop, m.starter = "", 0, "", popover{}, -1
+		m.prompt, m.cursor, m.flash, m.pop, m.starter, m.reply = "", 0, "", popover{}, -1, nil
 	case tea.KeyLeft:
 		m.cursor = max(m.caret()-1, 0)
 	case tea.KeyRight:
@@ -492,7 +541,7 @@ func (m model) onWorkspaceKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m = m.deleteBeforeCaret()
 		m = m.syncPopover()
 	case tea.KeyCtrlU:
-		m.prompt, m.cursor, m.pop = "", 0, popover{}
+		m.prompt, m.cursor, m.pop, m.reply = "", 0, popover{}, nil
 	case tea.KeyCtrlD:
 		m.details = !m.details
 		if m.details {
@@ -514,13 +563,21 @@ func (m model) onWorkspaceKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.pop.query += string(k.Runes)
 			break
 		}
-		// With nothing typed yet, 1, 2, 3 and 4 switch views, as on the others.
+		// With nothing typed yet, 1, 2, 3 and 4 switch views, as on the others,
+		// and [ and ] move between projects. Both only apply to an empty
+		// prompt, so a goal that contains a bracket is still just a goal.
 		if m.prompt == "" && len(k.Runes) == 1 {
+			switch k.Runes[0] {
+			case '[':
+				return m.cycleProject(-1), nil
+			case ']':
+				return m.cycleProject(1), nil
+			}
 			if next, ok := m.switchTo(string(k.Runes)); ok {
 				return next, nil
 			}
 		}
-		m.flash, m.starter = "", -1
+		m.flash, m.starter, m.reply = "", -1, nil
 		m = m.insertAtCaret(string(k.Runes))
 		m = m.syncPopover()
 	}

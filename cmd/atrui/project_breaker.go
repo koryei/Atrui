@@ -67,3 +67,39 @@ func (h *projectHold) release() bool {
 func environmentCause(command string, exitCode int) string {
 	return fmt.Sprintf("%s (exit code %d)", command, exitCode)
 }
+
+// humanPause stops a project's workers because a person asked them to stop.
+//
+// It is kept apart from projectHold, which is Atrui's own decision after the
+// same environment failure twice. The two look the same to a worker — no new
+// task starts — but they mean different things to a person, and the screen says
+// which one happened so nobody wonders why the queue is quiet.
+type humanPause struct {
+	mu     sync.Mutex
+	reason string // set while a person has paused the workers
+}
+
+// pause stops the workers and reports whether they were already stopped.
+func (p *humanPause) pause(reason string) (already bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	already = p.reason != ""
+	p.reason = reason
+	return already
+}
+
+// resume lets the workers carry on, and reports whether they were paused.
+func (p *humanPause) resume() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	was := p.reason != ""
+	p.reason = ""
+	return was
+}
+
+// paused says why the workers are paused, or "" when they are not.
+func (p *humanPause) paused() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.reason
+}

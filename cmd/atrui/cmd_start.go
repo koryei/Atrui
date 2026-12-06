@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/koryei/atrui/internal/bus"
 	"github.com/koryei/atrui/internal/web"
 )
 
@@ -56,6 +57,20 @@ func runStart(args []string, stdout, stderr io.Writer) error {
 		return err
 	} else if warning != "" {
 		fmt.Fprintln(stderr, "warning:", warning)
+	}
+
+	// If an Atrui is already running, this one shows it instead of failing.
+	// Two daemons cannot share the socket, and a person who typed `atrui` in a
+	// second folder wants to see the swarm, not an error about a socket. A
+	// headless run has no screen to attach, so it is left to fail as before.
+	if !*headless && isTerminal(stdout) {
+		if sock, err := bus.DefaultSocketPath(); err == nil {
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			if attached, err := attachToRunning(ctx, sock, *dir, os.Stdin, stdout); attached {
+				return err
+			}
+		}
 	}
 
 	a, err := newApp(*dir, true)

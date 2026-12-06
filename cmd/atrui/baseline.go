@@ -68,7 +68,7 @@ func runBaseline(ctx context.Context, dir, command string) *baselineError {
 	}
 	if ctx.Err() != nil {
 		return &baselineError{
-			Message: fmt.Sprintf("The project's tests (%s) took longer than %d minutes. Give Atrui a faster command: %s", command, int(baselineTimeout.Minutes()), customCheckHint()),
+			Message: fmt.Sprintf("The project's tests (%s) took longer than %d minutes, so nothing was started. Reply 2 to use the build check for this goal instead, or give Atrui a faster command: %s", command, int(baselineTimeout.Minutes()), customCheckHint()),
 			Detail:  detail,
 		}
 	}
@@ -84,7 +84,7 @@ func runBaseline(ctx context.Context, dir, command string) *baselineError {
 		}
 	}
 	return &baselineError{
-		Message: fmt.Sprintf("The project's own tests already fail before any change%s, so no task could pass them and nothing was started. Fix them, or give Atrui a command that passes: %s", lastOutputLine(string(out)), customCheckHint()),
+		Message: fmt.Sprintf("The project's own tests already fail before any change%s, so no task could pass them and nothing was started. Reply 1 to fix the failing tests first, or 2 to use the build check for this goal.", lastOutputLine(string(out))),
 		Detail:  detail,
 	}
 }

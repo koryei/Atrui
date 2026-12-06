@@ -216,14 +216,101 @@ func (t *toolbox) insideRoot(p string) error {
 
 // inScope reports whether rel (slash form, already cleaned) is a file the
 // ticket may change.
+//
+// The scope a planner writes is a guess at which files a change needs, and it
+// is often a little too narrow: a worker asked to change
+// apps/cli/src/commands/convert.ts reasonably also writes the shared
+// apps/cli/src/currency.ts it needs, and the currency.test.ts that proves it.
+// Discarding those writes is how a finished task ends up reporting "0 file(s)
+// written" and nothing to commit, so the money is spent and the work is lost.
+//
+// A file is therefore in scope when any of these hold, and out of scope
+// otherwise:
+//
+//  1. it matches the scope exactly, or sits under a folder in the scope;
+//  2. it is a test file for a file in the scope, wherever it lives;
+//  3. it is in the same folder as a file in the scope (the same package);
+//  4. it is in the folder that holds a file in the scope's folder, which is
+//     where a module keeps the helpers its subfolders share.
+//
+// Protected paths are never in scope, whatever the rules above say: a worker
+// must not be able to reach a secret or Atrui's own state by widening a scope.
 func (t *toolbox) inScope(rel string) bool {
+	if protectedPath(rel) {
+		return false
+	}
 	for _, s := range t.scope {
 		s = path.Clean(strings.ReplaceAll(s, "\\", "/"))
 		if s == "." || s == rel || strings.HasPrefix(rel, s+"/") {
 			return true
 		}
+		if isTestFor(rel, s) {
+			return true
+		}
+		// The two folder rules only apply to a file inside a folder. At the
+		// repository root "the same folder" is the whole repository, which is
+		// not a package and would let a ticket reach anything.
+		dir := path.Dir(s)
+		if dir == "." {
+			continue
+		}
+		if sameFolder(rel, dir) {
+			return true
+		}
+		if parent := path.Dir(dir); parent != "." && sameFolder(rel, parent) {
+			return true
+		}
 	}
 	return false
+}
+
+// protectedPath is true for the paths a worker may never write, however wide
+// its scope: secrets, git's own folder, and Atrui's state.
+func protectedPath(rel string) bool {
+	for _, part := range strings.Split(rel, "/") {
+		switch {
+		case part == ".git", part == ".atrui":
+			return true
+		case strings.HasPrefix(part, ".env"):
+			return true
+		}
+	}
+	return false
+}
+
+// sameFolder is true when rel sits directly in dir.
+func sameFolder(rel, dir string) bool {
+	dir = path.Clean(dir)
+	if dir == "." || dir == "/" {
+		return !strings.Contains(rel, "/")
+	}
+	return path.Dir(rel) == dir
+}
+
+// testMarkers are the ways projects name the tests for a file. Go writes
+// currency_test.go, JavaScript and TypeScript write currency.test.ts or
+// currency.spec.ts, and Python writes test_currency.py.
+var testMarkers = []string{"_test", ".test", ".spec", "_spec", "-test", "-spec"}
+
+// isTestFor is true when rel is a test file for the file scoped. The folder is
+// not compared, because a project may keep its tests beside the code or in a
+// __tests__ folder, and both are the same test.
+func isTestFor(rel, scoped string) bool {
+	stem := strings.TrimSuffix(path.Base(rel), path.Ext(rel))
+	marked := false
+	for _, marker := range testMarkers {
+		if trimmed, ok := strings.CutSuffix(stem, marker); ok {
+			stem, marked = trimmed, true
+			break
+		}
+	}
+	if trimmed, ok := strings.CutPrefix(stem, "test_"); ok {
+		stem, marked = trimmed, true
+	}
+	if !marked || stem == "" {
+		return false
+	}
+	return stem == strings.TrimSuffix(path.Base(scoped), path.Ext(scoped))
 }
 
 func (t *toolbox) listFiles(p string) (string, error) {

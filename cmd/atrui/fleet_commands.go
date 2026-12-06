@@ -21,6 +21,8 @@ func (f *fleet) Submit(ctx context.Context, command string) (string, error) {
 	verb, rest, _ := strings.Cut(strings.TrimSpace(command), " ")
 	rest = strings.TrimSpace(rest)
 	switch verb {
+	case "say":
+		return f.say(ctx, rest)
 	case "goal":
 		return f.goal(ctx, rest)
 	case "share":
@@ -29,8 +31,30 @@ func (f *fleet) Submit(ctx context.Context, command string) (string, error) {
 		return f.budget(rest)
 	case "project":
 		return f.projectCommand(rest)
+	case "recover":
+		return f.recoverCommand(ctx, rest)
 	}
 	return "", fmt.Errorf("unknown command %q; try goal, share, budget or project", verb)
+}
+
+// say is the conversational prompt bar. A typed line is answered, steered or
+// turned into a goal, whichever it is, so a person can ask what is happening
+// without starting a goal called "what is happening".
+//
+// A goal may start with @project to choose which project it belongs to, and a
+// question or a steering command may name one the same way.
+func (f *fleet) say(ctx context.Context, text string) (string, error) {
+	project, text := f.splitProject(text)
+	if text == "" {
+		return "", errors.New("write what you want built, or ask what is happening")
+	}
+	if answer, handled, err := f.converse(ctx, project, text); handled {
+		return answer, err
+	}
+	if _, err := f.startGoal(project, text, f.owner()); err != nil {
+		return "", err
+	}
+	return "Planning your goal. The tasks will appear in a moment.", nil
 }
 
 // goal hands a typed goal to the planner. It answers at once; the tasks
@@ -105,11 +129,34 @@ func (f *fleet) projectCommand(args string) (string, error) {
 		list, err := reg.List()
 		return fmt.Sprintf("%d registered project(s)", len(list)), err
 	case "add":
-		p, err := reg.Add(projects.Project{Path: strings.TrimSpace(rest)})
+		// The screen sends "project add <folder-or-link> [budget]", so a
+		// project can be added without leaving it for a terminal.
+		typed, budgetText, _ := strings.Cut(strings.TrimSpace(rest), " ")
+		dir, note, err := resolveProjectPath(context.Background(), typed)
 		if err != nil {
 			return "", err
 		}
-		return "registered " + p.Name + "; it starts working after the next restart", nil
+		budget := 0.0
+		if text := strings.TrimSpace(budgetText); text != "" {
+			parsed, parseErr := strconv.ParseFloat(strings.TrimPrefix(text, "$"), 64)
+			if parseErr != nil || parsed < 0 {
+				return "", fmt.Errorf("%q is not a daily budget in dollars", text)
+			}
+			budget = parsed
+		}
+		p, err := reg.Add(projects.Project{Path: dir, DailyBudgetUSD: budget})
+		if err != nil {
+			return "", err
+		}
+		answer := "Registered " + p.Name + " at " + p.Path
+		if budget > 0 {
+			answer += fmt.Sprintf(", $%.2f a day", budget)
+		}
+		answer += ". It starts working after the next restart."
+		if note != "" {
+			answer = note + " " + answer
+		}
+		return answer, nil
 	case "remove":
 		return "removed " + rest + "; it stops after the next restart", reg.Remove(strings.TrimSpace(rest))
 	}

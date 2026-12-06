@@ -130,7 +130,7 @@ func TestThePickedStarterIsSentByTheNextEnter(t *testing.T) {
 	m, _ = key(m, "enter")
 	m, cmd := key(m, "enter")
 	runCmd(t, m, cmd)
-	if len(src.submitted) != 1 || src.submitted[0] != "goal "+starterPrompts[0] {
+	if len(src.submitted) != 1 || src.submitted[0] != "say "+starterPrompts[0] {
 		t.Fatalf("submitted = %q", src.submitted)
 	}
 }

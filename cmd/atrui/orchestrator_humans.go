@@ -123,14 +123,14 @@ func (o *orchestrator) watchReplies(ctx context.Context) {
 				continue
 			}
 			if reply != nil {
-				o.applyReply(ticketID, *reply)
+				o.applyReply(ctx, ticketID, *reply)
 				o.replies.remove(alertID)
 			}
 		}
 	}
 }
 
-func (o *orchestrator) applyReply(ticketID string, reply notify.Reply) {
+func (o *orchestrator) applyReply(ctx context.Context, ticketID string, reply notify.Reply) {
 	if strings.Contains(strings.ToLower(reply.Text), "resume") {
 		if o.resumePausedGoal(ticketID) {
 			return
@@ -141,6 +141,13 @@ func (o *orchestrator) applyReply(ticketID string, reply notify.Reply) {
 		}
 	}
 	if !strings.Contains(strings.ToLower(reply.Text), "retry") {
+		// Not a retry, so it may be a question or a steering command. The
+		// answer goes back to the same channel, which is what makes the chat
+		// two-way: a person can ask "what's happening?" from a phone and get
+		// the same plain answer the terminal gives.
+		if o.answerInChat(ctx, reply.Text) {
+			return
+		}
 		o.logf("ticket %s: a human replied %q; leaving it blocked", ticketID, shorten(reply.Text, 80))
 		return
 	}
@@ -151,6 +158,27 @@ func (o *orchestrator) applyReply(ticketID string, reply notify.Reply) {
 		return
 	}
 	o.logf("ticket %s: a human asked for a retry; back on the queue", ticketID)
+}
+
+// answerInChat puts a typed line to the orchestrator and posts the answer back
+// to the channel it came from. It reports whether the line was conversation at
+// all: a line that is a request to build something is left alone, because a
+// chat reply is not the place to start a goal by accident.
+func (o *orchestrator) answerInChat(ctx context.Context, text string) bool {
+	if o.chat == nil {
+		return false
+	}
+	answer, handled, err := o.chat(ctx, text)
+	if !handled {
+		return false
+	}
+	if err != nil {
+		answer = "I could not answer that: " + err.Error()
+	}
+	if _, err := o.notifier.AlertHuman(ctx, notify.Alert{Kind: notify.KindMilestone, Message: answer}); err != nil {
+		o.logf("could not post the answer back to the channel: %v", err)
+	}
+	return true
 }
 
 // resumePausedGoal handles the reply "resume" to an alert about a paused goal.
