@@ -44,7 +44,7 @@ func (n *discordNotifier) AlertHuman(ctx context.Context, alert Alert) (string, 
 	// wait=true makes Discord answer with the created message, whose ID we need.
 	body := map[string]any{
 		"username": "Atrui",
-		"content":  truncate(alertText(alert), 2000),
+		"embeds":   []any{discordEmbed(alertCard(alert))},
 		// An empty "parse" list switches off @everyone and @role pings, so
 		// nothing a ticket says can ping the whole server.
 		"allowed_mentions": map[string]any{"parse": []string{}},
