@@ -72,15 +72,17 @@ func typeAndRun(t *testing.T, m tea.Model, text string) tea.Model {
 	return m
 }
 
-// The home canvas is the terminal's front door: the block wordmark, one
-// composer, three ways to start, and what Atrui is spending.
+// The home canvas is the terminal's front door: the mark drawn as a picture,
+// the name set as a banner, one composer, three ways to start, and what Atrui
+// is spending.
 func TestTheHomeCanvasShowsTheMarkTheComposerAndThreeWaysToStart(t *testing.T) {
 	st := sample()
 	st.Threads = nil
 	m := loaded(t, &fakeSource{status: st})
 	view := m.View()
 	for _, want := range []string{
-		" ███  █████ ████  █   █  ███", // the first row of the block wordmark
+		"█████╗ ████████╗██████╗ ██╗   ██╗██╗", // the first row of the banner
+		"⣿", // the mark, drawn in braille
 		"What do you want to build?",
 		"Add sign-in with email",
 		"Speed up the slowest page",
