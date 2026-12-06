@@ -75,8 +75,10 @@ var figFontFiles = map[string]string{
 }
 
 // defaultFigFont is the face the wordmark is drawn in unless a person picks
-// another one.
-const defaultFigFont = "ANSI Shadow"
+// another one. It is the clearest of the ten at the size the canvas draws it:
+// the shadowed faces read as a jumble of blocks once the letters are only a
+// few rows tall.
+const defaultFigFont = "Big"
 
 // The fonts are parsed once, on first use, and shared from then on. Parsing
 // all ten takes a few milliseconds, which is why it is not done at startup.

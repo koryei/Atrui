@@ -94,7 +94,7 @@ func (m model) homeArt(room int) []string {
 	// The picture is the first thing to give way. Everything under it needs
 	// about fourteen rows: a gap, the tagline, a gap, the composer, a gap, the
 	// chips, a gap and the pills.
-	artRows := min(max(room-14, 0), 10)
+	artRows := min(max(room-14, 0), 14)
 	artCols := artRows * 4 // the mark is twice as wide as it is tall, and a
 	// braille cell is half as wide as it is tall.
 	for artRows > 0 && artCols+3+bannerW > m.width-4 {
@@ -169,13 +169,22 @@ func (m model) tagline() string {
 func (m model) starterChips(width int) []string {
 	chips := make([]string, len(starterPrompts))
 	for i, prompt := range starterPrompts {
-		style := lipgloss.NewStyle().Background(panel)
-		number, text, mark := amberStyle, inkStyle, " "
+		// Each part carries the chip's fill itself. A nested style ends with a
+		// reset, so a fill applied only to the outside would stop at the first
+		// coloured word and leave the rest of the chip on the canvas.
+		bg, mark, number, text := panel, " ", amber, ink
+		bold := false
 		if i == m.starter {
-			style, number, text, mark = lipgloss.NewStyle().Background(amberTint), amberStyle.Bold(true), amberStyle, "▸"
+			bg, mark, number, text, bold = amberTint, "▸", amber, amber, true
 		}
-		chips[i] = style.Padding(0, 1).Render(
-			amberStyle.Render(mark) + " " + number.Render(fmt.Sprintf("%d", i+1)) + " " + text.Render(prompt))
+		on := func(colour lipgloss.AdaptiveColor, s string) string {
+			style := lipgloss.NewStyle().Background(bg).Foreground(colour)
+			if bold {
+				style = style.Bold(true)
+			}
+			return style.Render(s)
+		}
+		chips[i] = on(amber, " "+mark+" ") + on(number, fmt.Sprintf("%d", i+1)) + on(text, " "+prompt+" ")
 	}
 	if row := strings.Join(chips, "  "); lipgloss.Width(row) <= width-2 {
 		return []string{center(row, width)}

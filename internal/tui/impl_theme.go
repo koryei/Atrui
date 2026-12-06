@@ -165,6 +165,33 @@ func fitBlock(body string, width, height int) string {
 	return strings.Join(lines, "\n")
 }
 
+// fill paints a background behind text that already carries its own colours.
+//
+// A nested style ends with a reset, and a reset clears the fill as well as the
+// colour, so a box whose interior is built from coloured words would only be
+// painted up to the first one. Putting the fill back after every reset is what
+// makes the raised surface continuous.
+func fill(bg lipgloss.AdaptiveColor, s string) string {
+	seq := backgroundSeq(bg)
+	if seq == "" {
+		return s
+	}
+	return strings.ReplaceAll(s, "\x1b[0m", "\x1b[0m"+seq) + "\x1b[0m"
+}
+
+// backgroundSeq is the escape sequence that turns a background on, taken from
+// the renderer itself so it matches whatever colour profile is in use.
+func backgroundSeq(bg lipgloss.AdaptiveColor) string {
+	probe := lipgloss.NewStyle().Background(bg).Render("x")
+	if !strings.HasPrefix(probe, "\x1b[") {
+		return ""
+	}
+	if i := strings.IndexByte(probe, 'm'); i > 0 {
+		return probe[:i+1]
+	}
+	return ""
+}
+
 // cardBox draws the prompt composer: the same rounded border, always amber
 // because the composer is where typing goes, on the raised panel surface.
 func cardBox(body string, width int) string {
@@ -173,5 +200,5 @@ func cardBox(body string, width int) string {
 		BorderForeground(amber).
 		Background(panel).
 		Width(max(width-2, 4)).
-		Render(body)
+		Render(fill(panel, body))
 }

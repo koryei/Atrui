@@ -111,7 +111,7 @@ func TestDiscordLogPostsTheRunToTheWebhook(t *testing.T) {
 
 	all := strings.Join(titles, "\n") + "\n" + strings.Join(descriptions, "\n") + "\n" + strings.Join(footers, "\n")
 	for _, want := range []string{
-		"█████╗ ████████╗██████╗ ██╗   ██╗██╗", // the run opens with the wordmark
+		"_______  _____   _    _  _____", // the run opens with the wordmark
 		"Watching this project.",
 		"✗ Atrui stopped", // and closes with a card that says how it went
 		"One task still needs you.",
