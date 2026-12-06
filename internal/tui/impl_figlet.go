@@ -31,7 +31,10 @@ type figFont struct {
 	// glyphs holds the rows of each character, already padded to the same
 	// width so two of them can be laid side by side without measuring.
 	glyphs map[rune][]string
-	// smush says how tightly neighbouring letters may be pushed together.
+	// smush is the font's whole layout field: both the mode bits that say
+	// whether letters may touch and the rule bits that say what happens when
+	// they do. Keeping the rules is what lets two letters merge instead of one
+	// of them being thrown away.
 	smush smushMode
 }
 
@@ -49,6 +52,11 @@ const (
 	smKerning                         // slide letters together over blank columns
 	smSmushing                        // merge letters that touch, using the rules above
 )
+
+// smushRules are the bits that say which characters may merge. They are read
+// apart from the two mode bits because a font sets both: the mode says whether
+// letters may touch at all, the rules say what happens when they do.
+const smushRules = smEqual | smLowline | smHierarchy | smPair | smBigX | smHardblank
 
 // figFontNames are the fonts the screen offers, in the order /font lists them.
 // The first is the default: it is the widest, boldest face and reads as a
@@ -145,19 +153,25 @@ func parseFigFont(name, data string) (*figFont, error) {
 		return nil, fmt.Errorf("%s: height is %d", name, height)
 	}
 	// fullLayout is the eighth field. Older fonts stop before it and carry
-	// only oldLayout, which uses the same low bits, so either one works.
-	layout := smushMode(at(6))
-	if layout == 0 {
-		layout = smushMode(at(3))
+	// only oldLayout, which is not the same thing: it is a signed value where
+	// -1 means full width, 0 means kerning, and anything above zero means
+	// smushing with that many rules.
+	layout := smushMode(0)
+	if len(numbers) > 6 {
+		layout = smushMode(numbers[6])
+	} else {
+		switch old := at(3); {
+		case old == 0:
+			layout = smKerning
+		case old < 0:
+			layout = 0
+		default:
+			layout = smushMode(old&31) | smSmushing
+		}
 	}
 
 	f := &figFont{name: name, height: height, hardblank: hardblank, glyphs: map[rune][]string{}}
-	f.smush = layout & (smSmushing | smKerning)
-	if f.smush == 0 {
-		// A font that asks for neither still looks wrong with letters jammed
-		// together, so kerning is the floor.
-		f.smush = smKerning
-	}
+	f.smush = layout
 
 	// Skip the header and the comment block, then read the 95 printable
 	// characters in order.
@@ -176,6 +190,11 @@ func parseFigFont(name, data string) (*figFont, error) {
 // trimGlyph turns one character's raw rows into padded rows: the end-of-line
 // marker is removed, the hard blank becomes a space, and every row is widened
 // to the widest one so the rows line up.
+// trimGlyph turns one character's raw rows into padded rows: the end-of-line
+// marker is removed and every row is widened to the widest one so the rows
+// line up. The hard blank is left in place, because it is not a space: it is a
+// gap the font insists on, and the smushing rules treat it differently. It is
+// turned into a space once the whole banner is drawn.
 func (f *figFont) trimGlyph(block []string) []string {
 	// The marker is whatever ends the first row. FIGlet puts one at the end of
 	// every row and two at the end of the last, so it is stripped from the end
@@ -195,9 +214,6 @@ func (f *figFont) trimGlyph(block []string) []string {
 				line = strings.TrimSuffix(line, string(endmark))
 			}
 		}
-		if f.hardblank != 0 {
-			line = strings.ReplaceAll(line, string(f.hardblank), " ")
-		}
 		rows[i] = line
 		width = max(width, utf8.RuneCountInString(line))
 	}
@@ -216,8 +232,8 @@ func (f *figFont) render(text string) []string {
 	if f == nil {
 		return nil
 	}
-	out := make([]string, f.height)
-	width := 0
+	buffer := make([]string, f.height)
+	prevWidth := 0
 	for _, ch := range text {
 		glyph, ok := f.glyphs[ch]
 		if !ok {
@@ -226,87 +242,107 @@ func (f *figFont) render(text string) []string {
 				continue
 			}
 		}
-		overlap := f.overlap(out, width, glyph)
+		curWidth := utf8.RuneCountInString(glyph[0])
+		amount := f.smushAmount(buffer, glyph, prevWidth, curWidth)
 		for i := 0; i < f.height; i++ {
-			out[i] = f.merge(out[i], glyph[i], overlap)
+			buffer[i] = f.smushRow(buffer[i], glyph[i], amount)
 		}
-		width = max(width, utf8.RuneCountInString(out[0]))
+		prevWidth = curWidth
 	}
-	for i, line := range out {
-		out[i] = strings.TrimRight(line, " ")
+	for i, line := range buffer {
+		if f.hardblank != 0 {
+			line = strings.ReplaceAll(line, string(f.hardblank), " ")
+		}
+		buffer[i] = strings.TrimRight(line, " ")
 	}
-	return out
+	return buffer
 }
 
-// overlap is how many columns the next letter may slide left over the text so
-// far. It is the smallest amount any row allows, because every row has to
-// agree or the letters would collide somewhere.
-func (f *figFont) overlap(out []string, width int, glyph []string) int {
-	best := -1
-	for i := 0; i < f.height; i++ {
-		left := ""
-		if i < len(out) {
-			left = out[i]
-		}
-		right := glyph[i]
-
-		// The last column of the left row that has something in it.
-		leftEnd := utf8.RuneCountInString(left) - 1
-		leftRunes := []rune(left)
-		for leftEnd >= 0 && leftRunes[leftEnd] == ' ' {
-			leftEnd--
-		}
-		// The first column of the right row that has something in it.
-		rightRunes := []rune(right)
-		rightStart := 0
-		for rightStart < len(rightRunes) && rightRunes[rightStart] == ' ' {
-			rightStart++
-		}
-
-		// How far right can slide before its first mark reaches the left
-		// row's last mark. One extra column is allowed when a row is empty,
-		// because there is nothing there to collide with.
-		amount := rightStart + width - 1 - leftEnd
-		if leftEnd < 0 || rightStart >= len(rightRunes) {
-			amount++
-		}
-		if best < 0 || amount < best {
-			best = amount
-		}
-	}
-	if best < 0 {
+// smushAmount is how many columns the next letter may slide left over the text
+// so far. Every row has to agree, so it is the smallest amount any row allows,
+// and it can never be more than the letter is wide.
+//
+// A row allows the blank columns at the end of the text plus the blank columns
+// at the start of the letter, which brings the two exactly side by side. One
+// more column is allowed when the two characters that would then meet are
+// allowed to merge, and that is the column where they land on top of each
+// other.
+func (f *figFont) smushAmount(buffer, glyph []string, prevWidth, curWidth int) int {
+	if f.smush&(smSmushing|smKerning) == 0 {
 		return 0
 	}
-	// Kerning only closes blank columns, so it stops one short of touching.
-	// Smushing may go all the way, because the touching characters merge.
-	if f.smush&smSmushing == 0 {
-		best--
+	best := curWidth
+	for row := 0; row < f.height; row++ {
+		l, r := []rune(buffer[row]), []rune(glyph[row])
+
+		// The last column of the text so far that has something in it.
+		lineEnd := len(l) - 1
+		for lineEnd >= 0 && l[lineEnd] == ' ' {
+			lineEnd--
+		}
+		if lineEnd < 0 {
+			lineEnd = 0
+		}
+		var left rune
+		if lineEnd < len(l) {
+			left = l[lineEnd]
+		} else {
+			lineEnd = 0
+		}
+
+		// The first column of the letter that has something in it.
+		lead := 0
+		for lead < len(r) && r[lead] == ' ' {
+			lead++
+		}
+		var right rune
+		if lead < len(r) {
+			right = r[lead]
+		} else {
+			lead = len(r)
+		}
+
+		amount := lead + len(l) - 1 - lineEnd
+		if left == 0 || left == ' ' {
+			amount++
+		} else if right != 0 && f.canSmush(left, right, prevWidth, curWidth) {
+			amount++
+		}
+		if amount < best {
+			best = amount
+		}
 	}
 	return max(best, 0)
 }
 
-// merge joins one row of the text so far with one row of the next letter,
-// letting the two overlap by the given number of columns. Where they overlap,
-// the font's smushing rules decide which character survives.
-func (f *figFont) merge(left, right string, overlap int) string {
-	l := []rune(left)
-	r := []rune(right)
-	if overlap > len(r) {
-		overlap = len(r)
-	}
-	if overlap > len(l) {
-		overlap = len(l)
-	}
-	for i := 0; i < overlap; i++ {
-		pos := len(l) - overlap + i
-		if pos < 0 {
+// smushRow lays one row of the next letter over one row of the text so far,
+// letting the two share the last amount columns. Where two characters land on
+// the same column, the font's rules decide which one survives.
+func (f *figFont) smushRow(left, right string, amount int) string {
+	l, r := []rune(left), []rune(right)
+	for i := 0; i < amount; i++ {
+		at := len(l) - amount + i
+		if at < 0 || at >= len(l) || i >= len(r) {
 			continue
 		}
-		if merged, ok := f.smushChars(l[pos], r[i]); ok {
-			l[pos] = merged
+		if merged, ok := f.smushChars(l[at], r[i]); ok {
+			l[at] = merged
 		}
 	}
-	return string(l) + string(r[overlap:])
+	if amount > len(r) {
+		amount = len(r)
+	}
+	return string(l) + string(r[amount:])
+}
+
+// smushing reports whether the font lets letters touch at all.
+func (f *figFont) smushing() bool { return f.smush&smSmushing != 0 }
+
+// canSmush reports whether two characters may share a column. It is the same
+// question smushChars answers, asked for a yes or no.
+func (f *figFont) canSmush(left, right rune, prevWidth, curWidth int) bool {
+	_, ok := f.smushChars(left, right)
+	return ok
 }
 
 // smushChars decides what two characters become when they land on the same
@@ -318,71 +354,77 @@ func (f *figFont) smushChars(left, right rune) (rune, bool) {
 	if right == ' ' {
 		return left, true
 	}
-	if f.smush&smSmushing == 0 {
+	if !f.smushing() {
 		return 0, false
 	}
-	if left == f.hardblank || right == f.hardblank {
-		if f.smush&smHardblank != 0 && left == right {
+	if f.smush&smushRules == 0 {
+		// A font that smushes without naming any rules wants the simplest
+		// one: the character that arrives later wins, unless one of them is
+		// a hard blank, which always gives way to a visible character.
+		if left == f.hardblank {
+			return right, true
+		}
+		if right == f.hardblank {
 			return left, true
 		}
+		return right, true
+	}
+	if f.smush&smHardblank != 0 && left == f.hardblank && right == f.hardblank {
+		return left, true
+	}
+	if left == f.hardblank || right == f.hardblank {
 		return 0, false
 	}
 	if f.smush&smEqual != 0 && left == right {
 		return left, true
 	}
-	if f.smush&smLowline != 0 {
-		if left == '_' && strings.ContainsRune("|/\\[]{}()<>", right) {
+	for _, rule := range hierarchyRules {
+		if rule.lowline && f.smush&smLowline == 0 {
+			continue
+		}
+		if !rule.lowline && f.smush&smHierarchy == 0 {
+			continue
+		}
+		if strings.ContainsRune(rule.light, left) && strings.ContainsRune(rule.heavy, right) {
 			return right, true
 		}
-		if right == '_' && strings.ContainsRune("|/\\[]{}()<>", left) {
+		if strings.ContainsRune(rule.light, right) && strings.ContainsRune(rule.heavy, left) {
 			return left, true
 		}
 	}
-	if f.smush&smHierarchy != 0 {
-		if lc, rc := bracketClass(left), bracketClass(right); lc > 0 && rc > 0 && lc != rc {
-			if lc > rc {
-				return left, true
-			}
-			return right, true
-		}
-	}
 	if f.smush&smPair != 0 {
-		switch string([]rune{left, right}) {
-		case "[]", "][", "{}", "}{", "()", ")(":
-			return '|', true
+		for _, pair := range []string{string([]rune{left, right}), string([]rune{right, left})} {
+			if pair == "[]" || pair == "{}" || pair == "()" {
+				return '|', true
+			}
 		}
 	}
 	if f.smush&smBigX != 0 {
-		switch string([]rune{left, right}) {
-		case "/\\":
+		switch {
+		case left == '/' && right == '\\':
 			return '|', true
-		case "\\/":
+		case left == '\\' && right == '/':
 			return 'Y', true
-		case "><":
+		case left == '>' && right == '<':
 			return 'X', true
 		}
 	}
 	return 0, false
 }
 
-// bracketClass ranks the bracket characters by how heavy they look, which is
-// the order FIGlet's hierarchy rule uses.
-func bracketClass(r rune) int {
-	switch r {
-	case '|':
-		return 1
-	case '/', '\\':
-		return 2
-	case '[', ']':
-		return 3
-	case '{', '}':
-		return 4
-	case '(', ')':
-		return 5
-	case '<', '>':
-		return 6
-	}
-	return 0
+// hierarchyRules are FIGlet's ordered pairs for the lowline and hierarchy
+// rules. When one character from heavy meets one from light, the heavier one
+// is the one left on the page.
+var hierarchyRules = []struct {
+	lowline      bool
+	light, heavy string
+}{
+	{true, "_", `|/\[]{}()<>`},
+	{false, "|", `/\[]{}()<>`},
+	{false, `\/`, `[]{}()<>`},
+	{false, "[]", "{}()<>"},
+	{false, "{}", "()<>"},
+	{false, "()", "<>"},
 }
 
 // figWidth is how wide a rendered banner is.

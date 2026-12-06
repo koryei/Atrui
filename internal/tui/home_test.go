@@ -81,8 +81,8 @@ func TestTheHomeCanvasShowsTheMarkTheComposerAndThreeWaysToStart(t *testing.T) {
 	m := loaded(t, &fakeSource{status: st})
 	view := m.View()
 	for _, want := range []string{
-		"_______  _____   _    _  _____", // the first row of the name, in the wordmark font
-		"⣿",                              // the mark, drawn in braille
+		"_______ _____  _    _ _____", // the first row of the name, in the wordmark font
+		"⣿",                           // the mark, drawn in braille
 		"What do you want to build?",
 		"Add sign-in with email",
 		"Speed up the slowest page",

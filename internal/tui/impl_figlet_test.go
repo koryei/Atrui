@@ -124,3 +124,87 @@ func TestBannerIsPlainTrimmedLines(t *testing.T) {
 		t.Error("an empty banner should be empty")
 	}
 }
+
+// These are the exact banners the reference FIGlet implementation draws, taken
+// from pyfiglet, which is a faithful port of the C original. They are here
+// because the smushing rules are easy to get subtly wrong: a renderer that
+// drops a character where two letters meet still produces something that looks
+// like a banner, and only a byte-for-byte comparison catches it.
+func TestBannersMatchTheReferenceImplementation(t *testing.T) {
+	cases := []struct {
+		font, text string
+		want       []string
+	}{
+		{font: "Standard", text: "ATRUI", want: []string{
+			"    _  _____ ____  _   _ ___",
+			"   / \\|_   _|  _ \\| | | |_ _|",
+			"  / _ \\ | | | |_) | | | || |",
+			" / ___ \\| | |  _ <| |_| || |",
+			"/_/   \\_\\_| |_| \\_\\\\___/|___|",
+		}},
+		{font: "Big", text: "ATRUI", want: []string{
+			"       _______ _____  _    _ _____",
+			"    /\\|__   __|  __ \\| |  | |_   _|",
+			"   /  \\  | |  | |__) | |  | | | |",
+			"  / /\\ \\ | |  |  _  /| |  | | | |",
+			" / ____ \\| |  | | \\ \\| |__| |_| |_",
+			"/_/    \\_\\_|  |_|  \\_\\\\____/|_____|",
+		}},
+		{font: "Doom", text: "ATRUI", want: []string{
+			"  ___ ___________ _   _ _____",
+			" / _ \\_   _| ___ \\ | | |_   _|",
+			"/ /_\\ \\| | | |_/ / | | | | |",
+			"|  _  || | |    /| | | | | |",
+			"| | | || | | |\\ \\| |_| |_| |_",
+			"\\_| |_/\\_/ \\_| \\_|\\___/ \\___/",
+		}},
+		{font: "Block", text: "ATRUI", want: []string{
+			"  _|_|    _|_|_|_|_|  _|_|_|    _|    _|  _|_|_|",
+			"_|    _|      _|      _|    _|  _|    _|    _|",
+			"_|_|_|_|      _|      _|_|_|    _|    _|    _|",
+			"_|    _|      _|      _|    _|  _|    _|    _|",
+			"_|    _|      _|      _|    _|    _|_|    _|_|_|",
+		}},
+		{font: "Graffiti", text: "ATRUI", want: []string{
+			"   __________________________ ____ ___.___",
+			"  /  _  \\__    ___/\\______   \\    |   \\   |",
+			" /  /_\\  \\|    |    |       _/    |   /   |",
+			"/    |    \\    |    |    |   \\    |  /|   |",
+			"\\____|__  /____|    |____|_  /______/ |___|",
+			"        \\/                 \\/",
+		}},
+		{font: "Standard", text: "Hello", want: []string{
+			" _   _      _ _",
+			"| | | | ___| | | ___",
+			"| |_| |/ _ \\ | |/ _ \\",
+			"|  _  |  __/ | | (_) |",
+			"|_| |_|\\___|_|_|\\___/",
+		}},
+		{font: "Big", text: "Wg", want: []string{
+			"__          __",
+			"\\ \\        / /",
+			" \\ \\  /\\  / /_ _",
+			"  \\ \\/  \\/ / _` |",
+			"   \\  /\\  / (_| |",
+			"    \\/  \\/ \\__, |",
+			"            __/ |",
+			"           |___/",
+		}},
+	}
+	for _, c := range cases {
+		font := figFontFor(c.font)
+		if font == nil {
+			t.Fatalf("%s: did not parse", c.font)
+		}
+		got := trimBlankRows(font.render(c.text))
+		if len(got) != len(c.want) {
+			t.Errorf("%s %q: drew %d rows, want %d:\n%s", c.font, c.text, len(got), len(c.want), strings.Join(got, "\n"))
+			continue
+		}
+		for i := range got {
+			if got[i] != c.want[i] {
+				t.Errorf("%s %q row %d:\n got %q\nwant %q", c.font, c.text, i, got[i], c.want[i])
+			}
+		}
+	}
+}
