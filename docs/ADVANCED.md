@@ -855,6 +855,18 @@ You are alerted when a ticket fails three times in a row and when every ticket
 is done. Reply to an alert with a message containing `retry` to put a blocked
 ticket back on the queue.
 
+### A running log in Discord
+
+Alerts only speak up when something needs you. For every step, set
+`ATRUI_LOG_WEBHOOK_URL` to a Discord webhook address. It needs no other
+setting, and it can point at a different channel from the alerts.
+
+The log has the same sentences as the workspace, each marked with the project's
+name. Lines are grouped into one message every few seconds. Nothing in it can
+ping anyone. The first line of an error is quoted, with long key-like strings
+and passwords inside addresses hidden. If Discord cannot be reached, up to 300
+lines wait and are sent later.
+
 ## Running it on a server
 
 For a machine that should keep working while you are away (a home server, a

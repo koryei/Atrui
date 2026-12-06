@@ -95,6 +95,9 @@ func serveFleet(ctx context.Context, a *app, dir string, opts fleetOptions, cfg 
 		len(f.runs), len(a.pool.ListSeats()), len(a.pool.ListAccounts()), cfg.Workers, cfg.withDefaults().MaxConcurrentTests)
 	fmt.Fprintf(stdout, "Dashboard: %s\nAgent commands: %s\n", dashboardURL(srv.Addr()), sock)
 
+	stopDiscordLog := startDiscordLog(os.Getenv(logWebhookEnv), f, events, stdout, diag)
+	defer stopDiscordLog()
+
 	runCtx, finished := context.WithCancel(ctx)
 	defer finished()
 	// Runs that ended before AgentRun said what they cost are settled in the
@@ -122,6 +125,7 @@ func serveFleet(ctx context.Context, a *app, dir string, opts fleetOptions, cfg 
 	finalCtx, stopFinal := context.WithTimeout(context.Background(), 20*time.Second)
 	defer stopFinal()
 	charges.settleAll(finalCtx)
+	stopDiscordLog() // after settling, so the last costs are in the log
 
 	stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
