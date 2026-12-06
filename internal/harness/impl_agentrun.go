@@ -123,15 +123,21 @@ func (a *agentRunAdapter) newJob(req Request) (*agentRunJob, error) {
 		return nil, err
 	}
 	client.retry = a.retry
-	return &agentRunJob{a: a, req: req, client: client, def: definitionFor(req.Model)}, nil
+	return &agentRunJob{a: a, req: req, client: client, def: definitionFor(req.Model, req.APIKey)}, nil
 }
 
-// definitionFor builds the agent for a model. Its id is a short fingerprint of
-// everything in it, so the same definition always has the same id.
-func definitionFor(model string) agentDefinition {
+// definitionFor builds one account's agent for a model. The id has two parts: a
+// short fingerprint of everything in the definition, and one of the account's
+// key. The second part matters because AgentRun keeps agent ids unique across
+// all of its customers but shows each account only its own agents: with a
+// shared id, the first account takes it and every other one is told the agent
+// "already exists" and then "not found". Only a few bytes of a hash are used,
+// so the key cannot be worked back from the id.
+func definitionFor(model, apiKey string) agentDefinition {
 	fingerprint := sha256.Sum256([]byte(strings.Join([]string{model, agentInstructions, strings.Join(agentTools, ",")}, "\x00")))
+	account := sha256.Sum256([]byte("atrui-agent-account\x00" + apiKey))
 	return agentDefinition{
-		ID:           "atrui-coder-" + hex.EncodeToString(fingerprint[:6]),
+		ID:           "atrui-coder-" + hex.EncodeToString(fingerprint[:6]) + "-" + hex.EncodeToString(account[:6]),
 		Version:      1,
 		Name:         "Atrui coder",
 		Description:  "Edits the files of one ticket. Created and used by Atrui.",
