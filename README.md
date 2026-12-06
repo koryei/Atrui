@@ -346,6 +346,25 @@ Providers view and the dashboard show spending against the limit as it
 happens. Prices for OpenAI-style services are estimates; correct them in
 `swarm/seats.yaml` if you want exact numbers.
 
+## Follow along in Discord
+
+Atrui can post what it is doing to a Discord channel: goals planned, tasks
+started and committed, snags, and what runs cost.
+
+1. In Discord, open the channel's settings, then **Integrations**, then
+   **Webhooks**. Make a new webhook and copy its URL.
+2. Add this line to the `.env` file in your project:
+
+   ```text
+   ATRUI_LOG_WEBHOOK_URL=https://discord.com/api/webhooks/...
+   ```
+
+3. Start Atrui again. The channel shows `Atrui started` within a few seconds.
+
+Anyone who can read the channel sees your task names and the first line of any
+error. Strings that look like keys or passwords are hidden, but use a private
+channel. Treat the webhook URL as a password.
+
 ## Running it on a server
 
 For a computer that should keep working while you are away, run Atrui as a
