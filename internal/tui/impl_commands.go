@@ -49,7 +49,10 @@ func (m model) runCommandLine(line string) (model, tea.Cmd) {
 		})
 
 	case "projects":
-		m.view = viewProjects
+		// The switcher, not the Projects view: switching is a thing you do in
+		// the middle of something else, and a view would make you leave the
+		// goal you were watching to come back to it.
+		m.pop = popover{kind: popoverProjects, standalone: true}
 		return m, nil
 
 	case "swarm":

@@ -109,10 +109,12 @@ func TestTheMenuOffersExactlyTheEightActions(t *testing.T) {
 	}
 }
 
-func TestChoosingProjectsOpensTheProjectsView(t *testing.T) {
+// /projects opens the switcher rather than the Projects view, because
+// switching is a thing you do in the middle of something else.
+func TestChoosingProjectsOpensTheSwitcher(t *testing.T) {
 	m, _ := runLine(t, &fakeSource{status: sample()}, "/projects")
-	if got := state(m).view; got != viewProjects {
-		t.Errorf("view = %v, want the projects view", got)
+	if got := state(m).pop.kind; got != popoverProjects {
+		t.Errorf("popover = %v, want the project switcher", got)
 	}
 }
 
@@ -239,8 +241,8 @@ func TestTheOldNamesStillWork(t *testing.T) {
 	}
 
 	m, _ := runLine(t, &fakeSource{status: sample()}, "/project")
-	if got := state(m).view; got != viewProjects {
-		t.Errorf("/project opened %v, want the projects view", got)
+	if got := state(m).pop.kind; got != popoverProjects {
+		t.Errorf("/project opened %v, want the project switcher", got)
 	}
 }
 

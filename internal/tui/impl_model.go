@@ -96,7 +96,11 @@ type model struct {
 	// starter is the picked way to start on the home canvas, or -1 for none.
 	starter int
 	// active names the project new goals go to ("" until one is chosen).
-	active  string
+	active string
+	// unified shows every project's goals and agents at once, which is what
+	// "All Projects" in the switcher picks. It is separate from active so that
+	// choosing a project later does not have to guess what was meant.
+	unified bool
 	flash   string // the last answer or problem, shown once
 	flashOK bool
 	// flashRaw is the technical text behind a problem. It shows only after
@@ -330,7 +334,7 @@ func (m model) onCommandDone(msg commandDoneMsg) model {
 func (m model) clamp() model {
 	m.thread = min(max(m.thread, 0), max(len(m.threads())-1, 0))
 	m.project = min(max(m.project, 0), max(len(m.status.Projects)-1, 0))
-	if m.active == "" && len(m.status.Projects) > 0 {
+	if m.active == "" && !m.unified && len(m.status.Projects) > 0 {
 		m.active = m.status.Projects[0].Name
 	}
 	return m
@@ -341,7 +345,7 @@ func (m model) clamp() model {
 func (m model) threads() []web.ThreadView {
 	var out []web.ThreadView
 	for _, t := range m.status.Threads {
-		if len(m.status.Projects) >= 2 && m.active != "" && t.Project != m.active {
+		if !m.unified && len(m.status.Projects) >= 2 && m.active != "" && t.Project != m.active {
 			continue
 		}
 		if m.hiddenByClear(t) {
@@ -407,6 +411,14 @@ func (m model) onKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if k.Type == tea.KeyCtrlK {
 		m.view = viewWorkspace
 		m.pop = popover{kind: popoverCommands, standalone: true}
+		return m, nil
+	}
+	// ctrl+p opens the project switcher from any view, for the same reason:
+	// changing which project you are looking at should not mean leaving the
+	// goal you were watching.
+	if k.Type == tea.KeyCtrlP {
+		m.view = viewWorkspace
+		m.pop = popover{kind: popoverProjects, standalone: true}
 		return m, nil
 	}
 	// An open popover takes tab and the arrows before the views do.
@@ -536,8 +548,16 @@ func (m model) onWorkspaceKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.pop.query += string(k.Runes)
 			break
 		}
-		// With nothing typed yet, 1, 2, 3 and 4 switch views, as on the others.
+		// With nothing typed yet, 1, 2, 3 and 4 switch views, as on the others,
+		// and [ and ] move between projects. Both only apply to an empty
+		// prompt, so a goal that contains a bracket is still just a goal.
 		if m.prompt == "" && len(k.Runes) == 1 {
+			switch k.Runes[0] {
+			case '[':
+				return m.cycleProject(-1), nil
+			case ']':
+				return m.cycleProject(1), nil
+			}
 			if next, ok := m.switchTo(string(k.Runes)); ok {
 				return next, nil
 			}

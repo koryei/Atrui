@@ -100,6 +100,8 @@ func key(m tea.Model, s string) (tea.Model, tea.Cmd) {
 		return m.Update(tea.KeyMsg{Type: tea.KeyCtrlK})
 	case "ctrl+u":
 		return m.Update(tea.KeyMsg{Type: tea.KeyCtrlU})
+	case "ctrl+p":
+		return m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
 	case "backspace":
 		return m.Update(tea.KeyMsg{Type: tea.KeyBackspace})
 	case "delete":

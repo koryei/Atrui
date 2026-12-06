@@ -70,39 +70,56 @@ func (m model) View() string {
 // ---- header and footer ---------------------------------------------------
 
 func (m model) header() string {
-	tabs := make([]string, viewCount)
-	for i, name := range viewNames {
-		label := fmt.Sprintf("%d %s", i+1, name)
-		if view(i) == m.view {
-			label = amberStyle.Bold(true).Render(label)
-		} else {
-			label = mutedStyle.Render(label)
-		}
-		tabs[i] = label
+	// The header gives things up in the order they matter least, so a narrow
+	// terminal loses the word "today" before it loses the view names, and the
+	// view names before it loses the project pill. The spending note is what a
+	// person checks most often, so it is the last thing to go.
+	rights := []string{mutedStyle.Render(m.todayLine())}
+	if short := m.todayLineShort(); short != m.todayLine() {
+		rights = append(rights, mutedStyle.Render(short))
 	}
-	left := amberStyle.Render("◈") + " " + boldStyle.Render("Atrui") + "   " + strings.Join(tabs, "   ")
-	if lipgloss.Width(left) > m.width {
-		// Too narrow for the tab names: keep the numbers, which still switch
-		// views, and mark the one that is open.
-		for i := range tabs {
-			label := fmt.Sprint(i + 1)
-			if view(i) == m.view {
-				tabs[i] = amberStyle.Bold(true).Render(label)
-			} else {
-				tabs[i] = mutedStyle.Render(label)
+	if live := m.liveNote(); live != "" {
+		for i := range rights {
+			rights[i] = live + "   " + rights[i]
+		}
+	}
+	for _, left := range m.headerLefts() {
+		for _, right := range rights {
+			gap := m.width - lipgloss.Width(left) - lipgloss.Width(right)
+			if gap >= 2 {
+				return left + strings.Repeat(" ", gap) + right + "\n" + mutedStyle.Render(strings.Repeat("─", m.width))
 			}
 		}
-		left = clip(amberStyle.Render("◈")+" "+boldStyle.Render("Atrui")+"  "+strings.Join(tabs, " "), m.width)
 	}
-	right := mutedStyle.Render(m.todayLine())
-	if live := m.liveNote(); live != "" {
-		right = live + "   " + right
+	// Nothing fits beside the spending note, so the note goes and the left
+	// side takes the whole line.
+	lefts := m.headerLefts()
+	return clip(lefts[len(lefts)-1], m.width) + "\n" + mutedStyle.Render(strings.Repeat("─", m.width))
+}
+
+// headerLefts is the left side of the header at each level of detail, widest
+// first: the name, the project pill and the tab names; then without the pill's
+// hint; then with the tabs as numbers; then the name alone.
+func (m model) headerLefts() []string {
+	name := amberStyle.Render("◈") + " " + boldStyle.Render("Atrui")
+	named := make([]string, viewCount)
+	numbered := make([]string, viewCount)
+	for i, label := range viewNames {
+		named[i] = mutedStyle.Render(fmt.Sprintf("%d %s", i+1, label))
+		numbered[i] = mutedStyle.Render(fmt.Sprint(i + 1))
+		if view(i) == m.view {
+			named[i] = amberStyle.Bold(true).Render(fmt.Sprintf("%d %s", i+1, label))
+			numbered[i] = amberStyle.Bold(true).Render(fmt.Sprint(i + 1))
+		}
 	}
-	gap := m.width - lipgloss.Width(left) - lipgloss.Width(right)
-	if gap < 2 { // too narrow for the spending note: the tabs matter more
-		return left + "\n" + mutedStyle.Render(strings.Repeat("─", m.width))
+	pill, short := m.projectPill(), m.projectPillShort()
+	return []string{
+		name + "   " + pill + "   " + strings.Join(named, "   "),
+		name + "  " + short + "  " + strings.Join(named, "   "),
+		name + "  " + short + "  " + strings.Join(numbered, " "),
+		name + "  " + strings.Join(numbered, " "),
+		name,
 	}
-	return left + strings.Repeat(" ", gap) + right + "\n" + mutedStyle.Render(strings.Repeat("─", m.width))
 }
 
 // liveNote is the spinner and the count of agents at work, shown at the top
@@ -137,6 +154,21 @@ func (m model) todayLine() string {
 		return fmt.Sprintf("$%.2f of $%.2f today", spent, cap) + m.heldNote()
 	}
 	return fmt.Sprintf("$%.2f today", spent) + m.heldNote()
+}
+
+// todayLineShort is todayLine without the word "today", for a header that is
+// too narrow for both the spending note and the view names. The figure is the
+// same; only the word that says which day it covers goes, and the header is a
+// live view of today anyway.
+func (m model) todayLineShort() string {
+	spent, cap := m.spend()
+	switch {
+	case !m.loaded:
+		return ""
+	case cap > 0:
+		return fmt.Sprintf("$%.2f of $%.2f", spent, cap) + m.heldNote()
+	}
+	return fmt.Sprintf("$%.2f", spent) + m.heldNote()
 }
 
 // heldNote says how much is only set aside, when there is room to say it.
@@ -238,20 +270,24 @@ func (m model) help() string {
 	case viewWorkspace:
 		if m.homeShown() {
 			switch {
+			case m.width >= 110:
+				return "↑↓ pick a starter, enter to use it   @file   / or ctrl+k commands   ctrl+p projects   tab next view   ctrl+c quit"
 			case m.width >= 100:
-				return "↑↓ pick a starter, enter to use it   @file   / or ctrl+k commands   tab next view   ctrl+c quit"
+				return "↑↓ pick a starter, enter to use it   @file   / or ctrl+k commands   ctrl+p projects   ctrl+c quit"
 			case m.width >= 70:
-				return "↑↓ pick a starter   @file   / or ctrl+k commands   ctrl+c quit"
+				return "↑↓ pick a starter   @file   / or ctrl+k commands   ctrl+p projects   ctrl+c quit"
 			}
-			return "↑↓ starter   @file   / or ctrl+k   tab   ctrl+c quit"
+			return "↑↓ starter   @file   / or ctrl+k   ctrl+p   ctrl+c quit"
 		}
 		switch {
+		case m.width >= 110:
+			return "enter send   @file or / commands   ctrl+k menu   ctrl+p projects   ↑↓ pick a goal   ctrl+d details   ctrl+c quit"
 		case m.width >= 100:
-			return "enter send   @file or / commands   ctrl+k menu   ↑↓ pick a goal   ctrl+d details   ctrl+c quit"
+			return "enter send   @file or / commands   ctrl+k menu   ctrl+p projects   ctrl+d details   ctrl+c quit"
 		case m.width >= 80:
-			return "enter send   @file or / commands   ctrl+k menu   ctrl+d details   ctrl+c quit"
+			return "enter send   @file or / commands   ctrl+k menu   ctrl+p projects   ctrl+c quit"
 		}
-		return "enter send   @file   / or ctrl+k   ctrl+d   ctrl+c quit"
+		return "enter send   @file   / or ctrl+k   ctrl+p   ctrl+d   ctrl+c quit"
 	case viewProviders:
 		return "+ connect   ctrl+k menu   1 2 3 4 or tab: switch   q quit"
 	case viewSwarm:
