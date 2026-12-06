@@ -10,9 +10,15 @@ import (
 )
 
 // The home canvas is what a person sees before they have asked for anything:
-// the mark, one composer, three ways to start, and what Atrui is spending.
-// It is the terminal's front door, so it stays quiet: one accent, one raised
-// surface, and nothing that moves.
+// the mark, the name, one composer, three ways to start, and what Atrui is
+// spending. It is the terminal's front door, so it earns its decoration: the
+// mark is drawn as a real picture out of characters, and the name is set in a
+// FIGlet banner rather than typed.
+//
+// Everything here gives way in a fixed order as the terminal shrinks. The
+// picture goes first, then the banner's size, then the banner itself. The
+// composer and the three ways to start are the last things to go, because they
+// are the only parts a person can act on.
 
 // starterPrompts are the three one-key ways to begin. They are short enough
 // to sit on one row on a normal terminal and stack on a narrow one.
@@ -22,49 +28,13 @@ var starterPrompts = []string{
 	"Write tests for auth",
 }
 
-// wordmarkGlyphs draws "ATRUI" in a five-row block face. Every glyph is
-// five columns wide (the I keeps its serifs so it cannot be mistaken for a
-// bar) so the letters keep their spacing at any terminal size. Capitals are
-// used because lowercase letters need more rows than a terminal can spare to
-// stay readable; the earlier lowercase "r" looked like a stray corner.
-var wordmarkGlyphs = map[rune][5]string{
-	'A': {" ███ ", "█   █", "█████", "█   █", "█   █"},
-	'T': {"█████", "  █  ", "  █  ", "  █  ", "  █  "},
-	'R': {"████ ", "█   █", "████ ", "█  █ ", "█   █"},
-	'U': {"█   █", "█   █", "█   █", "█   █", " ███ "},
-	'I': {" ███ ", "  █  ", "  █  ", "  █  ", " ███ "},
-}
-
-// wordmark returns the five rows of the block wordmark, all the same width.
-func wordmark() []string {
-	rows := make([]string, 5)
-	for i := range rows {
-		var b strings.Builder
-		for _, r := range "ATRUI" {
-			b.WriteString(wordmarkGlyphs[r][i])
-			b.WriteString(" ")
-		}
-		rows[i] = strings.TrimRight(b.String(), " ")
-	}
-	width := 0
-	for _, r := range rows {
-		width = max(width, lipgloss.Width(r))
-	}
-	for i, r := range rows {
-		rows[i] = r + strings.Repeat(" ", width-lipgloss.Width(r))
-	}
-	return rows
-}
-
 // homeShown says whether the workspace has nothing to show yet, which is when
 // the home canvas takes the screen.
 func (m model) homeShown() bool {
 	return m.view == viewWorkspace && m.loaded && m.loadErr == nil && len(m.threads()) == 0
 }
 
-// home draws the canvas in the room the body has. The wordmark and the
-// tagline are the first things to go on a short terminal: the composer and
-// the ways to start matter more than the decoration.
+// home draws the canvas in the room the body has.
 func (m model) home(room int) string {
 	composerW := min(max(m.width-8, 24), 72)
 	composer := m.composer(composerW)
@@ -74,18 +44,11 @@ func (m model) home(room int) string {
 	menuOpen := m.pop.kind != popoverNone
 
 	var body []string
-	switch {
-	case menuOpen:
-	case room >= 16:
-		body = append(body, m.wordmarkBlock(m.width)...)
-		body = append(body, "")
-	case room >= 10:
-		// A short terminal keeps the mark, just not the block letters.
-		body = append(body, center(amberStyle.Render("◈")+" "+boldStyle.Render("Atrui"), m.width), "")
+	if !menuOpen {
+		body = append(body, m.homeArt(room)...)
 	}
 	if room >= 12 && !menuOpen {
-		body = append(body, center(m.tagline(), m.width))
-		body = append(body, "")
+		body = append(body, "", center(m.tagline(), m.width))
 	}
 	if menuOpen {
 		// A menu box spends four lines on its border, title and count; what is
@@ -94,6 +57,7 @@ func (m model) home(room int) string {
 		pop := m.popoverViewRows(composerW, rows)
 		body = append(body, centerBlock(strings.Split(pop, "\n"), m.width)...)
 	}
+	body = append(body, "")
 	body = append(body, centerBlock(strings.Split(composer, "\n"), m.width)...)
 	if chips := m.starterChips(m.width); len(chips) > 0 && !menuOpen {
 		body = append(body, "")
@@ -119,21 +83,72 @@ func (m model) home(room int) string {
 	return strings.Join(lines, "\n")
 }
 
-// wordmarkBlock is the block wordmark with the brand's diamond hanging at its
-// optical centre, centred in width.
-func (m model) wordmarkBlock(width int) []string {
-	rows := wordmark()
-	// The diamond and its space sit to the left of the mark, so the block is
-	// two columns wider than the letters.
-	blockW := lipgloss.Width(rows[0]) + 2
-	pad := strings.Repeat(" ", max((width-blockW)/2, 0))
-	out := make([]string, len(rows))
-	for i, row := range rows {
-		if i == 2 {
-			out[i] = pad + amberStyle.Render("◈") + " " + inkStyle.Render(row)
-			continue
+// homeArt is the mark and the name. On a wide terminal the picture sits to the
+// left of the banner, which is the most striking arrangement and the one that
+// costs the fewest rows. On a narrower one the picture goes and the banner
+// stays; on a narrow one the banner goes too and only the name is left.
+func (m model) homeArt(room int) []string {
+	banner := trimBlankRows(figFontFor(m.font).render("ATRUI"))
+	bannerW := figWidth(banner)
+
+	// The picture is the first thing to give way. Everything under it needs
+	// about fourteen rows: a gap, the tagline, a gap, the composer, a gap, the
+	// chips, a gap and the pills.
+	artRows := min(max(room-14, 0), 10)
+	artCols := artRows * 4 // the mark is twice as wide as it is tall, and a
+	// braille cell is half as wide as it is tall.
+	for artRows > 0 && artCols+3+bannerW > m.width-4 {
+		artRows--
+		artCols = artRows * 4
+	}
+	if artRows < 4 {
+		artRows, artCols = 0, 0
+	}
+
+	switch {
+	case artRows > 0:
+		return centerBlock(m.artBesideBanner(artCols, artRows, banner), m.width)
+	case bannerW > 0 && bannerW <= m.width-4:
+		return centerBlock(banner, m.width)
+	}
+	// Too narrow even for the banner: the name, in the same shape the header
+	// uses, so the screen still says whose it is.
+	return []string{center(amberStyle.Render("◈")+" "+boldStyle.Render("Atrui"), m.width)}
+}
+
+// artBesideBanner puts the picture and the banner on the same rows, each
+// centred against the other's height, with a gap between them.
+func (m model) artBesideBanner(cols, rows int, banner []string) []string {
+	art := artLines(renderArt(m.look, cols, rows))
+	// artLines drops the blank cells at the end of each row, so the rows are
+	// padded back to the picture's full width before they are joined.
+	for i, line := range art {
+		if pad := cols - lipgloss.Width(line); pad > 0 {
+			art[i] = line + strings.Repeat(" ", pad)
 		}
-		out[i] = pad + "  " + inkStyle.Render(row)
+	}
+	bannerW := figWidth(banner)
+	for i, line := range banner {
+		if pad := bannerW - lipgloss.Width(line); pad > 0 {
+			banner[i] = line + strings.Repeat(" ", pad)
+		}
+	}
+
+	const gap = 3
+	height := max(len(art), len(banner))
+	artTop := (height - len(art)) / 2
+	bannerTop := (height - len(banner)) / 2
+
+	out := make([]string, height)
+	for i := 0; i < height; i++ {
+		left, right := strings.Repeat(" ", cols), strings.Repeat(" ", bannerW)
+		if j := i - artTop; j >= 0 && j < len(art) {
+			left = art[j]
+		}
+		if j := i - bannerTop; j >= 0 && j < len(banner) {
+			right = banner[j]
+		}
+		out[i] = left + strings.Repeat(" ", gap) + right
 	}
 	return out
 }
