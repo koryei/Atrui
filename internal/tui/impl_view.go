@@ -22,6 +22,10 @@ const (
 	minWidth, minHeight = 24, 8
 	// threadsWide is the goals pane's width when the two panes sit side by side.
 	threadsWide = 36
+	// maxReplyLines is how many lines of the orchestrator's answer the card
+	// shows before it is cut, so a long answer cannot push the prompt off a
+	// short terminal.
+	maxReplyLines = 8
 )
 
 func run(ctx context.Context, src Source, in io.Reader, out io.Writer) error {
@@ -183,6 +187,9 @@ func (m model) bottom() string {
 			}
 		}
 	}
+	if card := m.replyView(m.width); card != "" {
+		lines = append(lines, card)
+	}
 	if m.flash != "" {
 		mark := emeraldStyle.Render("✓ ")
 		if !m.flashOK {
@@ -311,6 +318,40 @@ func (m model) promptAroundCaret(room int) string {
 		b.WriteString("…")
 	}
 	return b.String()
+}
+
+// replyView draws the orchestrator's answer as a card above the prompt, or
+// nothing when there is no answer to show.
+//
+// It is a card rather than a flash line because an answer is usually more than
+// one line: what is running, what is stuck and why, what it cost, and what to
+// type next. A one-line flash would cut all of that off at the first sentence.
+func (m model) replyView(width int) string {
+	if len(m.reply) == 0 {
+		return ""
+	}
+	head := amberStyle.Render("◈ Atrui")
+	rows := []string{head}
+	for _, line := range m.reply {
+		rows = append(rows, clip(line, max(width-4, 8)))
+	}
+	return popoverBox(strings.Join(rows, "\n"), width)
+}
+
+// replyLines turns an answer into the lines the card shows. Blank lines are
+// dropped and the answer is capped, so a long explanation cannot push the
+// prompt off a short terminal.
+func replyLines(text string) []string {
+	var out []string
+	for _, line := range strings.Split(strings.TrimSpace(text), "\n") {
+		if line = strings.TrimRight(line, " \t"); line != "" {
+			out = append(out, line)
+		}
+	}
+	if len(out) > maxReplyLines {
+		out = append(out[:maxReplyLines], "…")
+	}
+	return out
 }
 
 // ---- the four views ------------------------------------------------------

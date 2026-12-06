@@ -179,7 +179,7 @@ func TestTypingAGoalAndPressingEnterSendsIt(t *testing.T) {
 	m, cmd := key(m, "enter")
 	m = answer(t, m, cmd)
 	// Two projects exist, so the goal names the one it belongs to.
-	if len(src.submitted) != 1 || src.submitted[0] != "goal @shop add dark mode" {
+	if len(src.submitted) != 1 || src.submitted[0] != "say @shop add dark mode" {
 		t.Fatalf("submitted = %q", src.submitted)
 	}
 	if strings.Contains(m.View(), "add dark mode") {
@@ -194,7 +194,7 @@ func TestASingleProjectGetsNoProjectPrefix(t *testing.T) {
 	m := typeText(loaded(t, src), "fix the footer")
 	_, cmd := key(m, "enter")
 	cmd()
-	if src.submitted[0] != "goal fix the footer" {
+	if src.submitted[0] != "say fix the footer" {
 		t.Fatalf("submitted = %q", src.submitted)
 	}
 }
@@ -303,7 +303,7 @@ func TestProjectsViewChoosesWhereGoalsGo(t *testing.T) {
 	m = typeText(m, "write about go")
 	_, cmd := key(m, "enter")
 	cmd()
-	if src.submitted[0] != "goal @blog write about go" {
+	if src.submitted[0] != "say @blog write about go" {
 		t.Fatalf("submitted = %q", src.submitted)
 	}
 }

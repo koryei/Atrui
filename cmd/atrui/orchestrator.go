@@ -164,6 +164,17 @@ type orchestrator struct {
 	// hold stops the project's workers after repeated environment failures.
 	hold projectHold
 
+	// chat answers a line a person typed in a chat channel, so a question
+	// asked from a phone gets the same plain answer as one asked in the
+	// terminal. Nil means the channel can only steer, not converse.
+	chat func(ctx context.Context, text string) (string, bool, error)
+
+	// pause stops the project's workers because a person asked them to stop.
+	// It is separate from hold, which is Atrui's own decision after repeated
+	// failures: a person pausing and a computer failing are different things,
+	// and the screen says which one happened.
+	pause humanPause
+
 	// breaker pauses a goal whose first tasks fail the same way.
 	breaker goalBreaker
 
@@ -329,6 +340,12 @@ func (o *orchestrator) claim() (job, claimResult) {
 	if o.hold.holding() != "" {
 		if o.cfg.Drain {
 			return job{}, claimDrained // a one-off run ends instead of waiting for a person
+		}
+		return job{}, claimNothing
+	}
+	if o.pause.paused() != "" {
+		if o.cfg.Drain {
+			return job{}, claimDrained
 		}
 		return job{}, claimNothing
 	}

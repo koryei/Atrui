@@ -63,6 +63,9 @@ type (
 		text  string
 		err   error
 		share bool // the text is an invite link
+		// reply is true when the text is the orchestrator answering, which is
+		// drawn as a card above the prompt rather than a one-line flash.
+		reply bool
 	}
 	connectDoneMsg struct{ err error }
 	updateDoneMsg  struct{ err error }
@@ -115,6 +118,10 @@ type model struct {
 	// clearedAt is when /clear last emptied the screen. Goals finished before
 	// it come off the list; nothing is deleted, so a restart brings them back.
 	clearedAt time.Time
+	// reply is the orchestrator's answer to the last thing typed, drawn as a
+	// card above the prompt. It is cleared as soon as the person types again,
+	// so the screen never fills with old answers.
+	reply []string
 
 	// frame turns the working spinner, and spinning says whether its tick is
 	// running, so an idle screen costs nothing.
@@ -179,6 +186,18 @@ func (m model) fetch() tea.Cmd {
 		defer cancel()
 		s, err := m.src.Snapshot(ctx)
 		return snapshotMsg{status: s, err: err, took: time.Since(start)}
+	}
+}
+
+// submitReply sends a line to the orchestrator as conversation. The answer
+// comes back as a card above the prompt rather than a one-line flash, because
+// an answer is usually more than one line.
+func (m model) submitReply(command string) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), commandWait)
+		defer cancel()
+		text, err := m.src.Submit(ctx, command)
+		return commandDoneMsg{text: text, err: err, reply: true}
 	}
 }
 
@@ -296,6 +315,9 @@ func (m model) onCommandDone(msg commandDoneMsg) model {
 	switch {
 	case msg.err != nil:
 		m.flash, m.flashOK = msg.err.Error(), false
+	case msg.reply:
+		m.reply = replyLines(msg.text)
+		m.flash, m.flashOK = "", true
 	case msg.share:
 		m.invite, m.flash, m.flashOK = msg.text, "Invite ready. Copy the link above.", true
 	default:
@@ -455,7 +477,7 @@ func (m model) onWorkspaceKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m.sendGoal(line)
 	case tea.KeyEsc:
-		m.prompt, m.cursor, m.flash, m.pop, m.starter = "", 0, "", popover{}, -1
+		m.prompt, m.cursor, m.flash, m.pop, m.starter, m.reply = "", 0, "", popover{}, -1, nil
 	case tea.KeyLeft:
 		m.cursor = max(m.caret()-1, 0)
 	case tea.KeyRight:
@@ -492,7 +514,7 @@ func (m model) onWorkspaceKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m = m.deleteBeforeCaret()
 		m = m.syncPopover()
 	case tea.KeyCtrlU:
-		m.prompt, m.cursor, m.pop = "", 0, popover{}
+		m.prompt, m.cursor, m.pop, m.reply = "", 0, popover{}, nil
 	case tea.KeyCtrlD:
 		m.details = !m.details
 		if m.details {
@@ -520,7 +542,7 @@ func (m model) onWorkspaceKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return next, nil
 			}
 		}
-		m.flash, m.starter = "", -1
+		m.flash, m.starter, m.reply = "", -1, nil
 		m = m.insertAtCaret(string(k.Runes))
 		m = m.syncPopover()
 	}

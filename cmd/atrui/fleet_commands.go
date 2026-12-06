@@ -21,6 +21,8 @@ func (f *fleet) Submit(ctx context.Context, command string) (string, error) {
 	verb, rest, _ := strings.Cut(strings.TrimSpace(command), " ")
 	rest = strings.TrimSpace(rest)
 	switch verb {
+	case "say":
+		return f.say(ctx, rest)
 	case "goal":
 		return f.goal(ctx, rest)
 	case "share":
@@ -31,6 +33,26 @@ func (f *fleet) Submit(ctx context.Context, command string) (string, error) {
 		return f.projectCommand(rest)
 	}
 	return "", fmt.Errorf("unknown command %q; try goal, share, budget or project", verb)
+}
+
+// say is the conversational prompt bar. A typed line is answered, steered or
+// turned into a goal, whichever it is, so a person can ask what is happening
+// without starting a goal called "what is happening".
+//
+// A goal may start with @project to choose which project it belongs to, and a
+// question or a steering command may name one the same way.
+func (f *fleet) say(ctx context.Context, text string) (string, error) {
+	project, text := f.splitProject(text)
+	if text == "" {
+		return "", errors.New("write what you want built, or ask what is happening")
+	}
+	if answer, handled, err := f.converse(ctx, project, text); handled {
+		return answer, err
+	}
+	if _, err := f.startGoal(project, text, f.owner()); err != nil {
+		return "", err
+	}
+	return "Planning your goal. The tasks will appear in a moment.", nil
 }
 
 // goal hands a typed goal to the planner. It answers at once; the tasks

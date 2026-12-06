@@ -128,7 +128,7 @@ func TestNewSendsAGoal(t *testing.T) {
 	got := src.(*fakeSource).submitted
 	// Two projects are registered, so the goal names the one being looked at
 	// rather than landing wherever the daemon happens to be.
-	if len(got) != 1 || got[0] != "goal @shop add a logout button" {
+	if len(got) != 1 || got[0] != "say @shop add a logout button" {
 		t.Fatalf("submitted = %q", got)
 	}
 }
@@ -234,7 +234,7 @@ func TestAnUnknownCommandSaysSo(t *testing.T) {
 // to relearn them.
 func TestTheOldNamesStillWork(t *testing.T) {
 	_, src := runLine(t, &fakeSource{status: sample()}, "/goal add a logout button")
-	if got := src.(*fakeSource).submitted; len(got) != 1 || got[0] != "goal @shop add a logout button" {
+	if got := src.(*fakeSource).submitted; len(got) != 1 || got[0] != "say @shop add a logout button" {
 		t.Fatalf("submitted = %q", got)
 	}
 
@@ -249,7 +249,7 @@ func TestTheOldNamesStillWork(t *testing.T) {
 func TestACommandIsNeverSentAsAGoal(t *testing.T) {
 	_, src := runLine(t, &fakeSource{status: sample()}, "/connect")
 	for _, command := range src.(*fakeSource).submitted {
-		if strings.HasPrefix(command, "goal ") {
+		if strings.HasPrefix(command, "goal ") || strings.HasPrefix(command, "say ") {
 			t.Errorf("a command was sent as a goal: %q", command)
 		}
 	}

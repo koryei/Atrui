@@ -99,7 +99,14 @@ func newFleet(primary *app, list []projects.Project, cfg orchestratorConfig, b b
 		pc := cfg
 		pc.pass7 = projectSettings(p, pa, cache, accounts, stage)
 		pc.Bus, pc.SocketPath = b, sock
-		sw.runs = append(sw.runs, &projectRun{name: p.Name, dir: p.Path, orch: newOrchestrator(pa, pc), contracts: cache})
+		run := &projectRun{name: p.Name, dir: p.Path, orch: newOrchestrator(pa, pc), contracts: cache}
+		// A question asked from a chat channel is answered about the project
+		// it was asked in, the same way the terminal answers it.
+		name := p.Name
+		run.orch.chat = func(ctx context.Context, text string) (string, bool, error) {
+			return sw.converse(ctx, name, text)
+		}
+		sw.runs = append(sw.runs, run)
 	}
 	return sw, nil
 }

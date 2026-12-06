@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -57,7 +58,7 @@ func TestAProjectWhoseComputerCannotTestStopsStartingTasks(t *testing.T) {
 		t.Errorf("a person should be told: %+v", f.notifier.alerts)
 	}
 
-	f.o.applyReply("T-2", notify.Reply{Text: "installed node, resume"})
+	f.o.applyReply(context.Background(), "T-2", notify.Reply{Text: "installed node, resume"})
 	if f.o.hold.holding() != "" {
 		t.Error("the reply should have released the workers")
 	}

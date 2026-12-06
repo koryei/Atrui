@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -94,7 +95,7 @@ func TestTheRestOfAGoalWaitsWhenTheFirstTasksFailAlike(t *testing.T) {
 		t.Errorf("a person should be told: %+v", f.notifier.alerts)
 	}
 
-	f.o.applyReply("T-2", notify.Reply{Text: "ok, resume"})
+	f.o.applyReply(context.Background(), "T-2", notify.Reply{Text: "ok, resume"})
 
 	if got := f.ticket("T-3"); got.Status != blackboard.StatusTodo {
 		t.Errorf("after \"resume\" T-3 is %s, want todo", got.Status)

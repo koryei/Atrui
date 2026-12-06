@@ -153,12 +153,15 @@ func (m model) clearWorkspace() (model, tea.Cmd) {
 // looking rather than wherever the daemon happens to be.
 func (m model) sendGoal(text string) (model, tea.Cmd) {
 	m.prompt, m.cursor, m.pop = "", 0, popover{}
-	m.flash, m.flashOK = "Sending your goal…", true
-	command := "goal " + text
+	m.flash, m.flashOK = "Sending…", true
+	// The line goes to the orchestrator as conversation, not straight to the
+	// planner: a question or a steering command is answered, and only a real
+	// request becomes a goal.
+	command := "say " + text
 	if len(m.status.Projects) > 1 && m.active != "" {
-		command = "goal @" + m.active + " " + text
+		command = "say @" + m.active + " " + text
 	}
-	return m, m.submit(command, false)
+	return m, m.submitReply(command)
 }
 
 // rollbackSelectedGoal undoes the selected goal's commits.
