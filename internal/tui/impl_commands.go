@@ -97,6 +97,12 @@ func (m model) runCommandLine(line string) (model, tea.Cmd) {
 		}
 		return m, nil
 
+	case "look":
+		return m.setLook(rest)
+
+	case "font":
+		return m.setFont(rest)
+
 	case "clear":
 		m.prompt, m.pop = "", popover{}
 		return m, nil
@@ -165,4 +171,63 @@ func (m model) runUpdate() (model, tea.Cmd) {
 	return m, tea.ExecProcess(updater.UpdateCommand(), func(err error) tea.Msg {
 		return updateDoneMsg{err: err}
 	})
+}
+
+// setLook changes how the home canvas draws the mark. With no argument it
+// lists the looks, so a person can see what is on offer without guessing at
+// names.
+func (m model) setLook(rest string) (model, tea.Cmd) {
+	if rest == "" {
+		m.flash, m.flashOK = "Looks: "+strings.Join(artLookNames, ", ")+". Try /look braille.", true
+		return m, nil
+	}
+	look, ok := artLookNamed(rest)
+	if !ok {
+		m.flash, m.flashOK = "There is no "+rest+" look. Try "+strings.Join(artLookNames, ", ")+".", false
+		return m, nil
+	}
+	m.look = look
+	return m.remembered("The mark is drawn in " + look.String() + " now.")
+}
+
+// setFont changes the lettering the name is set in. With no argument it lists
+// the fonts, which is the only way to find out what they look like.
+func (m model) setFont(rest string) (model, tea.Cmd) {
+	if rest == "" {
+		m.flash, m.flashOK = "Fonts: "+strings.Join(figFontNames, ", ")+". Try /font Slant.", true
+		return m, nil
+	}
+	// Font names have spaces in them, so the whole argument is the name.
+	name := strings.TrimSpace(rest)
+	if _, ok := figFontFiles[name]; !ok {
+		// A name typed in the wrong case is still the name they meant.
+		for _, candidate := range figFontNames {
+			if strings.EqualFold(candidate, name) {
+				name = candidate
+				break
+			}
+		}
+	}
+	if _, ok := figFontFiles[name]; !ok {
+		m.flash, m.flashOK = "There is no "+name+" font. Try "+strings.Join(figFontNames, ", ")+".", false
+		return m, nil
+	}
+	m.font = name
+	return m.remembered("The name is set in " + name + " now.")
+}
+
+// remembered says what changed and asks the program behind the screen to keep
+// the choice for next time. A program that cannot remember still gets the
+// change; it just cannot promise it back.
+func (m model) remembered(what string) (model, tea.Cmd) {
+	m.flash, m.flashOK = what, true
+	prefs, ok := m.src.(Preferencer)
+	if !ok {
+		return m, nil
+	}
+	if err := prefs.SavePreferences(m.look.String(), m.font); err != nil {
+		m.flash, m.flashOK = what+" It could not be saved for next time.", false
+		m.flashRaw = err.Error()
+	}
+	return m, nil
 }

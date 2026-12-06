@@ -84,6 +84,8 @@ var commands = []command{
 	{"rollback", "undo the selected goal's changes", "", false},
 	{"update", "check for and install the latest Atrui", "", false},
 	{"details", "show raw text and diffs", "ctrl+d", false},
+	{"look", "change how the mark is drawn", "", true},
+	{"font", "change the lettering of the name", "", true},
 	{"clear", "clear the prompt", "ctrl+u", false},
 	{"quit", "quit Atrui", "ctrl+c", false},
 }
