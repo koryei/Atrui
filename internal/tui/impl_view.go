@@ -91,11 +91,38 @@ func (m model) header() string {
 		left = clip(amberStyle.Render("◈")+" "+boldStyle.Render("Atrui")+"  "+strings.Join(tabs, " "), m.width)
 	}
 	right := mutedStyle.Render(m.todayLine())
+	if live := m.liveNote(); live != "" {
+		right = live + "   " + right
+	}
 	gap := m.width - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 2 { // too narrow for the spending note: the tabs matter more
 		return left + "\n" + mutedStyle.Render(strings.Repeat("─", m.width))
 	}
 	return left + strings.Repeat(" ", gap) + right + "\n" + mutedStyle.Render(strings.Repeat("─", m.width))
+}
+
+// liveNote is the spinner and the count of agents at work, shown at the top
+// right while anything is running. It is the one thing on the screen that moves
+// on its own, so a glance says whether Atrui is busy without reading a pane.
+func (m model) liveNote() string {
+	if !m.loaded || !m.busy() {
+		return ""
+	}
+	working := 0
+	for _, a := range m.status.Swarm.Agents {
+		if a.State == "working" || a.State == "testing" {
+			working++
+		}
+	}
+	for _, t := range m.status.Threads {
+		if t.State == "working" || t.State == "planning" {
+			working++
+		}
+	}
+	if working == 0 {
+		return ""
+	}
+	return m.spinner() + " " + mutedStyle.Render(fmt.Sprintf("%d working", working))
 }
 
 // todayLine is the short "$1.20 today" at the top right.
