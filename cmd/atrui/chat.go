@@ -120,6 +120,16 @@ func classifyLine(text string) (chatIntent, steerVerb) {
 // conversation: when it was, no goal was started and the answer is what to
 // show. When it was not, the caller starts a goal as usual.
 func (sw *fleet) converse(ctx context.Context, project, text string) (answer string, handled bool, err error) {
+	// A goal that could not start because the tests already fail is waiting for
+	// a choice, and the two choices are the most useful thing a person can say
+	// next. This is checked first so "fix the tests" is never read as a request
+	// to build something called "fix the tests".
+	if choice, ok := recoveryChoice(text); ok {
+		if offer := sw.recoveries.newest(); offer != nil {
+			answer, err := sw.recoverCommand(ctx, offer.Goal+" "+choice)
+			return answer, true, err
+		}
+	}
 	intent, verb := classifyLine(text)
 	switch intent {
 	case intentQuestion:
@@ -130,6 +140,63 @@ func (sw *fleet) converse(ctx context.Context, project, text string) (answer str
 		return answer, true, err
 	}
 	return "", false, nil
+}
+
+// recoveryChoice reads a line as one of the two ways out of a goal that could
+// not start. It is deliberately narrow: "fix the footer" is a request to build
+// something, and only a line that names the tests or the build check counts.
+func recoveryChoice(text string) (string, bool) {
+	words := strings.Fields(strings.ToLower(strings.TrimSpace(text)))
+	if len(words) == 0 {
+		return "", false
+	}
+	// The two choices are numbered in the screen and in the chat, so "1" and
+	// "2" are the shortest way to answer from a phone.
+	switch words[0] {
+	case "1":
+		return recoveryFix, true
+	case "2":
+		return recoveryGate, true
+	}
+	namesTests := func(from int) bool {
+		for _, w := range words[from:] {
+			switch strings.Trim(w, ".,!?") {
+			case "test", "tests", "suite", "baseline", "them", "first":
+				return true
+			}
+		}
+		return false
+	}
+	namesBuild := func(from int) bool {
+		for _, w := range words[from:] {
+			switch strings.Trim(w, ".,!?") {
+			case "build", "check", "gate", "typecheck", "compile":
+				return true
+			}
+		}
+		return false
+	}
+	switch words[0] {
+	case "fix", "repair":
+		if namesTests(1) {
+			return recoveryFix, true
+		}
+	case "use", "switch", "just", "go":
+		if namesBuild(1) {
+			return recoveryGate, true
+		}
+	case "typecheck":
+		// A type check is the build check by another name, and nobody asks for
+		// one as a goal.
+		return recoveryGate, true
+	case "build":
+		// "build check" and "build gate" are the choice; "build a login page"
+		// is a request to build something, and the length tells them apart.
+		if len(words) <= 3 && namesBuild(1) {
+			return recoveryGate, true
+		}
+	}
+	return "", false
 }
 
 // answerQuestion says what is happening, in plain words, from the live status.

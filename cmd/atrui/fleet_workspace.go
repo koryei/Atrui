@@ -176,6 +176,13 @@ func (sw *fleet) plan(run *projectRun, log *goalLog, rec goalRecord, text string
 		rec.State, rec.Error = goalFailed, failure.Message
 		run.orch.logf("goal %s was not started: %s", rec.ID, failure.Message)
 		run.orch.publish(eventGoalFailed, "", rec.Error, map[string]any{"thread": rec.ID, "detail": failure.Detail})
+		// The two ways out are kept, so the screen and the chat can offer them
+		// as a choice instead of telling a person to edit a file by hand.
+		sw.recoveries.remember(recoveryOffer{
+			Goal: rec.ID, Text: text, Project: run.name, Dir: run.dir,
+			Message: failure.Message, Detail: failure.Detail,
+			TestCmd: projectCheck(run.dir), BuildCmd: buildCheck(run.dir),
+		})
 		sw.saveGoal(run, log, rec)
 		return
 	}
@@ -185,7 +192,7 @@ func (sw *fleet) plan(run *projectRun, log *goalLog, rec goalRecord, text string
 			tasks[i].Wave = 1
 			tasks[i].Tier = rec.Tier
 		}
-		ids = queueTasks(run.orch, tasks)
+		ids = queueTasks(run.orch, tasks, sw.gateFor(rec.ID))
 	}
 	switch {
 	case err != nil:
@@ -215,10 +222,18 @@ func (sw *fleet) saveGoal(run *projectRun, log *goalLog, rec goalRecord) {
 
 // queueTasks puts a plan's tasks on the board and returns their ids. A task
 // that cannot be added is logged and left out; the rest still go on.
-func queueTasks(o *orchestrator, tasks []blackboard.Ticket) []string {
+//
+// gate, when set, is the command every task of this goal must pass instead of
+// the project's usual check. It is used while a repair goal fixes tests that
+// are already broken, because those tests cannot be the gate for the work that
+// fixes them.
+func queueTasks(o *orchestrator, tasks []blackboard.Ticket, gate string) []string {
 	var ids []string
 	for _, t := range tasks {
-		if o.cfg.FullCheck != "" {
+		switch {
+		case gate != "":
+			t.AcceptanceCmd = gate
+		case o.cfg.FullCheck != "":
 			// The whole suite runs on stage before anything is pushed, so each
 			// task only needs the tests near its own files.
 			if quick := quickCheckFor(o.repo, t.FileScope); quick != "" {

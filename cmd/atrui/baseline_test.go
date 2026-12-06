@@ -19,7 +19,9 @@ func TestTestsThatAlreadyFailStopTheGoalBeforeAnythingIsPaidFor(t *testing.T) {
 	if failure == nil {
 		t.Fatal("failing tests were accepted")
 	}
-	for _, want := range []string{"already fail before any change", "1 failed: opens the page", ".atrui/test-cmd"} {
+	// The message names the two ways out, because the screen and the chat offer
+	// them as a choice rather than sending a person to edit a file by hand.
+	for _, want := range []string{"already fail before any change", "1 failed: opens the page", "Reply 1", "2 to use the build check"} {
 		if !strings.Contains(failure.Message, want) {
 			t.Errorf("message %q should contain %q", failure.Message, want)
 		}

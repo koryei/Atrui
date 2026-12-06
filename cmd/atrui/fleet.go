@@ -48,6 +48,13 @@ type fleet struct {
 	timeline kpi.Timeline
 	// ipc watches how fast the daemon's own socket answers.
 	ipc *bus.LatencyMonitor
+	// recoveries are goals that could not start because the project's own
+	// tests already fail, waiting for a person to choose a way out.
+	recoveries recoveryBook
+	// gates holds a per-goal check that stands in for the project's usual one,
+	// used while a repair goal fixes tests that are already broken.
+	gateMu sync.Mutex
+	gates  map[string]string
 }
 
 // projectsToRun lists the projects of this daemon: the registered ones, or

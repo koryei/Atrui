@@ -27,6 +27,12 @@ func (sw *fleet) Status(ctx context.Context) (web.Status, error) {
 	status.KPIs = sw.kpiView(time.Now())
 	status.IPC = ipcView(sw.ipc)
 	status.UpdateAvailable = updateAvailable()
+	// A goal that could not start because the project's tests already fail is
+	// offered as a choice, so nobody has to edit a file by hand to get going.
+	if offer := sw.recoveries.newest(); offer != nil {
+		view := offer.view()
+		status.Recovery = &view
+	}
 	return status, nil
 }
 

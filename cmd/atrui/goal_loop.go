@@ -390,7 +390,7 @@ func (o *orchestrator) queueWave(rec goalRecord, tickets []blackboard.Ticket, ta
 		}
 		prepared = append(prepared, t)
 	}
-	ids := queueTasks(o, prepared)
+	ids := queueTasks(o, prepared, "")
 	if len(ids) == 0 {
 		o.stallGoal(rec, "the next wave's tasks could not be queued")
 		return
