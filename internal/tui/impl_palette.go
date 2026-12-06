@@ -30,6 +30,7 @@ const (
 	popoverFiles
 	popoverCommands
 	popoverProjects
+	popoverRecovery
 )
 
 // popover is the open menu: which one, what has been typed after the trigger,
@@ -138,6 +139,8 @@ func (m model) popoverItems() []popoverItem {
 		return commandItems(m.pop.query)
 	case popoverProjects:
 		return m.projectItems()
+	case popoverRecovery:
+		return m.recoveryItems()
 	}
 	return nil
 }
@@ -234,6 +237,9 @@ func (m model) onPopoverKey(k tea.KeyMsg) (model, tea.Cmd, bool) {
 		}
 		return m.insertPopover(picked), nil, true
 	case tea.KeyEsc:
+		if m.pop.kind == popoverRecovery {
+			return m.dismissRecovery(), nil, true
+		}
 		m.pop = popover{}
 		return m, nil, true
 	}
@@ -266,6 +272,9 @@ func (m model) popoverViewRows(width, rowLimit int) string {
 			return m.addProjectView(width)
 		}
 		return m.projectSwitcherView(width, rowLimit)
+	}
+	if m.pop.kind == popoverRecovery {
+		return m.recoveryView(width)
 	}
 	items := m.popoverItems()
 	title := "Files"

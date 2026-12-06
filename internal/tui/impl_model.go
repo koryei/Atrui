@@ -122,6 +122,12 @@ type model struct {
 	// clearedAt is when /clear last emptied the screen. Goals finished before
 	// it come off the list; nothing is deleted, so a restart brings them back.
 	clearedAt time.Time
+	// recovery is the two-choice card shown when a goal could not start
+	// because the project's tests already fail, and recoverySeen is the goal
+	// whose card has already been answered or dismissed.
+	recovery     *web.RecoveryView
+	recoverySeen string
+
 	// reply is the orchestrator's answer to the last thing typed, drawn as a
 	// card above the prompt. It is cleared as soon as the person types again,
 	// so the screen never fills with old answers.
@@ -282,6 +288,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.status, m.loadErr, m.loaded = msg.status, msg.err, true
 		m.latency = float64(msg.took) / float64(time.Millisecond)
 		m = m.clamp()
+		m = m.offerRecovery()
 		if m.busy() && !m.spinning {
 			m.spinning = true
 			return m, spin()
