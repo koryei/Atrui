@@ -384,6 +384,13 @@ func TestTheHeaderSaysWhenWorkIsInFlight(t *testing.T) {
 	if note := idle.liveNote(); note != "" {
 		t.Errorf("an idle header still shows %q", note)
 	}
+
+	// A goal being planned has no agent yet, so the note says "working"
+	// without a number rather than claiming one.
+	planning := model{loaded: true, status: web.Status{Threads: []web.ThreadView{{State: "planning"}}}}
+	if note := planning.liveNote(); !strings.Contains(note, "working") || strings.Contains(note, "0 working") {
+		t.Errorf("a planning header says %q", note)
+	}
 }
 
 // Every screen ends with the star request and the credit, and a narrow

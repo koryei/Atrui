@@ -108,19 +108,17 @@ func (m model) liveNote() string {
 	if !m.loaded || !m.busy() {
 		return ""
 	}
+	// Count the agents, which is what the Swarm view counts, so the two can
+	// never disagree. A goal being planned has no agent yet, so it says
+	// "working" without a number rather than claiming one.
 	working := 0
 	for _, a := range m.status.Swarm.Agents {
 		if a.State == "working" || a.State == "testing" {
 			working++
 		}
 	}
-	for _, t := range m.status.Threads {
-		if t.State == "working" || t.State == "planning" {
-			working++
-		}
-	}
 	if working == 0 {
-		return ""
+		return m.spinner() + " " + mutedStyle.Render("working")
 	}
 	return m.spinner() + " " + mutedStyle.Render(fmt.Sprintf("%d working", working))
 }
