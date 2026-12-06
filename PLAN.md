@@ -41,7 +41,7 @@ only a separate, optional feature of the self-hosted server. So accounts need th
 | --- | --- |
 | Hosted base URL | `https://api.agentrun.ai/v2` (the clients add `/v2` when the address has none) |
 | Auth | `Authorization: Bearer <key>`; hosted keys start `ar_live_` |
-| Create agent | `POST /agents` `{definition:{id,version,name,instructions,skills,tools,...}}` -> `201` Agent with `agent_id`; an existing id answers `409 agent_exists` |
+| Create agent | `POST /agents` `{definition:{id,version,name,instructions,skills,tools,...}}` -> `201` Agent with `agent_id`; an existing id answers `409 agent_exists`. Ids are unique across the service while a workspace sees only its own agents, so each account asks for its own id |
 | Start run | `POST /agents/{agent_id}/runs` `{input:{content}, max_cost_usd, file_ids}` -> `202` Run; accepts `Idempotency-Key` |
 | Poll run | `GET /runs/{run_id}` -> `status` (`queued`, `working`, `input_required`, `completed`, `failed`, `cancelled`), `poll_after_ms`, `result.final_answer`, `error`, `cost` |
 | Cost and tokens | `cost.usd` (null = unknown, never $0), `cost.basis`, `cost.charge_state`, `cost.cap_usd`, `cost.tokens{input,output,cache_read,cache_write}` |
