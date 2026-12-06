@@ -32,6 +32,7 @@ import (
 	"context"
 	"io"
 	"os/exec"
+	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -88,6 +89,25 @@ type Rollbacker interface {
 // it /update says to run the command in a terminal.
 type Updater interface {
 	UpdateCommand() *exec.Cmd
+}
+
+// Preferencer is an optional extra for a Source: where the screen remembers
+// how a person likes it drawn. Preferences returns the look and the font they
+// picked last time, either of which may be empty for "no choice yet".
+// SavePreferences is called whenever they pick a new one; an error is shown
+// but never stops the screen, because a look that cannot be saved is still a
+// look that can be used.
+type Preferencer interface {
+	Preferences() (look, font string)
+	SavePreferences(look, font string) error
+}
+
+// Banner sets text in the block letters the home screen's wordmark is drawn
+// in, one line per row, with the blank rows trimmed. It is exported so the
+// places outside the screen that speak for Atrui — the Discord log, a release
+// note — can use the same lettering instead of inventing their own.
+func Banner(text string) string {
+	return strings.Join(trimBlankRows(figFontFor(defaultFigFont).render(text)), "\n")
 }
 
 // New returns the screen's model. Tests use it directly; Run wraps it.

@@ -93,20 +93,91 @@ func truncate(s string, max int) string {
 	return string(runes[:max-1]) + "…"
 }
 
-// alertText is the message people see in the chat.
-func alertText(a Alert) string {
-	title := map[AlertKind]string{
+// alertTitle is the one line that says why a person is being asked. It is
+// shared by the plain text and the card so the two can never drift apart.
+func alertTitle(kind AlertKind) string {
+	return map[AlertKind]string{
 		KindTicketFailed: "A ticket needs your help",
 		KindMilestone:    "Milestone reached",
 		KindRunaway:      "A run was stopped by the safety limit",
 		KindWaste:        "Money is going on work that does not merge",
-	}[a.Kind]
+	}[kind]
+}
+
+// alertColour is the card's edge: crimson when someone has to act, emerald
+// when something finished, amber when it is only worth knowing.
+func alertColour(kind AlertKind) string {
+	switch kind {
+	case KindTicketFailed:
+		return ColourCrimson
+	case KindMilestone:
+		return ColourEmerald
+	}
+	return ColourAmber
+}
+
+// alertText is the message people see in the chat, for the providers that
+// send plain text.
+func alertText(a Alert) string {
+	title := alertTitle(a.Kind)
 	if a.TicketID != "" {
 		title += " (" + a.TicketID + ")"
 	}
 	text := "Atrui: " + title + "\n\n" + a.Message
 	if a.Kind == KindTicketFailed {
-		text += "\n\nReply to this message with \"retry\" to try again, or anything else to leave it blocked."
+		text += "\n\n" + retryHint
 	}
 	return text
+}
+
+// retryHint is what a person can do about a stuck ticket. It is one sentence
+// in one place, because it is the only instruction the alert gives.
+const retryHint = `Reply to this message with "retry" to try again, or anything else to leave it blocked.`
+
+// alertSymbol is the mark in front of an alert's title. It is the same four
+// the running log uses, so an alert reads as part of the same channel rather
+// than as a different program interrupting it.
+func alertSymbol(kind AlertKind) string {
+	switch kind {
+	case KindTicketFailed:
+		return "✗ "
+	case KindMilestone:
+		return "✓ "
+	}
+	return "⚠ "
+}
+
+// alertFooter is the quiet line under an alert: what, if anything, the reader
+// is expected to do about it. It is the difference between a message that
+// asks for something and one that only tells you.
+func alertFooter(kind AlertKind) string {
+	switch kind {
+	case KindTicketFailed:
+		return "Atrui is waiting on you."
+	case KindMilestone:
+		return "Nothing to do."
+	case KindRunaway:
+		return "Atrui stopped itself to protect your budget."
+	}
+	return "Worth a look."
+}
+
+// alertCard is the alert laid out as a card: the reason as the title, the
+// detail as the body, and what to do next in its own field so it is not lost
+// in a paragraph.
+func alertCard(a Alert) LogCard {
+	card := LogCard{
+		Title:       alertSymbol(a.Kind) + alertTitle(a.Kind),
+		Description: a.Message,
+		Colour:      alertColour(a.Kind),
+		Footer:      alertFooter(a.Kind),
+		At:          time.Now(),
+	}
+	if a.TicketID != "" {
+		card.Fields = append(card.Fields, LogField{Name: "Ticket", Value: "`" + a.TicketID + "`", Inline: true})
+	}
+	if a.Kind == KindTicketFailed {
+		card.Fields = append(card.Fields, LogField{Name: "What to do", Value: retryHint})
+	}
+	return card
 }

@@ -40,7 +40,7 @@ func accentBar(kind string) string {
 func (m model) feedColumn(width, height int) string {
 	height = max(height, 1)
 	inner := max(width-1, 8)
-	lines := []string{mutedStyle.Render("What is happening")}
+	var lines []string
 	if len(m.status.Activity) == 0 {
 		lines = append(lines, "", mutedStyle.Render("Quiet for now."))
 	} else {

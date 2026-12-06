@@ -124,6 +124,11 @@ func (m model) swarmView() string {
 		b.WriteString("Nothing to replay yet.\n")
 		b.WriteString(mutedStyle.Render("Replay shows the agents that worked lately. Press r to go back to live.") + "\n")
 	default:
+		// Nothing is running, so the screen shows the mark rather than a blank
+		// page: it is the one moment the picture has room to breathe.
+		if art := m.swarmArt(); len(art) > 0 {
+			b.WriteString(strings.Join(art, "\n") + "\n\n")
+		}
 		b.WriteString("No agents are running right now.\n")
 		b.WriteString(mutedStyle.Render("Send a goal from the workspace and the workers appear here.") + "\n")
 	}
@@ -349,7 +354,7 @@ func agentGlyph(state string) string {
 // collabFeed lists what the agents said to each other, newest first.
 func (m model) collabFeed(sw web.SwarmView) string {
 	var b strings.Builder
-	b.WriteString(mutedStyle.Render("Agents talking") + "\n")
+	b.WriteString(sectionRule("Agents talking", m.width) + "\n")
 	shown := 0
 	for _, c := range sw.Collab {
 		if !m.shown(c.Project) {
@@ -366,4 +371,24 @@ func (m model) collabFeed(sw web.SwarmView) string {
 		b.WriteString(mutedStyle.Render("Quiet for now.") + "\n")
 	}
 	return b.String()
+}
+
+// swarmArt is the mark, drawn in the look the person picked, for the moment
+// when no agent is running and the screen would otherwise be blank. It takes
+// only the room the rest of the view does not need, and gives up entirely on a
+// short or narrow terminal, where the message matters more than the picture.
+func (m model) swarmArt() []string {
+	rows := min(max(m.height-24, 0), 12)
+	cols := rows * 4 // the mark is twice as wide as it is tall, and a braille
+	// cell is half as wide as it is tall.
+	if cols > m.width-4 {
+		cols = (m.width - 4) / 4 * 4
+		rows = cols / 4
+	}
+	// Below ten rows the three workers on the right run into each other and
+	// the mark reads as a blob, so the message is better off on its own.
+	if rows < 10 || cols < 40 {
+		return nil
+	}
+	return centerBlock(artLines(renderArt(m.look, cols, rows)), m.width)
 }

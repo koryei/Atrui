@@ -66,11 +66,20 @@ func TestDiscordAlertDisablesPingsAndReturnsStableID(t *testing.T) {
 	if id != "discord:777:555" {
 		t.Errorf("id = %q, want discord:777:555", id)
 	}
-	content, _ := fake.lastBody["content"].(string)
+	// The alert is a card, so the ticket, the reason and what to do next each
+	// have their own place rather than being run together in one paragraph.
+	embed := lastEmbed(t, fake.lastBody)
+	all := embedText(embed)
 	for _, want := range []string{"T-7", "tests are red", `"retry"`} {
-		if !strings.Contains(content, want) {
-			t.Errorf("message %q is missing %q", content, want)
+		if !strings.Contains(all, want) {
+			t.Errorf("the alert card is missing %q:\n%s", want, all)
 		}
+	}
+	if title, _ := embed["title"].(string); title != "✗ A ticket needs your help" {
+		t.Errorf("title = %q", title)
+	}
+	if colour, _ := embed["color"].(float64); int(colour) != 0xEF4444 {
+		t.Errorf("the alert is edged %x, want crimson", int(colour))
 	}
 	mentions, _ := fake.lastBody["allowed_mentions"].(map[string]any)
 	if parse, ok := mentions["parse"].([]any); !ok || len(parse) != 0 {
@@ -87,8 +96,9 @@ func TestDiscordLongMessagesAreTruncated(t *testing.T) {
 	if _, err := n.AlertHuman(context.Background(), alert); err != nil {
 		t.Fatal(err)
 	}
-	if content, _ := fake.lastBody["content"].(string); len([]rune(content)) > 2000 {
-		t.Errorf("content has %d characters, Discord allows 2000", len([]rune(content)))
+	embed := lastEmbed(t, fake.lastBody)
+	if description, _ := embed["description"].(string); len([]rune(description)) > 4096 {
+		t.Errorf("the description has %d characters, Discord allows 4096", len([]rune(description)))
 	}
 }
 
@@ -218,4 +228,46 @@ func TestInvalidAlertsAreRejectedBeforeAnyNetworkCall(t *testing.T) {
 	if fake.requests.Load() != 0 {
 		t.Error("an invalid alert reached the network")
 	}
+}
+
+// lastEmbed reads the one embed out of a posted body.
+func lastEmbed(t *testing.T, body map[string]any) map[string]any {
+	t.Helper()
+	embeds, ok := body["embeds"].([]any)
+	if !ok || len(embeds) != 1 {
+		t.Fatalf("the post carries %v embeds, want one", body["embeds"])
+	}
+	embed, ok := embeds[0].(map[string]any)
+	if !ok {
+		t.Fatalf("the embed is %T", embeds[0])
+	}
+	return embed
+}
+
+// embedText is everything a reader would see on a card, so a test can search
+// the whole thing without caring which part a word landed in.
+func embedText(embed map[string]any) string {
+	var b strings.Builder
+	for _, key := range []string{"title", "description"} {
+		if text, ok := embed[key].(string); ok {
+			b.WriteString(text + "\n")
+		}
+	}
+	if footer, ok := embed["footer"].(map[string]any); ok {
+		if text, ok := footer["text"].(string); ok {
+			b.WriteString(text + "\n")
+		}
+	}
+	if fields, ok := embed["fields"].([]any); ok {
+		for _, raw := range fields {
+			field, ok := raw.(map[string]any)
+			if !ok {
+				continue
+			}
+			name, _ := field["name"].(string)
+			value, _ := field["value"].(string)
+			b.WriteString(name + ": " + value + "\n")
+		}
+	}
+	return b.String()
 }

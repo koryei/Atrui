@@ -91,11 +91,36 @@ func (m model) header() string {
 		left = clip(amberStyle.Render("◈")+" "+boldStyle.Render("Atrui")+"  "+strings.Join(tabs, " "), m.width)
 	}
 	right := mutedStyle.Render(m.todayLine())
+	if live := m.liveNote(); live != "" {
+		right = live + "   " + right
+	}
 	gap := m.width - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 2 { // too narrow for the spending note: the tabs matter more
 		return left + "\n" + mutedStyle.Render(strings.Repeat("─", m.width))
 	}
 	return left + strings.Repeat(" ", gap) + right + "\n" + mutedStyle.Render(strings.Repeat("─", m.width))
+}
+
+// liveNote is the spinner and the count of agents at work, shown at the top
+// right while anything is running. It is the one thing on the screen that moves
+// on its own, so a glance says whether Atrui is busy without reading a pane.
+func (m model) liveNote() string {
+	if !m.loaded || !m.busy() {
+		return ""
+	}
+	// Count the agents, which is what the Swarm view counts, so the two can
+	// never disagree. A goal being planned has no agent yet, so it says
+	// "working" without a number rather than claiming one.
+	working := 0
+	for _, a := range m.status.Swarm.Agents {
+		if a.State == "working" || a.State == "testing" {
+			working++
+		}
+	}
+	if working == 0 {
+		return m.spinner() + " " + mutedStyle.Render("working")
+	}
+	return m.spinner() + " " + mutedStyle.Render(fmt.Sprintf("%d working", working))
 }
 
 // todayLine is the short "$1.20 today" at the top right.
@@ -269,14 +294,14 @@ func (m model) workspaceView(room int) string {
 	if m.width < compactFrom {
 		goalsH := min(max(room/3, 5), 9)
 		feedH := max(room-goalsH-1, 4)
-		return paneBox(m.threadsColumn(m.width-2, goalsH-2), m.width, goalsH, m.focus() == focusGoals) + "\n" +
-			paneBox(m.feedColumn(m.width-2, feedH-2), m.width, feedH, m.focus() == focusFeed)
+		return paneBox("Goals", m.threadsColumn(m.width-2, goalsH-2), m.width, goalsH, m.focus() == focusGoals) + "\n" +
+			paneBox("What is happening", m.feedColumn(m.width-2, feedH-2), m.width, feedH, m.focus() == focusFeed)
 	}
 	rightW := m.width - threadsWide - 1
 	return lipgloss.JoinHorizontal(lipgloss.Top,
-		paneBox(m.threadsColumn(threadsWide-2, room-2), threadsWide, room, m.focus() == focusGoals),
+		paneBox("Goals", m.threadsColumn(threadsWide-2, room-2), threadsWide, room, m.focus() == focusGoals),
 		" ",
-		paneBox(m.feedColumn(rightW-2, room-2), rightW, room, m.focus() == focusFeed),
+		paneBox("What is happening", m.feedColumn(rightW-2, room-2), rightW, room, m.focus() == focusFeed),
 	)
 }
 
@@ -284,7 +309,7 @@ func (m model) workspaceView(room int) string {
 // vertical line beside the tasks is the spine: each task hangs off it with a
 // symbol for how far along it is.
 func (m model) threadsColumn(width, height int) string {
-	lines := []string{mutedStyle.Render("Goals")}
+	var lines []string
 	threads := m.threads()
 	if len(threads) == 0 {
 		lines = append(lines, "", "Nothing here yet.", mutedStyle.Render("Type a goal below and press enter."))
@@ -316,10 +341,10 @@ func (m model) threadsColumn(width, height int) string {
 func (m model) providersView() string {
 	var b strings.Builder
 	spent, cap := m.spend()
-	b.WriteString(mutedStyle.Render("Today") + "\n")
+	b.WriteString(sectionRule("Today", m.width) + "\n")
 	b.WriteString(budgetLine(spent, cap, min(m.width-30, 40)) + "\n\n")
 
-	b.WriteString(mutedStyle.Render("Connected") + "\n")
+	b.WriteString(sectionRule("Connected", m.width) + "\n")
 	if len(m.status.Providers) == 0 {
 		b.WriteString("Nothing connected yet. Press + below, or type /connect, to add a provider.\n")
 	}
@@ -335,7 +360,7 @@ func (m model) providersView() string {
 	}
 	b.WriteString("\n" + amberStyle.Render("+") + " Connect provider\n")
 
-	b.WriteString("\n" + mutedStyle.Render("Working now") + "\n")
+	b.WriteString("\n" + sectionRule("Working now", m.width) + "\n")
 	routes := m.status.ActiveRoutes
 	if len(routes) == 0 {
 		b.WriteString("No agents are running. Send a goal and they start.\n")
@@ -345,7 +370,7 @@ func (m model) providersView() string {
 			amberStyle.Render("◐"), m.taskTitle(r.TicketID), mutedStyle.Render("on "+r.AccountID+", "+since(r.Since))), m.width) + "\n")
 	}
 	if k := m.status.KPIs; k != nil && k.Commits > 0 {
-		b.WriteString("\n" + mutedStyle.Render("Last 24 hours") + "\n")
+		b.WriteString("\n" + sectionRule("Last 24 hours", m.width) + "\n")
 		b.WriteString(wrap(fmt.Sprintf("%d committed · %.0f%% right the first time · $%.2f per commit · +%d / −%d lines",
 			k.Commits, k.FirstPassPct, k.CostPerCommitUSD, k.LinesAdded, k.LinesRemoved), m.width) + "\n")
 		if k.WastedUSD > 0 || k.HeldUSD > 0 {
@@ -358,7 +383,7 @@ func (m model) providersView() string {
 
 func (m model) projectsView() string {
 	var b strings.Builder
-	b.WriteString(mutedStyle.Render("Projects") + "\n")
+	b.WriteString(sectionRule("Projects", m.width) + "\n")
 	if len(m.status.Projects) == 0 {
 		b.WriteString("This is a single project. Add more with `atrui project add <folder>`.\n")
 	}
@@ -382,7 +407,7 @@ func (m model) projectsView() string {
 		}
 		b.WriteString("    " + mutedStyle.Render(clip(note, m.width-4)) + "\n")
 	}
-	b.WriteString("\n" + mutedStyle.Render("Share") + "\n")
+	b.WriteString("\n" + sectionRule("Share", m.width) + "\n")
 	b.WriteString(wrap("Make a link so someone can watch (s) or watch and add goals (a).", m.width) + "\n")
 	if m.invite != "" {
 		b.WriteString("\n" + amberStyle.Render(wrap(m.invite, m.width)) + "\n")

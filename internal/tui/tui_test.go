@@ -364,6 +364,35 @@ func TestHeaderCarriesTheBrandMark(t *testing.T) {
 	}
 }
 
+// While anything is running the header carries a spinner and a count, so a
+// glance says whether Atrui is busy without reading a pane. When nothing is
+// running the note goes away rather than sitting there at zero.
+func TestTheHeaderSaysWhenWorkIsInFlight(t *testing.T) {
+	busy := loaded(t, &fakeSource{status: sample()}).(model)
+	if !busy.busy() {
+		t.Fatal("the sample status is not busy, so this test proves nothing")
+	}
+	first := strings.SplitN(busy.View(), "\n", 2)[0]
+	if !strings.Contains(first, "working") {
+		t.Errorf("a busy header says nothing about it: %q", first)
+	}
+
+	idle := loaded(t, &fakeSource{status: web.Status{}}).(model)
+	if idle.busy() {
+		t.Fatal("an empty status is busy")
+	}
+	if note := idle.liveNote(); note != "" {
+		t.Errorf("an idle header still shows %q", note)
+	}
+
+	// A goal being planned has no agent yet, so the note says "working"
+	// without a number rather than claiming one.
+	planning := model{loaded: true, status: web.Status{Threads: []web.ThreadView{{State: "planning"}}}}
+	if note := planning.liveNote(); !strings.Contains(note, "working") || strings.Contains(note, "0 working") {
+		t.Errorf("a planning header says %q", note)
+	}
+}
+
 // Every screen ends with the star request and the credit, and a narrow
 // terminal drops the web addresses before it drops the star request.
 func TestEveryViewEndsWithTheStarAndCreditLine(t *testing.T) {

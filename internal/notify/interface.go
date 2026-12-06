@@ -101,16 +101,47 @@ var (
 	ErrUnknownProv  = errors.New("unknown provider")
 )
 
+// LogCard is one message in the running log. A chat client draws it as a card
+// rather than as a wall of text: a title, the lines, a colour that says how
+// the run is going, and a footer with the tally.
+//
+// Every field is optional. A card with only a description is a plain message
+// with a coloured edge, which is what a quiet batch of lines becomes.
+type LogCard struct {
+	// Title is the heading: the project the lines are about, or what the card
+	// is announcing.
+	Title string
+	// Description is the body: the lines themselves, one per row.
+	Description string
+	// Colour is the card's edge as #rrggbb. Empty means the brand's amber.
+	Colour string
+	// Fields are the short labelled facts under the lines.
+	Fields []LogField
+	// Footer is the quiet line at the bottom: the tally, the cost, the time.
+	Footer string
+	// At is when the card was made. Zero means now.
+	At time.Time
+}
+
+// LogField is one labelled fact on a card, such as "Spent" and "$0.42".
+type LogField struct {
+	Name  string
+	Value string
+	// Inline puts the field beside its neighbours instead of on its own row.
+	Inline bool
+}
+
 // LogSink writes a running log into a chat channel. Unlike a Notifier it asks
 // nothing of anyone and never waits for an answer.
 type LogSink interface {
-	// Send posts one message. Content longer than MaxLogMessage characters is
-	// cut. A failed send returns an error; the caller decides whether to retry.
-	Send(ctx context.Context, content string) error
+	// Send posts one card. A description longer than MaxLogMessage characters
+	// is cut. A failed send returns an error; the caller decides whether to
+	// retry.
+	Send(ctx context.Context, card LogCard) error
 }
 
-// MaxLogMessage is the longest message, in characters, one Send can carry
-// (Discord's own limit).
+// MaxLogMessage is the longest description, in characters, one Send can carry.
+// Discord allows more, but a card that long is a wall of text again.
 const MaxLogMessage = 2000
 
 // NewDiscordLog returns a LogSink for cfg.WebhookURL, a Discord webhook

@@ -40,15 +40,25 @@ var (
 )
 
 var (
-	boldStyle    = lipgloss.NewStyle().Bold(true)
-	inkStyle     = lipgloss.NewStyle().Foreground(ink)
-	mutedStyle   = lipgloss.NewStyle().Foreground(muted)
-	dimStyle     = lipgloss.NewStyle().Foreground(dim)
-	amberStyle   = lipgloss.NewStyle().Foreground(amber)
-	emeraldStyle = lipgloss.NewStyle().Foreground(emerald)
-	cyanStyle    = lipgloss.NewStyle().Foreground(cyan)
-	crimsonStyle = lipgloss.NewStyle().Foreground(crimson)
+	boldStyle     = lipgloss.NewStyle().Bold(true)
+	inkStyle      = lipgloss.NewStyle().Foreground(ink)
+	mutedStyle    = lipgloss.NewStyle().Foreground(muted)
+	dimStyle      = lipgloss.NewStyle().Foreground(dim)
+	hairlineStyle = lipgloss.NewStyle().Foreground(hairline)
+	amberStyle    = lipgloss.NewStyle().Foreground(amber)
+	emeraldStyle  = lipgloss.NewStyle().Foreground(emerald)
+	cyanStyle     = lipgloss.NewStyle().Foreground(cyan)
+	crimsonStyle  = lipgloss.NewStyle().Foreground(crimson)
 )
+
+// sectionRule is a section heading with a hairline running to the edge of the
+// screen, so a long view reads as groups rather than as one list. The rule is
+// the quietest thing on the screen: it groups without competing.
+func sectionRule(title string, width int) string {
+	label := " " + mutedStyle.Render(title) + " "
+	rule := max(width-lipgloss.Width(label)-2, 0)
+	return hairlineStyle.Render("──") + label + hairlineStyle.Render(strings.Repeat("─", rule))
+}
 
 // spinnerFrames are the ten frames of the working spinner. They are the
 // braille dots every terminal draws at the same width, so the line never
@@ -106,21 +116,39 @@ func costPill(usd float64) string {
 }
 
 // paneBox draws one pane of the workspace: a 1px rounded border, amber while
-// the keys go to it and hairline while they do not. The body is cut to exactly
-// the room the pane has, so a long feed never pushes the prompt off the screen
-// and never eats the border.
-func paneBox(body string, width, height int, focused bool) string {
-	edge := hairline
+// the keys go to it and hairline while they do not. The pane's name sits in
+// the top edge, so the eye knows what it is looking at without reading the
+// first row of the body. The body is cut to exactly the room the pane has, so
+// a long feed never pushes the prompt off the screen and never eats the border.
+func paneBox(title, body string, width, height int, focused bool) string {
+	edge, titleStyle := hairline, mutedStyle
 	if focused {
-		edge = amber
+		edge, titleStyle = amber, amberStyle.Bold(true)
 	}
+	edgeStyle := lipgloss.NewStyle().Foreground(edge)
 	innerW, innerH := max(width-2, 4), max(height-2, 1)
-	return lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(edge).
-		Width(innerW).
-		Height(innerH).
-		Render(fitBlock(body, innerW, innerH))
+
+	// The top edge is drawn by hand rather than by the border style, because
+	// a border style cannot carry a label.
+	label := ""
+	if title != "" {
+		label = " " + titleStyle.Render(clip(title, max(innerW-4, 1))) + " "
+	}
+	rule := max(innerW-lipgloss.Width(label)-1, 0)
+	lines := make([]string, 0, height)
+	lines = append(lines, edgeStyle.Render("╭─")+label+edgeStyle.Render(strings.Repeat("─", rule)+"╮"))
+
+	bodyLines := strings.Split(fitBlock(body, innerW, innerH), "\n")
+	for i := 0; i < innerH; i++ {
+		line := ""
+		if i < len(bodyLines) {
+			line = bodyLines[i]
+		}
+		pad := max(innerW-lipgloss.Width(line), 0)
+		lines = append(lines, edgeStyle.Render("│")+line+strings.Repeat(" ", pad)+edgeStyle.Render("│"))
+	}
+	lines = append(lines, edgeStyle.Render("╰"+strings.Repeat("─", innerW)+"╯"))
+	return strings.Join(lines, "\n")
 }
 
 // fitBlock cuts text to the room a pane has: no line wider than width, no more
