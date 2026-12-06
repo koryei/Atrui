@@ -44,7 +44,13 @@ func runDoctor(args []string, stdout, stderr io.Writer) error {
 	// Only the provider roster is needed, not the ticket board, so doctor works
 	// in any folder `atrui connect` has been run in.
 	roster := filepath.Join(*dir, swarmDirName, "seats.yaml")
-	accountsPool, err := pool.Open(roster, pool.OpenOptions{DBPath: filepath.Join(*dir, stateDirName, "pool.db")})
+	// Accounts with no usable key are left out of the pool itself, as `atrui
+	// start` does. Filtering only the printed list would still let the test
+	// question go to an account that has no key.
+	accountsPool, err := pool.Open(roster, pool.OpenOptions{
+		DBPath:      filepath.Join(*dir, stateDirName, "pool.db"),
+		SkipAccount: hasPlaceholderKey,
+	})
 	if errors.Is(err, fs.ErrNotExist) || (err != nil && strings.Contains(err.Error(), "no seats or accounts listed")) {
 		fmt.Fprintln(stdout, "No provider is connected here yet. Run: atrui connect")
 		return nil
@@ -54,7 +60,7 @@ func runDoctor(args []string, stdout, stderr io.Writer) error {
 	}
 	defer accountsPool.Close()
 
-	accounts := testableAccounts(accountsPool.ListAccounts())
+	accounts := accountsPool.ListAccounts()
 	if len(accounts) == 0 {
 		fmt.Fprintln(stdout, "No provider is connected here yet. Run: atrui connect")
 		return nil
@@ -72,18 +78,6 @@ func runDoctor(args []string, stdout, stderr io.Writer) error {
 	}
 	fmt.Fprintln(stdout, "\nEverything answered. If a goal still fails, run it again and look at the details with ctrl+d.")
 	return nil
-}
-
-// testableAccounts leaves out accounts whose key is still a placeholder: they
-// are not used for real work either.
-func testableAccounts(all []pool.Account) []pool.Account {
-	var out []pool.Account
-	for _, account := range all {
-		if !hasPlaceholderKey(account) {
-			out = append(out, account)
-		}
-	}
-	return out
 }
 
 // doctorAccounts tests one account, or every account with all, and returns
