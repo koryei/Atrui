@@ -100,3 +100,20 @@ var (
 	ErrInvalidAlert = errors.New("invalid alert")
 	ErrUnknownProv  = errors.New("unknown provider")
 )
+
+// LogSink writes a running log into a chat channel. Unlike a Notifier it asks
+// nothing of anyone and never waits for an answer.
+type LogSink interface {
+	// Send posts one message. Content longer than MaxLogMessage characters is
+	// cut. A failed send returns an error; the caller decides whether to retry.
+	Send(ctx context.Context, content string) error
+}
+
+// MaxLogMessage is the longest message, in characters, one Send can carry
+// (Discord's own limit).
+const MaxLogMessage = 2000
+
+// NewDiscordLog returns a LogSink for cfg.WebhookURL, a Discord webhook
+// address. It is a secret, like the alert webhook, and the two may differ so
+// that the log and the alerts go to different channels.
+func NewDiscordLog(cfg Config) (LogSink, error) { return newDiscordLog(cfg) }
