@@ -33,7 +33,7 @@ func (sw *fleet) Status(ctx context.Context) (web.Status, error) {
 func (sw *fleet) projectViews() []web.ProjectView {
 	var views []web.ProjectView
 	for _, r := range sw.runs {
-		v := web.ProjectView{Name: r.name, Mode: "standard", DailyBudgetUSD: 0}
+		v := web.ProjectView{Name: r.name, Path: r.dir, Mode: "standard", DailyBudgetUSD: 0}
 		if r.orch.cfg.Moonshot {
 			v.Mode = "moonshot"
 		}

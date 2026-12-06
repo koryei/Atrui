@@ -255,6 +255,9 @@ type ProviderView struct {
 // ProjectView is one project's line in the dashboard.
 type ProjectView struct {
 	Name string `json:"name"`
+	// Path is the project's folder, so a switcher can tell two projects with
+	// similar names apart.
+	Path string `json:"path,omitempty"`
 	// Purpose is one line on what the project is for, and Stack what it is
 	// built with, both read from the project's own files (see internal/profile).
 	Purpose        string  `json:"purpose,omitempty"`
