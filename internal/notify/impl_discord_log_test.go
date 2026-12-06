@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -201,5 +202,41 @@ func TestAnAlertWearsTheLogsOwnMarks(t *testing.T) {
 		if card.Footer != c.footer {
 			t.Errorf("%v says %q under it, want %q", c.kind, card.Footer, c.footer)
 		}
+	}
+}
+
+// A card has to arrive visible. Discord's SUPPRESS_EMBEDS flag (4) hides every
+// embed on the message, including the one the webhook itself sends, so a
+// message carrying it arrives blank: the name, the time, and nothing else.
+// The log sends no plain text, so there is no link for a preview to attach to
+// and the flag buys nothing.
+func TestTheLogNeverAsksDiscordToHideItsOwnCard(t *testing.T) {
+	fake := newFakeChat(t, map[string]string{"POST /hook": `{}`})
+	sink, err := newDiscordLog(Config{WebhookURL: fake.server.URL + "/hook"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sink.Send(context.Background(), LogCard{Title: "remy", Description: "✓ Committed “Add retries”"}); err != nil {
+		t.Fatal(err)
+	}
+	if flags, ok := fake.lastBody["flags"]; ok {
+		t.Errorf("the log sets flags = %v; Discord hides the card whenever SUPPRESS_EMBEDS is set", flags)
+	}
+	embeds, _ := fake.lastBody["embeds"].([]any)
+	if len(embeds) != 1 {
+		t.Fatalf("%d embeds in the body", len(embeds))
+	}
+	embed, _ := embeds[0].(map[string]any)
+	if embed["title"] != "remy" {
+		t.Errorf("the card lost its title: %v", embed)
+	}
+}
+
+// The message already shows the webhook's name above the card, so an author
+// block would print "Atrui" twice in a row.
+func TestTheCardDoesNotRepeatTheWebhookName(t *testing.T) {
+	embed := discordEmbed(LogCard{Title: "remy · working"})
+	if author, ok := embed["author"]; ok {
+		t.Errorf("the card carries an author block: %v", author)
 	}
 }

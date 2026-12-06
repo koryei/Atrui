@@ -11,10 +11,6 @@ import (
 	"time"
 )
 
-// discordSuppressEmbeds stops Discord drawing a preview card under every link,
-// which would bury the log. It does not affect the card Atrui sends itself.
-const discordSuppressEmbeds = 1 << 2
-
 // The brand's colours, as the hex the cards are edged in. Amber is the accent
 // and means work in progress, emerald means done, crimson means a person is
 // needed. They are the same four the terminal screen uses.
@@ -51,13 +47,18 @@ func newDiscordLog(cfg Config) (LogSink, error) {
 
 // Send posts one card as a Discord embed: a coloured edge, a title, the lines,
 // any labelled facts, and a footer with the tally.
+//
+// The body carries no "flags". Discord's SUPPRESS_EMBEDS flag hides every
+// embed on the message, including the card the webhook itself sends, so a
+// message carrying it arrives blank: the name, the time, and nothing else.
+// The log sends no plain text, so there is no link for a preview to attach to
+// and the flag would buy nothing even if it were harmless.
 func (l *discordLog) Send(ctx context.Context, card LogCard) error {
 	body := map[string]any{
 		"username": "Atrui",
 		"embeds":   []any{discordEmbed(card)},
 		// No pings: task titles and test output must never notify a server.
 		"allowed_mentions": map[string]any{"parse": []string{}},
-		"flags":            discordSuppressEmbeds,
 	}
 	if err := callJSON(ctx, l.client, http.MethodPost, l.webhook, nil, body, nil); err != nil {
 		return fmt.Errorf("discord: send log: %w", err)
@@ -68,10 +69,12 @@ func (l *discordLog) Send(ctx context.Context, card LogCard) error {
 // discordEmbed turns a card into the shape Discord draws. It is shared by the
 // running log and by the alerts, so a message about a stuck task looks like
 // the rest of the channel rather than like a different program.
+//
+// There is no "author" block. The message already carries the webhook's own
+// name above the card, so an author would print "Atrui" twice in a row.
 func discordEmbed(card LogCard) map[string]any {
 	embed := map[string]any{
-		"author": map[string]any{"name": "Atrui"},
-		"color":  discordColour(card.Colour),
+		"color": discordColour(card.Colour),
 	}
 	if title := strings.TrimSpace(card.Title); title != "" {
 		embed["title"] = truncate(title, embedTitleMax)
