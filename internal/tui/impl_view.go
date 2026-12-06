@@ -254,21 +254,63 @@ func (m model) help() string {
 }
 
 // composer is the prompt input: the placeholder when it is empty, otherwise
-// what is typed with the cursor at the end.
+// what is typed with the caret where the person left it.
 func (m model) composer(width int) string {
 	inner := max(width-3, 8)
 	text := amberStyle.Render("› ")
 	if m.prompt == "" {
 		text += mutedStyle.Render("What do you want to build?")
 	} else {
-		// Long text shows its end, where the cursor is.
-		r := []rune(m.prompt)
-		if len(r) > inner-3 {
-			r = append([]rune("…"), r[len(r)-(inner-4):]...)
-		}
-		text += string(r) + amberStyle.Render("▏")
+		text += m.promptAroundCaret(max(inner-3, 4))
 	}
 	return cardBox(clip(text, inner), width)
+}
+
+// promptAroundCaret draws the prompt with the caret in it. A line longer than
+// the box shows the part around the caret rather than the end, so moving left
+// through a long goal keeps the letters being edited on screen. An ellipsis
+// marks each end that is out of view.
+func (m model) promptAroundCaret(room int) string {
+	r := m.promptRunes()
+	at := m.caret()
+	room = max(room, 3)
+
+	// The caret itself takes one cell; the rest is text.
+	text := room - 1
+
+	// Slide a window of `text` runes so the caret sits inside it.
+	start := 0
+	if at > text-1 {
+		start = at - (text - 1)
+	}
+	end := min(start+text, len(r))
+	if end-start < text {
+		start = max(end-text, 0)
+	}
+
+	// Each end that is out of view is marked with an ellipsis, which costs a
+	// cell, so that cell comes back out of the text.
+	if start > 0 {
+		start++
+	}
+	if end < len(r) {
+		end--
+	}
+	// The caret must stay inside the window whatever the arithmetic above did.
+	start = min(start, at)
+	end = max(end, at)
+
+	var b strings.Builder
+	if start > 0 {
+		b.WriteString("…")
+	}
+	b.WriteString(string(r[start:at]))
+	b.WriteString(amberStyle.Render("▏"))
+	b.WriteString(string(r[at:end]))
+	if end < len(r) {
+		b.WriteString("…")
+	}
+	return b.String()
 }
 
 // ---- the four views ------------------------------------------------------

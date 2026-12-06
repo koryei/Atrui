@@ -21,7 +21,7 @@ import (
 func (m model) runCommandLine(line string) (model, tea.Cmd) {
 	// The line has been read, so the prompt is done with it. Leaving it there
 	// would mean the next enter ran the same command again.
-	m.prompt, m.pop = "", popover{}
+	m.prompt, m.cursor, m.pop = "", 0, popover{}
 	line = strings.TrimSpace(line)
 	name, rest, _ := strings.Cut(strings.TrimPrefix(line, "/"), " ")
 	rest = strings.TrimSpace(rest)
@@ -68,7 +68,7 @@ func (m model) runCommandLine(line string) (model, tea.Cmd) {
 	case "budget":
 		if rest == "" {
 			// Nothing to set yet, so put the person where they can type it.
-			m.prompt = "/budget "
+			m = m.setPrompt("/budget ")
 			m = m.syncPopover()
 			return m, nil
 		}
@@ -104,7 +104,7 @@ func (m model) runCommandLine(line string) (model, tea.Cmd) {
 		return m.setFont(rest)
 
 	case "clear":
-		m.prompt, m.pop = "", popover{}
+		m.prompt, m.cursor, m.pop = "", 0, popover{}
 		return m, nil
 
 	case "quit":
@@ -119,7 +119,7 @@ func (m model) runCommandLine(line string) (model, tea.Cmd) {
 // is registered the goal names the active one, so it lands where the person is
 // looking rather than wherever the daemon happens to be.
 func (m model) sendGoal(text string) (model, tea.Cmd) {
-	m.prompt, m.pop = "", popover{}
+	m.prompt, m.cursor, m.pop = "", 0, popover{}
 	m.flash, m.flashOK = "Sending your goal…", true
 	command := "goal " + text
 	if len(m.status.Projects) > 1 && m.active != "" {

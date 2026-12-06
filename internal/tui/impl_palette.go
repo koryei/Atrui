@@ -91,20 +91,24 @@ var commands = []command{
 }
 
 // syncPopover reopens, refilters or closes the popover after the prompt
-// changed. The cursor is always at the end of the prompt, so the trigger is
-// the last word: @ anywhere, / only at the very start.
+// changed. The trigger is the word the caret sits in: @ anywhere, / only at
+// the very start of the line.
 func (m model) syncPopover() model {
 	if m.pop.standalone {
 		// A menu opened with ctrl+k is not derived from the prompt, so typing
 		// in it must not close it.
 		return m
 	}
+	// The token being typed is the one the caret sits in, not the one at the
+	// end of the line, so editing an @file in the middle of a sentence still
+	// offers the right files.
 	r := []rune(m.prompt)
-	start := len(r)
+	at := m.caret()
+	start := at
 	for start > 0 && !unicode.IsSpace(r[start-1]) {
 		start--
 	}
-	token := string(r[start:])
+	token := string(r[start:at])
 	switch {
 	case strings.HasPrefix(token, "@"):
 		m.pop = popover{kind: popoverFiles, query: token[1:], start: start}
@@ -215,11 +219,14 @@ func (m model) onPopoverKey(k tea.KeyMsg) (model, tea.Cmd, bool) {
 	return m, nil, false
 }
 
-// insertPopover puts the picked row where the trigger was and closes the menu.
+// insertPopover puts the picked row where the trigger was, keeps whatever came
+// after the caret, and leaves the caret at the end of what it inserted.
 func (m model) insertPopover(item popoverItem) model {
 	r := []rune(m.prompt)
-	before := string(r[:min(m.pop.start, len(r))])
-	m.prompt = before + item.insert
+	at := m.caret()
+	start := min(m.pop.start, at)
+	m.prompt = string(r[:start]) + item.insert + string(r[at:])
+	m.cursor = start + len([]rune(item.insert))
 	m.pop = popover{}
 	return m
 }

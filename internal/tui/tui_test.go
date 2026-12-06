@@ -102,6 +102,16 @@ func key(m tea.Model, s string) (tea.Model, tea.Cmd) {
 		return m.Update(tea.KeyMsg{Type: tea.KeyCtrlU})
 	case "backspace":
 		return m.Update(tea.KeyMsg{Type: tea.KeyBackspace})
+	case "delete":
+		return m.Update(tea.KeyMsg{Type: tea.KeyDelete})
+	case "left":
+		return m.Update(tea.KeyMsg{Type: tea.KeyLeft})
+	case "right":
+		return m.Update(tea.KeyMsg{Type: tea.KeyRight})
+	case "home":
+		return m.Update(tea.KeyMsg{Type: tea.KeyHome})
+	case "end":
+		return m.Update(tea.KeyMsg{Type: tea.KeyEnd})
 	}
 	return m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)})
 }
