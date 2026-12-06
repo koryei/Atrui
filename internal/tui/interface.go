@@ -32,6 +32,7 @@ import (
 	"context"
 	"io"
 	"os/exec"
+	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -99,6 +100,14 @@ type Updater interface {
 type Preferencer interface {
 	Preferences() (look, font string)
 	SavePreferences(look, font string) error
+}
+
+// Banner sets text in the block letters the home screen's wordmark is drawn
+// in, one line per row, with the blank rows trimmed. It is exported so the
+// places outside the screen that speak for Atrui — the Discord log, a release
+// note — can use the same lettering instead of inventing their own.
+func Banner(text string) string {
+	return strings.Join(trimBlankRows(figFontFor(defaultFigFont).render(text)), "\n")
 }
 
 // New returns the screen's model. Tests use it directly; Run wraps it.

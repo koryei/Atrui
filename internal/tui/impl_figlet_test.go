@@ -104,3 +104,23 @@ func TestABannerCarriesNoEscapeCodes(t *testing.T) {
 		}
 	}
 }
+
+// Banner is what the rest of the program uses to speak in the same letters as
+// the home screen, so it has to come back as plain lines with no blank rows
+// above or below.
+func TestBannerIsPlainTrimmedLines(t *testing.T) {
+	got := Banner("ATRUI")
+	rows := strings.Split(got, "\n")
+	if len(rows) < 3 {
+		t.Fatalf("the banner is only %d rows: %q", len(rows), got)
+	}
+	if strings.TrimSpace(rows[0]) == "" || strings.TrimSpace(rows[len(rows)-1]) == "" {
+		t.Errorf("the banner has a blank row at its edge: %q", got)
+	}
+	if strings.ContainsRune(got, 0x1b) {
+		t.Error("the banner carries an escape code")
+	}
+	if Banner("") != "" {
+		t.Error("an empty banner should be empty")
+	}
+}
