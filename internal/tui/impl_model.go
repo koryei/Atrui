@@ -170,6 +170,14 @@ func newModel(src Source) model {
 			}
 		}
 	}
+	// A screen attached to a daemon that is already running opens on the
+	// project whose folder it was started in, rather than on whichever project
+	// comes first.
+	if starter, ok := src.(Starter); ok {
+		if name := starter.StartProject(); name != "" {
+			m.active = name
+		}
+	}
 	return m
 }
 

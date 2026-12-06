@@ -19,6 +19,10 @@ import (
 type daemon struct {
 	bus bus.Bus
 
+	// fleet is the running swarm. It is set once the work loops exist, and it
+	// is what an attached screen reads and acts through.
+	fleet *fleet
+
 	mu       sync.Mutex
 	projects map[string]*projectRun
 }
@@ -66,6 +70,7 @@ func (d *daemon) register(s bus.Server) {
 	s.Handle("emit", d.handleEmit)
 	s.Handle("ping", d.handlePing)
 	s.Handle("done", d.handleDone)
+	d.registerScreen(s)
 }
 
 // collab adds a line to the agent-to-agent feed. It is a no-op for a request

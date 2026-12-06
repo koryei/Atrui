@@ -157,6 +157,7 @@ func projectSettings(p projects.Project, a *app, cache contract.Cache, accounts,
 func (sw *fleet) run(ctx context.Context, sock string) error {
 	sw.ctx = ctx
 	d := newDaemon(sw.bus)
+	d.fleet = sw
 	for _, r := range sw.runs {
 		d.add(r)
 	}

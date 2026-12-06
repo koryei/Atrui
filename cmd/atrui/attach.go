@@ -1,0 +1,201 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/koryei/atrui/internal/bus"
+	"github.com/koryei/atrui/internal/projects"
+	"github.com/koryei/atrui/internal/tui"
+	"github.com/koryei/atrui/internal/web"
+)
+
+// Two Atrui processes cannot share the socket, and a person who types `atrui`
+// in a second folder wants to see the swarm, not an error. So when a daemon is
+// already answering, this one attaches to it: the screen is drawn here, and
+// every question and every command goes over the socket to the daemon that is
+// already working.
+//
+// The attached screen is a client, not a second daemon. It runs no work loops,
+// serves no dashboard, and stops nothing when it quits.
+
+// How long a single request to the daemon may take. A status read is a few
+// milliseconds; a typed command can plan a goal, so it gets longer.
+const (
+	attachStatusWait = 5 * time.Second
+	attachSubmitWait = 60 * time.Second
+)
+
+// socketSource is a tui.Source that reads and acts through the daemon's socket.
+type socketSource struct {
+	sock string
+	// project is the project the screen opens on, when the folder this was
+	// started in is one of the daemon's projects.
+	project string
+}
+
+var (
+	_ tui.Source     = socketSource{}
+	_ tui.FileLister = socketSource{}
+	_ tui.Differ     = socketSource{}
+	_ tui.Starter    = socketSource{}
+)
+
+// Snapshot asks the daemon for the status the dashboard is served.
+func (s socketSource) Snapshot(ctx context.Context) (web.Status, error) {
+	ctx, cancel := context.WithTimeout(ctx, attachStatusWait)
+	defer cancel()
+	reply, err := bus.Call(ctx, s.sock, bus.Request{Op: opStatus})
+	if err != nil {
+		return web.Status{}, err
+	}
+	if !reply.OK {
+		return web.Status{}, errors.New(reply.Error)
+	}
+	var status web.Status
+	if err := json.Unmarshal([]byte(reply.Output), &status); err != nil {
+		return web.Status{}, fmt.Errorf("the daemon's status was not understood: %w", err)
+	}
+	return status, nil
+}
+
+// Submit carries out a typed line on the daemon.
+func (s socketSource) Submit(ctx context.Context, command string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, attachSubmitWait)
+	defer cancel()
+	reply, err := bus.Call(ctx, s.sock, bus.Request{Op: opSubmit, Params: map[string]string{"line": command}})
+	if err != nil {
+		return "", err
+	}
+	if !reply.OK {
+		return "", errors.New(reply.Error)
+	}
+	return reply.Output, nil
+}
+
+// Files asks the daemon for the project's files, for the @ picker.
+func (s socketSource) Files(ctx context.Context) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, attachStatusWait)
+	defer cancel()
+	reply, err := bus.Call(ctx, s.sock, bus.Request{Op: opFiles})
+	if err != nil {
+		return nil, err
+	}
+	if !reply.OK {
+		return nil, errors.New(reply.Error)
+	}
+	if strings.TrimSpace(reply.Output) == "" {
+		return nil, nil
+	}
+	return strings.Split(reply.Output, "\n"), nil
+}
+
+// Diff asks the daemon for the change a commit made.
+func (s socketSource) Diff(ctx context.Context, commit string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, attachStatusWait)
+	defer cancel()
+	reply, err := bus.Call(ctx, s.sock, bus.Request{Op: opDiff, Args: []string{commit}})
+	if err != nil {
+		return "", err
+	}
+	if !reply.OK {
+		return "", errors.New(reply.Error)
+	}
+	return reply.Output, nil
+}
+
+// StartProject makes the attached screen open on the folder it was started in,
+// when that folder is one of the daemon's projects.
+func (s socketSource) StartProject() string { return s.project }
+
+// attachToRunning shows the running swarm when a daemon already holds the
+// socket. It reports whether it attached; when nothing is listening it returns
+// false and the caller starts a daemon of its own.
+func attachToRunning(ctx context.Context, sock, dir string, in io.Reader, out io.Writer) (bool, error) {
+	if !daemonAnswers(ctx, sock) {
+		return false, nil
+	}
+	src := socketSource{sock: sock}
+	// The folder this was started in may already be a project, in which case
+	// the screen opens on it rather than on whichever project comes first.
+	if name, ok := projectForFolder(dir); ok {
+		src.project = name
+	} else if name := offerToRegister(ctx, sock, dir, in, out); name != "" {
+		src.project = name
+	}
+	fmt.Fprintln(out, "Atrui is already running. Showing it from here; quitting this screen leaves it running.")
+	return true, tui.Run(ctx, src, nil, nil)
+}
+
+// daemonAnswers says whether something is listening on the socket and willing
+// to answer. A stale socket file from a daemon that died does not count, which
+// is what lets the caller start a fresh daemon in that case.
+func daemonAnswers(ctx context.Context, sock string) bool {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	reply, err := bus.Call(ctx, sock, bus.Request{Op: bus.OpProbe})
+	return err == nil && reply.OK
+}
+
+// projectForFolder finds the registered project whose folder is dir, so an
+// attached screen opens on the project the person is standing in.
+func projectForFolder(dir string) (string, bool) {
+	reg, err := projects.Open("")
+	if err != nil {
+		return "", false
+	}
+	list, err := reg.List()
+	if err != nil {
+		return "", false
+	}
+	for _, p := range list {
+		if absSame(p.Path, dir) {
+			return p.Name, true
+		}
+	}
+	return "", false
+}
+
+// offerToRegister asks whether the folder this was started in should become a
+// project. It only asks when the folder is not one already, and only when
+// there is a person at a terminal to answer; a piped run is left alone.
+func offerToRegister(ctx context.Context, sock, dir string, in io.Reader, out io.Writer) string {
+	if in == nil || !isTerminal(out) {
+		return ""
+	}
+	fmt.Fprintf(out, "\n%s is not one of Atrui's projects yet. Add it? [y/N] ", dir)
+	var answer string
+	if _, err := fmt.Fscanln(in, &answer); err != nil {
+		fmt.Fprintln(out)
+		return ""
+	}
+	switch strings.ToLower(strings.TrimSpace(answer)) {
+	case "y", "yes":
+	default:
+		return ""
+	}
+	reply, err := bus.Call(ctx, sock, bus.Request{
+		Op:     opSubmit,
+		Params: map[string]string{"line": "project add " + dir},
+	})
+	if err != nil || !reply.OK {
+		reason := "the daemon did not answer"
+		if err != nil {
+			reason = err.Error()
+		} else if reply.Error != "" {
+			reason = reply.Error
+		}
+		fmt.Fprintf(out, "Could not add it: %s\n", reason)
+		return ""
+	}
+	fmt.Fprintln(out, reply.Output)
+	if name, ok := projectForFolder(dir); ok {
+		return name
+	}
+	return ""
+}
