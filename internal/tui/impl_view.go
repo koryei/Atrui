@@ -316,10 +316,10 @@ func (m model) threadsColumn(width, height int) string {
 func (m model) providersView() string {
 	var b strings.Builder
 	spent, cap := m.spend()
-	b.WriteString(mutedStyle.Render("Today") + "\n")
+	b.WriteString(sectionRule("Today", m.width) + "\n")
 	b.WriteString(budgetLine(spent, cap, min(m.width-30, 40)) + "\n\n")
 
-	b.WriteString(mutedStyle.Render("Connected") + "\n")
+	b.WriteString(sectionRule("Connected", m.width) + "\n")
 	if len(m.status.Providers) == 0 {
 		b.WriteString("Nothing connected yet. Press + below, or type /connect, to add a provider.\n")
 	}
@@ -335,7 +335,7 @@ func (m model) providersView() string {
 	}
 	b.WriteString("\n" + amberStyle.Render("+") + " Connect provider\n")
 
-	b.WriteString("\n" + mutedStyle.Render("Working now") + "\n")
+	b.WriteString("\n" + sectionRule("Working now", m.width) + "\n")
 	routes := m.status.ActiveRoutes
 	if len(routes) == 0 {
 		b.WriteString("No agents are running. Send a goal and they start.\n")
@@ -345,7 +345,7 @@ func (m model) providersView() string {
 			amberStyle.Render("◐"), m.taskTitle(r.TicketID), mutedStyle.Render("on "+r.AccountID+", "+since(r.Since))), m.width) + "\n")
 	}
 	if k := m.status.KPIs; k != nil && k.Commits > 0 {
-		b.WriteString("\n" + mutedStyle.Render("Last 24 hours") + "\n")
+		b.WriteString("\n" + sectionRule("Last 24 hours", m.width) + "\n")
 		b.WriteString(wrap(fmt.Sprintf("%d committed · %.0f%% right the first time · $%.2f per commit · +%d / −%d lines",
 			k.Commits, k.FirstPassPct, k.CostPerCommitUSD, k.LinesAdded, k.LinesRemoved), m.width) + "\n")
 		if k.WastedUSD > 0 || k.HeldUSD > 0 {
@@ -358,7 +358,7 @@ func (m model) providersView() string {
 
 func (m model) projectsView() string {
 	var b strings.Builder
-	b.WriteString(mutedStyle.Render("Projects") + "\n")
+	b.WriteString(sectionRule("Projects", m.width) + "\n")
 	if len(m.status.Projects) == 0 {
 		b.WriteString("This is a single project. Add more with `atrui project add <folder>`.\n")
 	}
@@ -382,7 +382,7 @@ func (m model) projectsView() string {
 		}
 		b.WriteString("    " + mutedStyle.Render(clip(note, m.width-4)) + "\n")
 	}
-	b.WriteString("\n" + mutedStyle.Render("Share") + "\n")
+	b.WriteString("\n" + sectionRule("Share", m.width) + "\n")
 	b.WriteString(wrap("Make a link so someone can watch (s) or watch and add goals (a).", m.width) + "\n")
 	if m.invite != "" {
 		b.WriteString("\n" + amberStyle.Render(wrap(m.invite, m.width)) + "\n")

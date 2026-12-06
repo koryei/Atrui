@@ -40,15 +40,25 @@ var (
 )
 
 var (
-	boldStyle    = lipgloss.NewStyle().Bold(true)
-	inkStyle     = lipgloss.NewStyle().Foreground(ink)
-	mutedStyle   = lipgloss.NewStyle().Foreground(muted)
-	dimStyle     = lipgloss.NewStyle().Foreground(dim)
-	amberStyle   = lipgloss.NewStyle().Foreground(amber)
-	emeraldStyle = lipgloss.NewStyle().Foreground(emerald)
-	cyanStyle    = lipgloss.NewStyle().Foreground(cyan)
-	crimsonStyle = lipgloss.NewStyle().Foreground(crimson)
+	boldStyle     = lipgloss.NewStyle().Bold(true)
+	inkStyle      = lipgloss.NewStyle().Foreground(ink)
+	mutedStyle    = lipgloss.NewStyle().Foreground(muted)
+	dimStyle      = lipgloss.NewStyle().Foreground(dim)
+	hairlineStyle = lipgloss.NewStyle().Foreground(hairline)
+	amberStyle    = lipgloss.NewStyle().Foreground(amber)
+	emeraldStyle  = lipgloss.NewStyle().Foreground(emerald)
+	cyanStyle     = lipgloss.NewStyle().Foreground(cyan)
+	crimsonStyle  = lipgloss.NewStyle().Foreground(crimson)
 )
+
+// sectionRule is a section heading with a hairline running to the edge of the
+// screen, so a long view reads as groups rather than as one list. The rule is
+// the quietest thing on the screen: it groups without competing.
+func sectionRule(title string, width int) string {
+	label := " " + mutedStyle.Render(title) + " "
+	rule := max(width-lipgloss.Width(label)-2, 0)
+	return hairlineStyle.Render("──") + label + hairlineStyle.Render(strings.Repeat("─", rule))
+}
 
 // spinnerFrames are the ten frames of the working spinner. They are the
 // braille dots every terminal draws at the same width, so the line never
