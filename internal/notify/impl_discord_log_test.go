@@ -231,3 +231,12 @@ func TestTheLogNeverAsksDiscordToHideItsOwnCard(t *testing.T) {
 		t.Errorf("the card lost its title: %v", embed)
 	}
 }
+
+// The message already shows the webhook's name above the card, so an author
+// block would print "Atrui" twice in a row.
+func TestTheCardDoesNotRepeatTheWebhookName(t *testing.T) {
+	embed := discordEmbed(LogCard{Title: "remy · working"})
+	if author, ok := embed["author"]; ok {
+		t.Errorf("the card carries an author block: %v", author)
+	}
+}

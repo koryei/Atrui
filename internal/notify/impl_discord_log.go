@@ -69,10 +69,12 @@ func (l *discordLog) Send(ctx context.Context, card LogCard) error {
 // discordEmbed turns a card into the shape Discord draws. It is shared by the
 // running log and by the alerts, so a message about a stuck task looks like
 // the rest of the channel rather than like a different program.
+//
+// There is no "author" block. The message already carries the webhook's own
+// name above the card, so an author would print "Atrui" twice in a row.
 func discordEmbed(card LogCard) map[string]any {
 	embed := map[string]any{
-		"author": map[string]any{"name": "Atrui"},
-		"color":  discordColour(card.Colour),
+		"color": discordColour(card.Colour),
 	}
 	if title := strings.TrimSpace(card.Title); title != "" {
 		embed["title"] = truncate(title, embedTitleMax)
