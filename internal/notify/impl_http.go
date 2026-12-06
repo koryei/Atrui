@@ -134,15 +134,43 @@ func alertText(a Alert) string {
 // in one place, because it is the only instruction the alert gives.
 const retryHint = `Reply to this message with "retry" to try again, or anything else to leave it blocked.`
 
+// alertSymbol is the mark in front of an alert's title. It is the same four
+// the running log uses, so an alert reads as part of the same channel rather
+// than as a different program interrupting it.
+func alertSymbol(kind AlertKind) string {
+	switch kind {
+	case KindTicketFailed:
+		return "✗ "
+	case KindMilestone:
+		return "✓ "
+	}
+	return "⚠ "
+}
+
+// alertFooter is the quiet line under an alert: what, if anything, the reader
+// is expected to do about it. It is the difference between a message that
+// asks for something and one that only tells you.
+func alertFooter(kind AlertKind) string {
+	switch kind {
+	case KindTicketFailed:
+		return "Atrui is waiting on you."
+	case KindMilestone:
+		return "Nothing to do."
+	case KindRunaway:
+		return "Atrui stopped itself to protect your budget."
+	}
+	return "Worth a look."
+}
+
 // alertCard is the alert laid out as a card: the reason as the title, the
 // detail as the body, and what to do next in its own field so it is not lost
 // in a paragraph.
 func alertCard(a Alert) LogCard {
 	card := LogCard{
-		Title:       alertTitle(a.Kind),
+		Title:       alertSymbol(a.Kind) + alertTitle(a.Kind),
 		Description: a.Message,
 		Colour:      alertColour(a.Kind),
-		Footer:      "Atrui",
+		Footer:      alertFooter(a.Kind),
 		At:          time.Now(),
 	}
 	if a.TicketID != "" {

@@ -148,7 +148,7 @@ func TestABadColourBecomesAmber(t *testing.T) {
 // to do next in its own field, so the instruction is not lost in a paragraph.
 func TestTheAlertCardSeparatesTheReasonFromTheInstruction(t *testing.T) {
 	card := alertCard(Alert{Kind: KindTicketFailed, TicketID: "T-7", Message: "failed 3 times: tests are red"})
-	if card.Title != "A ticket needs your help" {
+	if card.Title != "✗ A ticket needs your help" {
 		t.Errorf("title = %q", card.Title)
 	}
 	if card.Description != "failed 3 times: tests are red" {
@@ -177,5 +177,29 @@ func TestOnlyAStuckTicketAsksForAnAnswer(t *testing.T) {
 	}
 	if card.Colour != ColourEmerald {
 		t.Errorf("a milestone is edged %q, want emerald", card.Colour)
+	}
+}
+
+// An alert wears the same mark the running log uses for the same news, so a
+// channel that carries both reads as one program rather than two.
+func TestAnAlertWearsTheLogsOwnMarks(t *testing.T) {
+	cases := []struct {
+		kind   AlertKind
+		symbol string
+		footer string
+	}{
+		{KindTicketFailed, "✗ ", "Atrui is waiting on you."},
+		{KindMilestone, "✓ ", "Nothing to do."},
+		{KindRunaway, "⚠ ", "Atrui stopped itself to protect your budget."},
+		{KindWaste, "⚠ ", "Worth a look."},
+	}
+	for _, c := range cases {
+		card := alertCard(Alert{Kind: c.kind, Message: "something happened"})
+		if !strings.HasPrefix(card.Title, c.symbol) {
+			t.Errorf("%v is titled %q, want it to start with %q", c.kind, card.Title, c.symbol)
+		}
+		if card.Footer != c.footer {
+			t.Errorf("%v says %q under it, want %q", c.kind, card.Footer, c.footer)
+		}
 	}
 }

@@ -75,7 +75,7 @@ func TestDiscordAlertDisablesPingsAndReturnsStableID(t *testing.T) {
 			t.Errorf("the alert card is missing %q:\n%s", want, all)
 		}
 	}
-	if title, _ := embed["title"].(string); title != "A ticket needs your help" {
+	if title, _ := embed["title"].(string); title != "✗ A ticket needs your help" {
 		t.Errorf("title = %q", title)
 	}
 	if colour, _ := embed["color"].(float64); int(colour) != 0xEF4444 {
