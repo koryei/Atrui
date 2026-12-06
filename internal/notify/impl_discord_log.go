@@ -90,13 +90,25 @@ func discordEmbed(card LogCard) map[string]any {
 	}
 	// A timestamp is what makes a card read as a moment rather than as a
 	// message: Discord shows it in the reader's own time zone.
+	//
+	// The milliseconds are not decoration. Discord documents the field as
+	// yyyy-mm-ddThh:mm:ss.msZ, and while Discord itself is lenient enough to
+	// accept a time without them, stricter validators are not: pasting a card
+	// into Discohook without them is rejected as "must be date in ISO 8601
+	// format". Writing the documented shape costs nothing and keeps the card
+	// usable in the tools people check it with.
 	at := card.At
 	if at.IsZero() {
 		at = time.Now()
 	}
-	embed["timestamp"] = at.UTC().Format(time.RFC3339)
+	embed["timestamp"] = at.UTC().Format(discordTimestamp)
 	return embed
 }
+
+// discordTimestamp is Discord's documented embed timestamp shape, with the
+// milliseconds always present and the zone always Z (the time is converted to
+// UTC before it is written).
+const discordTimestamp = "2006-01-02T15:04:05.000Z"
 
 // discordFields turns the card's facts into Discord's field shape, dropping
 // any that are empty and stopping at the number Discord accepts.
