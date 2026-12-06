@@ -305,6 +305,35 @@ func TestTheBarReplacesTheFinishedCount(t *testing.T) {
 	}
 }
 
+// The title says how the batch is going in words as well as in colour, because
+// a coloured edge is not something everyone can read.
+func TestTheTitleSaysHowTheBatchIsGoing(t *testing.T) {
+	l := &activityLog{}
+	cases := []struct {
+		name  string
+		kinds []string
+		want  string
+	}{
+		{"all finished", []string{kindDone, kindDone}, "remy · done"},
+		{"work in flight", []string{kindDone, kindWork}, "remy · working"},
+		{"planning", []string{kindPlan}, "remy · working"},
+		// A problem outranks everything, because it is the one thing a
+		// reader has to act on.
+		{"something needs a person", []string{kindWork, kindProblem, kindDone}, "remy · needs you"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			entries := make([]logEntry, 0, len(c.kinds))
+			for _, kind := range c.kinds {
+				entries = append(entries, logEntry{project: "remy", kind: kind, text: "something"})
+			}
+			if got := l.card(entries).Title; got != c.want {
+				t.Errorf("title = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
 // A batch that mixes projects names each line's project, because the card's
 // title can no longer stand for all of them.
 func TestAMixedBatchNamesEachProjectsLine(t *testing.T) {
@@ -313,7 +342,7 @@ func TestAMixedBatchNamesEachProjectsLine(t *testing.T) {
 		{project: "remy", kind: kindDone, text: "Committed “Add retries”"},
 		{project: "atrui", kind: kindDone, text: "Committed “Draw the mark”"},
 	})
-	if card.Title != "Atrui" {
+	if card.Title != "Atrui · done" {
 		t.Errorf("title = %q, want the neutral one", card.Title)
 	}
 	for _, want := range []string{"**remy**", "**atrui**"} {
@@ -328,7 +357,7 @@ func TestAMixedBatchNamesEachProjectsLine(t *testing.T) {
 func TestASingleProjectBatchNamesItOnce(t *testing.T) {
 	l := &activityLog{}
 	card := l.card([]logEntry{{project: "remy", kind: kindDone, text: "Committed “Add retries”"}})
-	if card.Title != "remy" {
+	if card.Title != "remy · done" {
 		t.Errorf("title = %q", card.Title)
 	}
 	if strings.Contains(card.Description, "**remy**") {
@@ -391,7 +420,7 @@ func TestAStandaloneCardIsSentAlone(t *testing.T) {
 		t.Fatalf("the first card was %+v", sink.sent)
 	}
 	l.send(t.Context())
-	if len(sink.sent) != 2 || sink.sent[1].Title != "Atrui" {
+	if len(sink.sent) != 2 || sink.sent[1].Title != "Atrui · done" {
 		t.Fatalf("the second card was %+v", sink.sent)
 	}
 }

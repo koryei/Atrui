@@ -363,12 +363,28 @@ func (l *activityLog) card(entries []logEntry) notify.LogCard {
 		title = "Atrui"
 	}
 	return notify.LogCard{
-		Title:       title,
+		Title:       title + " · " + cardState(entries),
 		Description: strings.Join(lines, "\n"),
 		Colour:      cardColour(entries),
 		Footer:      l.tally.footer(),
 		At:          time.Now(),
 	}
+}
+
+// cardState is the word after the project in a card's title. The coloured edge
+// already says how the batch is going, but colour alone is not something
+// everyone can read, so the title says it in words too.
+func cardState(entries []logEntry) string {
+	state := "done"
+	for _, entry := range entries {
+		switch entry.kind {
+		case kindProblem:
+			return "needs you"
+		case kindWork, kindPlan:
+			state = "working"
+		}
+	}
+	return state
 }
 
 // cardColour is the card's edge: crimson the moment anything needs a person,
