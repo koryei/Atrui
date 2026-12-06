@@ -269,14 +269,14 @@ func (m model) workspaceView(room int) string {
 	if m.width < compactFrom {
 		goalsH := min(max(room/3, 5), 9)
 		feedH := max(room-goalsH-1, 4)
-		return paneBox(m.threadsColumn(m.width-2, goalsH-2), m.width, goalsH, m.focus() == focusGoals) + "\n" +
-			paneBox(m.feedColumn(m.width-2, feedH-2), m.width, feedH, m.focus() == focusFeed)
+		return paneBox("Goals", m.threadsColumn(m.width-2, goalsH-2), m.width, goalsH, m.focus() == focusGoals) + "\n" +
+			paneBox("What is happening", m.feedColumn(m.width-2, feedH-2), m.width, feedH, m.focus() == focusFeed)
 	}
 	rightW := m.width - threadsWide - 1
 	return lipgloss.JoinHorizontal(lipgloss.Top,
-		paneBox(m.threadsColumn(threadsWide-2, room-2), threadsWide, room, m.focus() == focusGoals),
+		paneBox("Goals", m.threadsColumn(threadsWide-2, room-2), threadsWide, room, m.focus() == focusGoals),
 		" ",
-		paneBox(m.feedColumn(rightW-2, room-2), rightW, room, m.focus() == focusFeed),
+		paneBox("What is happening", m.feedColumn(rightW-2, room-2), rightW, room, m.focus() == focusFeed),
 	)
 }
 
@@ -284,7 +284,7 @@ func (m model) workspaceView(room int) string {
 // vertical line beside the tasks is the spine: each task hangs off it with a
 // symbol for how far along it is.
 func (m model) threadsColumn(width, height int) string {
-	lines := []string{mutedStyle.Render("Goals")}
+	var lines []string
 	threads := m.threads()
 	if len(threads) == 0 {
 		lines = append(lines, "", "Nothing here yet.", mutedStyle.Render("Type a goal below and press enter."))
