@@ -99,13 +99,14 @@ func describeEvent(ev bus.Event, titleOf func(ticket string) string) (web.Activi
 			// Money is set aside, not spent: say so, so the feed never claims
 			// a dollar for a run that cost cents.
 			line.Kind, line.Text = kindWork, fmt.Sprintf("Final cost of %s not known yet (up to $%.2f is set aside)", quote(title), held)
+			line.CostOnly = true
 			return line, true
 		}
 		if cost <= 0 {
 			return web.ActivityView{}, false
 		}
 		line.Kind, line.Text = kindWork, spentText(cost)+" on "+quote(title)
-		line.CostUSD = cost
+		line.CostUSD, line.CostOnly = cost, true
 	case bus.EventTicketFailed:
 		line.Kind, line.Detail = kindProblem, detailOf(ev.Message)
 		if dataInt(ev, "attempt") >= maxAttempts {

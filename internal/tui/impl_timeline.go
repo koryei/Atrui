@@ -14,12 +14,8 @@ import (
 // is one plain sentence, the time it happened and what it cost. The raw text
 // and the change behind it stay folded away until ctrl+d.
 
-const (
-	// timelineRows is how many steps the feed shows before it stops.
-	timelineRows = 12
-	// diffRows is how many lines of a change are shown inline.
-	diffRows = 14
-)
+// diffRows is how many lines of a change are shown inline.
+const diffRows = 14
 
 // accentBar is the vertical rule beside a step, coloured by what happened.
 func accentBar(kind string) string {
@@ -44,8 +40,11 @@ func (m model) feedColumn(width, height int) string {
 	if len(m.status.Activity) == 0 {
 		lines = append(lines, "", mutedStyle.Render("Quiet for now."))
 	} else {
-		for i, a := range m.status.Activity {
-			if i == timelineRows {
+		// The feed is filled to the height the pane actually has, rather than
+		// to a fixed count, so a tall terminal shows more of what happened
+		// instead of leaving two thirds of the column empty.
+		for i, a := range collapseCosts(m.status.Activity) {
+			if len(lines) >= height-1 {
 				break
 			}
 			lines = append(lines, m.timelineCard(a, i == 0, inner)...)
@@ -61,6 +60,51 @@ func (m model) feedColumn(width, height int) string {
 		lines[i] = " " + line
 	}
 	return strings.Join(lines, "\n")
+}
+
+// collapseCosts adds up runs of consecutive money-only lines into one row.
+//
+// A run reports its cost when it finishes, so a goal that retries a task six
+// times writes six lines that say nothing but the price. They are true and they
+// are useless: in a feed of thirteen rows they pushed the two lines that said
+// what actually went wrong off the bottom. One row saying what the whole run of
+// them cost keeps the money visible without letting it bury the work.
+func collapseCosts(activity []web.ActivityView) []web.ActivityView {
+	out := make([]web.ActivityView, 0, len(activity))
+	for i := 0; i < len(activity); {
+		if !activity[i].CostOnly {
+			out = append(out, activity[i])
+			i++
+			continue
+		}
+		// Gather the whole run of money-only lines that sit together.
+		total, runs := 0.0, 0
+		j := i
+		for ; j < len(activity) && activity[j].CostOnly; j++ {
+			total += activity[j].CostUSD
+			runs++
+		}
+		if runs == 1 {
+			// One line is not noise, so it is left exactly as it was.
+			out = append(out, activity[i])
+			i = j
+			continue
+		}
+		out = append(out, web.ActivityView{
+			At: activity[i].At, Kind: "work", CostUSD: total,
+			Text: fmt.Sprintf("%s on %s", spentText(total), plural(runs, "run")),
+		})
+		i = j
+	}
+	return out
+}
+
+// spentText is "$0.31 spent", or "under $0.01 spent" for a very small total.
+func spentText(usd float64) string {
+	if usd < 0.005 {
+		return "Under $0.01 spent"
+	}
+	return fmt.Sprintf("$%.2f spent", usd)
 }
 
 // timelineCard is one step: the accent bar, the symbol, the sentence, and the

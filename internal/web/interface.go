@@ -266,6 +266,10 @@ type ActivityView struct {
 	// CostUSD is what this step cost, when it is known. Zero means free or
 	// not measured, and is never shown as "$0.00".
 	CostUSD float64 `json:"cost_usd,omitempty"`
+	// CostOnly is true for a line that exists only to report money. A feed
+	// that shows every one of them buries the lines that say what happened, so
+	// a screen is free to add them up into one row instead.
+	CostOnly bool `json:"cost_only,omitempty"`
 	// Commit lets the page offer the change this line is about.
 	Commit string `json:"commit,omitempty"`
 }
