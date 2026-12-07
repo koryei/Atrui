@@ -107,8 +107,8 @@ function buildHeader() {
     h("span", { id: "tabs-slot" }),
     h("span", { class: "header__spacer" }),
     // On a narrow screen the rail and the inspector are sheets, opened here.
-    h("button", { class: "btn sheet-toggle", type: "button", "aria-label": "Show goals", onclick: () => toggleSheet("app--rail") }, "Goals"),
-    h("button", { class: "btn sheet-toggle", type: "button", "aria-label": "Show details", onclick: () => toggleSheet("app--inspector") }, "Details"),
+    h("button", { class: "btn sheet-toggle", type: "button", "aria-label": "Show goals", "aria-controls": "rail", "aria-expanded": "false", onclick: () => toggleSheet("app--rail") }, "Goals"),
+    h("button", { class: "btn sheet-toggle", type: "button", "aria-label": "Show details", "aria-controls": "inspector", "aria-expanded": "false", onclick: () => toggleSheet("app--inspector") }, "Details"),
     h("span", { id: "project-slot" }),
     h("span", { id: "conn-slot" }),
     h("span", { id: "people-slot" }),
@@ -123,8 +123,42 @@ function toggleSheet(which) {
   const app = document.getElementById("app");
   const other = which === "app--rail" ? "app--inspector" : "app--rail";
   app.classList.remove(other);
+  const opening = !app.classList.contains(which);
   app.classList.toggle(which);
+  syncSheetToggles();
+  // Opening moves the keyboard into the sheet (its container, which survives
+  // the rail's re-renders), so the next Tab reaches its controls rather than
+  // the rest of the header.
+  if (opening) {
+    const sheet = document.getElementById(which === "app--rail" ? "rail" : "inspector");
+    if (sheet) sheet.focus();
+  }
 }
+
+// syncSheetToggles keeps each toggle's aria-expanded honest.
+function syncSheetToggles() {
+  const app = document.getElementById("app");
+  for (const [label, which] of [["Goals", "app--rail"], ["Details", "app--inspector"]]) {
+    const toggle = Array.from(document.querySelectorAll(".sheet-toggle")).find((b) => b.textContent === label);
+    if (toggle) toggle.setAttribute("aria-expanded", String(app.classList.contains(which)));
+  }
+}
+
+// Escape closes an open sheet and puts the keyboard back on its toggle: a
+// sheet covers the page on a phone, so there must be a way out without a
+// mouse. A view that already handled the key (the composer's menus) says so
+// with preventDefault, and is left alone.
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || event.defaultPrevented) return;
+  const app = document.getElementById("app");
+  const open = app.classList.contains("app--rail") ? "app--rail" : app.classList.contains("app--inspector") ? "app--inspector" : "";
+  if (!open) return;
+  app.classList.remove(open);
+  syncSheetToggles();
+  const label = open === "app--rail" ? "Goals" : "Details";
+  const toggle = Array.from(document.querySelectorAll(".sheet-toggle")).find((b) => b.textContent === label);
+  if (toggle) toggle.focus();
+});
 
 function updateHeader() {
   const status = store.state.status || {};
