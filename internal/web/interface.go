@@ -209,6 +209,15 @@ type ThreadView struct {
 	// empty for goals that are not built in waves.
 	Wave     int    `json:"wave,omitempty"`
 	Progress string `json:"progress,omitempty"`
+	// NeedsYou is why this goal stopped and is waiting for a person, in the
+	// words the daemon already wrote for the alert. It is empty for a goal that
+	// is not waiting. A screen that shows "needs you" without this is telling
+	// someone that something is wrong and refusing to say what.
+	NeedsYou string `json:"needs_you,omitempty"`
+	// Checks are the things only a person can check for this goal (a real
+	// outside service, a real device). They are never given to an agent, so
+	// they are the one part of a goal that cannot finish on its own.
+	Checks []string `json:"checks,omitempty"`
 	// Frames is how many moments of this goal's build were saved. When it is
 	// above zero the page offers "Replay build".
 	Frames int `json:"frames,omitempty"`
@@ -237,6 +246,10 @@ type TaskView struct {
 	State string `json:"state"`
 	// Commit is the short id of the commit a finished task made.
 	Commit string `json:"commit,omitempty"`
+	// Note is why a stuck task is stuck, in plain words. It is the only place
+	// the actual failure is written down, so a screen that offers to retry or
+	// skip a task shows it first.
+	Note string `json:"note,omitempty"`
 }
 
 // ActivityView is one line of the live feed.

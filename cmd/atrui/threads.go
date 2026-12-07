@@ -30,6 +30,7 @@ func buildThreads(project string, goals []goalRecord, tickets []blackboard.Ticke
 		}
 		byThread[id] = append(byThread[id], web.TaskView{
 			ID: t.ID, Title: t.Title, State: taskState(t.Status), Commit: commits[t.ID],
+			Note: taskNote(t),
 		})
 	}
 
@@ -41,6 +42,7 @@ func buildThreads(project string, goals []goalRecord, tickets []blackboard.Ticke
 			ID: g.ID, Title: g.Title, Project: project, Created: g.Created, Author: authorOf(g.By),
 			State: threadState(g, tasks), Tasks: tasks,
 			Progress: goalProgress(g, tasks), Wave: g.Wave,
+			NeedsYou: needsYouReason(g, tasks), Checks: g.Checks,
 			PreviewURL: g.Preview, RolledBack: !g.RolledBack.IsZero(),
 			Shipped: !g.Shipped.IsZero(), ShipURL: g.ShipURL,
 		})
@@ -79,6 +81,42 @@ func taskState(s blackboard.Status) string {
 		return "stuck"
 	}
 	return "waiting"
+}
+
+// taskNote is why a task is where it is, in the words the daemon wrote when it
+// stopped trying. A task that is not stuck has nothing to explain, so its note
+// is left out: a note on a finished task is bookkeeping, not a question.
+func taskNote(t blackboard.Ticket) string {
+	if t.Status != blackboard.StatusBlocked {
+		return ""
+	}
+	return strings.TrimSpace(t.Note)
+}
+
+// needsYouReason is why a goal is waiting for a person, in plain words, or
+// empty when it is not waiting.
+//
+// The daemon already writes this sentence: a stalled goal keeps it in its
+// phase note, a goal that could not be planned keeps it in its error, and a
+// stuck task keeps it in its note. Until now all three were written and then
+// dropped, so the screen could say "needs you" and nothing else. This is the
+// one place that decides which of them a person is actually being asked about.
+func needsYouReason(g goalRecord, tasks []web.TaskView) string {
+	switch {
+	case g.State == goalFailed:
+		return strings.TrimSpace(g.Error)
+	case g.Phase == phaseStalled:
+		return strings.TrimSpace(g.PhaseNote)
+	}
+	// A goal that is still running can also be waiting on one task that will
+	// not go through. The task's own note is the specific answer, so it wins
+	// over the goal's general one.
+	for _, t := range tasks {
+		if t.State == "stuck" && t.Note != "" {
+			return t.Note
+		}
+	}
+	return ""
 }
 
 func threadState(g goalRecord, tasks []web.TaskView) string {
