@@ -1,0 +1,185 @@
+/* The goals rail: a list of goals, each a disclosure button, with the open
+   goal's tasks underneath. Colours come from tokens.css. */
+
+.rail__goals {
+  margin: 0;
+  padding: var(--space-2) 0;
+  list-style: none;
+}
+
+.goals__group-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A project's name above its goals, only when several projects are shown. */
+.goals__group-title {
+  margin: var(--space-2) var(--space-3) var(--space-1);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.goals__empty {
+  padding: var(--space-2) var(--space-3);
+  font-size: 13px;
+}
+
+/* One goal. The whole row is the button, so the target is as big as the row. */
+.goal__button {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-left: 2px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.goal__button:hover {
+  background: var(--panel);
+}
+
+.goal__button--selected {
+  border-left-color: var(--amber);
+  background: var(--panel);
+}
+
+.goal__top {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.goal__state {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.goal__state--planning {
+  color: var(--dim);
+}
+
+.goal__state--working {
+  color: var(--amber);
+}
+
+.goal__state--done {
+  color: var(--emerald);
+}
+
+.goal__state--needs-you {
+  color: var(--crimson);
+}
+
+.goal__title {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.goal__button--selected .goal__title {
+  color: var(--amber);
+}
+
+/* The daemon's progress sentence: two lines at most, never three. */
+.goal__progress {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  max-height: calc(2 * 1.4em);
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* The tasks of the open goal. */
+.goal__tasks {
+  padding: 0 var(--space-3) var(--space-2) var(--space-4);
+}
+
+.goal__tasks[hidden] {
+  display: none;
+}
+
+.goal__task-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-1) 0 var(--space-1) var(--space-3);
+  border-left: 1px solid var(--hairline);
+  list-style: none;
+}
+
+.goal__tasks-empty {
+  margin: 0;
+  padding: var(--space-1) 0 var(--space-1) var(--space-3);
+  border-left: 1px solid var(--hairline);
+  font-size: 12px;
+}
+
+.task__row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.task__state {
+  flex: none;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.task__state--waiting {
+  color: var(--dim);
+}
+
+.task__state--working {
+  color: var(--amber);
+}
+
+.task__state--done {
+  color: var(--emerald);
+}
+
+.task__state--stuck {
+  color: var(--crimson);
+}
+
+.task__title {
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+/* Why a stuck task is stuck: only ever inside an open goal. */
+.task__note {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-2);
+  border-left: 2px solid var(--crimson);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Touch screens get real hit targets. */
+@media (pointer: coarse) {
+  .goal__button {
+    min-height: 44px;
+  }
+}
