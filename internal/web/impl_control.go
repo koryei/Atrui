@@ -1,0 +1,72 @@
+package web
+
+import (
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"strings"
+)
+
+// The control API: the actions the app's buttons and prompt bar call. Every
+// handler follows the same shape the goal form already uses, so a viewer, a
+// foreign website and a bad body are refused the same way whichever button was
+// pressed.
+
+// guardAction is that shared preamble. It reports whether the request may go
+// on, and has already written the answer when it may not.
+func guardAction(w http.ResponseWriter, r *http.Request, has bool) bool {
+	switch {
+	case !has:
+		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "this dashboard cannot do that"})
+		return false
+	case !roleOf(r.Context()).canSubmit():
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "your invite lets you look, not change the work"})
+		return false
+	case !sameOriginJSON(r):
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "this request did not come from the dashboard"})
+		return false
+	}
+	return true
+}
+
+// answerChoices are the three ways out of a goal that is waiting for a person.
+var answerChoices = map[string]bool{"retry": true, "skip": true, "cancel": true}
+
+// answerGoal carries out POST /api/goals/{id}/answer.
+func answerGoal(w http.ResponseWriter, r *http.Request, c Controller) {
+	if !guardAction(w, r, c != nil) {
+		return
+	}
+	var body struct {
+		Choice string `json:"choice"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `send {"choice": "retry", "skip" or "cancel"}`})
+		return
+	}
+	choice := strings.TrimSpace(body.Choice)
+	if !answerChoices[choice] {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `"` + choice + `" is not a choice; use retry, skip or cancel`})
+		return
+	}
+	message, err := c.Answer(r.Context(), r.PathValue("id"), choice, byLine(r.Context()))
+	writeActionResult(w, message, err)
+}
+
+// writeActionResult turns what a controller did into an HTTP answer. A goal
+// that moved on is a conflict (409), not a bad request: the request was fine,
+// the world changed.
+func writeActionResult(w http.ResponseWriter, message string, err error) {
+	switch {
+	case errors.Is(err, ErrNotFound):
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "there is no such goal"})
+	case errors.Is(err, ErrGoalMovedOn):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "that goal has already moved on; look at what it is doing now"})
+	case err != nil:
+		log.Printf("dashboard action refused: %v", err)
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": message})
+	}
+}

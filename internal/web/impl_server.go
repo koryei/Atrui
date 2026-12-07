@@ -144,6 +144,7 @@ func newMuxWith(provider StatusProvider, opts Options, stopStreams <-chan struct
 	mux.HandleFunc("GET /api/presence", func(w http.ResponseWriter, r *http.Request) { servePresence(w, r, people) })
 	mux.HandleFunc("POST /api/presence", func(w http.ResponseWriter, r *http.Request) { servePresence(w, r, people) })
 	mux.HandleFunc("GET /api/diff", func(w http.ResponseWriter, r *http.Request) { serveDiff(w, r, opts.Actions) })
+	mux.HandleFunc("POST /api/goals/{id}/answer", func(w http.ResponseWriter, r *http.Request) { answerGoal(w, r, opts.Controller) })
 	mux.HandleFunc("POST /api/goals/{id}/rollback", func(w http.ResponseWriter, r *http.Request) { serveSafety(w, r, opts.Safety, false) })
 	mux.HandleFunc("POST /api/goals/{id}/ship", func(w http.ResponseWriter, r *http.Request) { serveSafety(w, r, opts.Safety, true) })
 	seen := newDispatchMemory(time.Now)

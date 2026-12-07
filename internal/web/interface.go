@@ -595,6 +595,11 @@ type ReplayFrame struct {
 // ErrNotFound is what a feed returns for a goal it knows nothing about.
 var ErrNotFound = errors.New("not found")
 
+// ErrGoalMovedOn is what a controller returns when a person acts on a goal
+// that has already changed state (it finished, paused or moved to another
+// wave), so the app says so instead of applying the action to something else.
+var ErrGoalMovedOn = errors.New("goal moved on")
+
 // ReplayFeed supplies the "Replay build" player. It is optional.
 type ReplayFeed interface {
 	// Replay returns the saved build of a goal, or ErrNotFound.

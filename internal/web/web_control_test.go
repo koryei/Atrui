@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 )
@@ -14,6 +15,8 @@ type stubController struct {
 	answered  []string
 	steered   []string
 	recovered []string
+	// answerErr, when set, is what Answer returns instead of a message.
+	answerErr error
 }
 
 func (c *stubController) Say(_ context.Context, project, text, by string) (SayResult, error) {
@@ -23,6 +26,9 @@ func (c *stubController) Say(_ context.Context, project, text, by string) (SayRe
 
 func (c *stubController) Answer(_ context.Context, goalID, choice, by string) (string, error) {
 	c.answered = append(c.answered, goalID+"|"+choice+"|"+by)
+	if c.answerErr != nil {
+		return "", c.answerErr
+	}
 	return "answered", nil
 }
 
@@ -69,5 +75,84 @@ func TestSayResultOmitsAnEmptyGoalID(t *testing.T) {
 	started, _ := json.Marshal(SayResult{Answer: "planning", GoalID: "g-1"})
 	if !strings.Contains(string(started), `"goal_id":"g-1"`) {
 		t.Errorf("a started goal lost its id: %s", started)
+	}
+}
+
+// startControlServer runs a dashboard with a controller, and optionally an
+// invite book, so each action route can be exercised.
+func startControlServer(t *testing.T, c Controller, extra Options) string {
+	t.Helper()
+	extra.Controller = c
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	srv, err := StartServerWith(ctx, "127.0.0.1:0", fakeProvider{}, extra)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "http://" + srv.Addr()
+}
+
+func TestAnswerRejectsViewerAndCrossOrigin(t *testing.T) {
+	c := &stubController{}
+	base := startControlServer(t, c, Options{Access: tokens{"view-token": "viewer"}})
+
+	viewer, _ := do(t, "POST", base+"/api/goals/g-1/answer", "view-token", `{"choice":"retry"}`, true, nil)
+	foreign, _ := do(t, "POST", base+"/api/goals/g-1/answer", "", `{"choice":"retry"}`, false, map[string]string{"Origin": "https://evil.example"})
+	bare := startControlServer(t, nil, Options{})
+	none, _ := do(t, "POST", bare+"/api/goals/g-1/answer", "", `{"choice":"retry"}`, false, nil)
+
+	if viewer.StatusCode != http.StatusForbidden || foreign.StatusCode != http.StatusForbidden {
+		t.Errorf("viewer %d, foreign origin %d, want both 403", viewer.StatusCode, foreign.StatusCode)
+	}
+	if none.StatusCode != http.StatusNotImplemented {
+		t.Errorf("with no controller: %d, want 501", none.StatusCode)
+	}
+	if len(c.answered) != 0 {
+		t.Errorf("a refused request reached the controller: %v", c.answered)
+	}
+}
+
+func TestAnswerPassesTheChoiceThroughToTheController(t *testing.T) {
+	c := &stubController{}
+	base := startControlServer(t, c, Options{})
+
+	resp, body := do(t, "POST", base+"/api/goals/g-1/answer", "", `{"choice":"retry"}`, false, nil)
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d %q, want 200", resp.StatusCode, body)
+	}
+	if len(c.answered) != 1 || c.answered[0] != "g-1|retry|Owner" {
+		t.Errorf("controller got %v, want g-1|retry|Owner", c.answered)
+	}
+	if !strings.Contains(body, "answered") {
+		t.Errorf("body %q does not carry the controller's message", body)
+	}
+}
+
+func TestAnswerRejectsAnUnknownChoice(t *testing.T) {
+	c := &stubController{}
+	base := startControlServer(t, c, Options{})
+
+	resp, _ := do(t, "POST", base+"/api/goals/g-1/answer", "", `{"choice":"delete"}`, false, nil)
+
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("status %d, want 400", resp.StatusCode)
+	}
+	if len(c.answered) != 0 {
+		t.Errorf("an unknown choice reached the controller: %v", c.answered)
+	}
+}
+
+func TestAnswerSaysSoWhenTheGoalHasMovedOn(t *testing.T) {
+	c := &stubController{answerErr: ErrGoalMovedOn}
+	base := startControlServer(t, c, Options{})
+
+	resp, body := do(t, "POST", base+"/api/goals/g-1/answer", "", `{"choice":"skip"}`, false, nil)
+
+	if resp.StatusCode != http.StatusConflict {
+		t.Errorf("status %d %q, want 409", resp.StatusCode, body)
+	}
+	if !strings.Contains(body, "moved on") {
+		t.Errorf("body %q does not say the goal moved on", body)
 	}
 }
