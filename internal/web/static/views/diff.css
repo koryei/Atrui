@@ -1,0 +1,183 @@
+/* The inspector: one change file by file, or one block of details text.
+   Only a file's code scrolls sideways; the inspector itself never does. */
+
+.diff {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.diff__title {
+  margin: 0 0 var(--space-3);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.diff__sha {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.diff__empty,
+.diff__note {
+  margin: 0;
+  font-size: 14px;
+}
+
+.diff__error {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-left: 2px solid var(--crimson);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.diff__files {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.diff__hidden {
+  margin: var(--space-3) 0 0;
+  font-size: 13px;
+}
+
+/* Details: raw text, wrapped so the inspector never scrolls sideways. */
+.diff__details {
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* One file of a change. No overflow clipping here, so the focus ring on the
+   header and the code is never cut off. */
+.diff-file {
+  min-width: 0;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-chip);
+  background: var(--obsidian);
+}
+
+.diff-file__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 36px;
+  padding: 6px var(--space-2);
+  border: 0;
+  border-radius: calc(var(--radius-chip) - 1px);
+  background: var(--panel);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.diff-file__head[aria-expanded="true"] {
+  border-bottom: 1px solid var(--hairline);
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.diff-file__head:hover .diff-file__path {
+  color: var(--amber);
+}
+
+.diff-file__count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.diff-file__count--add {
+  color: var(--amber);
+}
+
+.diff-file__count--del {
+  color: var(--crimson);
+}
+
+.diff-file__path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diff-file__chevron {
+  flex: none;
+  color: var(--dim);
+}
+
+.diff-file__body {
+  min-width: 0;
+}
+
+.diff-file__body[hidden] {
+  display: none;
+}
+
+/* The one place that scrolls sideways: a long code line stays whole and the
+   block gets a scrollbar of its own. tabindex on it keeps that reachable by
+   keyboard. */
+.diff-file__code {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.55;
+  tab-size: 4;
+  scrollbar-width: thin;
+  scrollbar-color: var(--hairline) transparent;
+}
+
+.diff-line {
+  white-space: pre;
+}
+
+.diff-line--ctx {
+  color: var(--muted);
+}
+
+.diff-line--add {
+  color: var(--amber);
+}
+
+/* Removed lines sit back from the rest, as a diff's removals should. */
+.diff-line--del {
+  color: var(--crimson);
+  opacity: 0.85;
+}
+
+.diff-line--hunk {
+  color: var(--muted);
+}
+
+.diff-line--meta {
+  color: var(--dim);
+}
+
+@media (pointer: coarse) {
+  .diff-file__head {
+    min-height: 44px;
+  }
+}

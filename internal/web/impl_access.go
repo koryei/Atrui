@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // role is what the person making a request may do.
@@ -63,12 +64,15 @@ const (
 // A request from this same computer is the owner. A request that came through a
 // proxy (it carries forwarding headers) is never trusted as local, because a
 // proxy on this machine would make every visitor look local. Anyone else must
-// show an invite token, in the link (?token=), a header or the cookie the link
-// sets.
-func guard(next http.Handler, access Access, ownerName string) http.Handler {
+// show either a session signed by the passcode gate or an invite token, in the
+// link (?token=), a header or the cookie the link sets.
+//
+// When a passcode gate is on, the app shell and the sign-in routes stay
+// reachable without either, so a visitor can actually type the code.
+func guard(next http.Handler, opts Options) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		who, fromLink := identify(r, access)
-		if who == roleNone {
+		who, fromLink := identify(r, opts.Access, opts.Passcode)
+		if who == roleNone && !mayReachTheDoor(r, opts.Passcode) {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			w.WriteHeader(http.StatusUnauthorized)
 			io.WriteString(w, "This dashboard is private. Ask the person running Atrui to send you an invite link (they run: atrui share).\n")
@@ -84,15 +88,38 @@ func guard(next http.Handler, access Access, ownerName string) http.Handler {
 			}
 		}
 		ctx := context.WithValue(r.Context(), roleKey{}, who)
-		ctx = context.WithValue(ctx, identityKey{}, whoIs(r, who, access, ownerName))
+		ctx = context.WithValue(ctx, identityKey{}, whoIs(r, who, opts.Access, opts.OwnerName))
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// mayReachTheDoor says which requests a stranger may make while a passcode
+// gate is on: the app itself, its assets, and the sign-in and sign-out routes.
+// Everything else still needs a session or an invite.
+func mayReachTheDoor(r *http.Request, passcode *Passcode) bool {
+	if passcode == nil || passcode.Off() {
+		return false
+	}
+	path := r.URL.Path
+	switch r.Method {
+	case http.MethodGet:
+		return path == "/" || path == "/api/me" ||
+			strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/fonts/")
+	case http.MethodPost:
+		return path == "/api/login" || path == "/api/logout"
+	}
+	return false
 }
 
 // whoIs names the person behind a request. The owner is the one on this
 // computer; anyone else is known by their invite, if the access check can tell
 // invites apart, and otherwise by their role.
 func whoIs(r *http.Request, who role, access Access, ownerName string) identity {
+	if who == roleNone {
+		// A stranger at the door: the app shell and the sign-in routes are
+		// reachable, but there is nobody to name yet.
+		return identity{}
+	}
 	if who == roleOwner {
 		return identity{ID: "owner", Name: ifEmpty(cleanName(ownerName), "Owner")}
 	}
@@ -121,9 +148,14 @@ func shortID(id string) string {
 
 // identify returns the caller's role, and the token to remember when it came in
 // through the link.
-func identify(r *http.Request, access Access) (role, string) {
+func identify(r *http.Request, access Access, passcode *Passcode) (role, string) {
 	if isLocal(r) {
 		return roleOwner, ""
+	}
+	if passcode != nil && !passcode.Off() {
+		if c, err := r.Cookie(sessionCookie); err == nil && passcode.Session(c.Value, time.Now()) {
+			return roleOwner, ""
+		}
 	}
 	if access == nil {
 		return roleNone, ""

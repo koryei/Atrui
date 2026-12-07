@@ -47,10 +47,7 @@ func (f *fleet) Submit(ctx context.Context, command string) (string, error) {
 // question or a steering command may name one the same way.
 func (f *fleet) say(ctx context.Context, text string) (string, error) {
 	project, text := f.splitProject(text)
-	if text == "" {
-		return "", errors.New("write what you want built, or ask what is happening")
-	}
-	out, err := f.converse(ctx, project, text)
+	out, err := f.sayOutcome(ctx, project, text)
 	if err != nil {
 		return "", err
 	}
@@ -68,6 +65,15 @@ func (f *fleet) say(ctx context.Context, text string) (string, error) {
 		return "", err
 	}
 	return "Planning your goal. The tasks will appear in a moment.", nil
+}
+
+// sayOutcome asks the orchestrator what a typed line means. The terminal's
+// prompt bar and the app's share it, so the two can never answer differently.
+func (f *fleet) sayOutcome(ctx context.Context, project, text string) (chatOutcome, error) {
+	if strings.TrimSpace(text) == "" {
+		return chatOutcome{}, errors.New("write what you want built, or ask what is happening")
+	}
+	return f.converse(ctx, project, text)
 }
 
 // goal hands a typed goal to the planner. It answers at once; the tasks
@@ -105,6 +111,15 @@ func (f *fleet) budget(args string) (string, error) {
 	usd, err := strconv.ParseFloat(strings.TrimSpace(amount), 64)
 	if !ok || err != nil || usd < 0 {
 		return "", errors.New("usage: :budget <project> <dollars per day>")
+	}
+	return f.setBudget(name, usd)
+}
+
+// setBudget applies a daily limit, shared by the terminal command and the app's
+// settings sheet.
+func (f *fleet) setBudget(name string, usd float64) (string, error) {
+	if usd < 0 {
+		return "", errors.New("a daily budget cannot be negative")
 	}
 	if _, err := f.runByName(name); err != nil {
 		return "", err

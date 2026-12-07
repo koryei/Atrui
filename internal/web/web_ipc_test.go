@@ -29,38 +29,41 @@ func TestWithoutAMeasurementTheStatusSaysNothingAboutSpeed(t *testing.T) {
 }
 
 func TestThePageShowsTheSocketSpeedInItsFooterAndHidesItUntilMeasured(t *testing.T) {
-	srv := startTestServer(t, fakeProvider{})
-	_, page := get(t, "http://"+srv.Addr()+"/")
-	for _, want := range []string{`id="ipc" hidden`, "Agent socket · p50 ", "slower than the 0.5 ms promise", "drawIPC(s)"} {
-		if !strings.Contains(page, want) {
-			t.Errorf("page is missing %q", want)
+	page := string(indexHTML)
+	if !strings.Contains(page, `id="ipc"`) || !strings.Contains(page, "hidden") {
+		t.Error("the footer has no IPC line that starts hidden")
+	}
+	app := moduleText(t, "app.js")
+	for _, want := range []string{"Agent socket · p50 ", "slower than the 0.5 ms promise", "within_budget"} {
+		if !strings.Contains(app, want) {
+			t.Errorf("the app is missing %q", want)
 		}
 	}
 }
 
 func TestThePageSpeaksPlainlyWhenItCannotLoadOrIsLookOnly(t *testing.T) {
-	srv := startTestServer(t, fakeProvider{})
-	_, page := get(t, "http://"+srv.Addr()+"/")
+	api := moduleText(t, "api.js")
 	for _, want := range []string{
-		"Cannot reach Atrui yet. Check that it is running",
-		"Goals the owner adds will appear here as they happen. You can watch, but not add.",
-		"text: plainError(err)",
+		"The daemon is not answering. Is Atrui still running?",
+		"Your invite lets you look, not change the work.",
+		"plainError(response.status)",
 	} {
-		if !strings.Contains(page, want) {
-			t.Errorf("page is missing %q", want)
+		if !strings.Contains(api, want) {
+			t.Errorf("api.js is missing %q", want)
 		}
-	}
-	if strings.Contains(page, "text: err.message") {
-		t.Error("a raw error message reaches the page")
 	}
 }
 
 // Principle: numbers never move the layout. One rule sets tabular figures for
 // every element, and the IPC line in the footer is in that family.
 func TestTabularFiguresAreSetOnceForEveryElement(t *testing.T) {
-	srv := startTestServer(t, fakeProvider{})
-	_, page := get(t, "http://"+srv.Addr()+"/")
-	if !strings.Contains(page, "*, *::before, *::after { font-variant-numeric: tabular-nums !important; }") {
-		t.Error("the global tabular-nums rule is gone")
+	css := moduleText(t, "app.css")
+	if !strings.Contains(css, "font-variant-numeric: tabular-nums") {
+		t.Error("the .num primitive does not keep figures tabular")
+	}
+	// It is scoped to .num on purpose: a global rule resets every font
+	// shorthand on the page and is how the figures drifted apart before.
+	if strings.Contains(css, "tabular-nums !important") {
+		t.Error("the figures are forced globally; scope them to .num")
 	}
 }

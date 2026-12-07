@@ -131,11 +131,16 @@ func TestAGoalIsAttributedToTheNameOfWhoAddedIt(t *testing.T) {
 }
 
 func TestThePageShowsWhoIsOnlineAndSendsOnlyAGoalId(t *testing.T) {
-	srv := startTestServer(t, fakeProvider{})
-	_, body := get(t, "http://"+srv.Addr()+"/")
-	for _, want := range []string{`id="people"`, `"api/presence"`, "JSON.stringify({ focus:", "state.people"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("the page is missing %q", want)
+	app := moduleText(t, "app.js")
+	api := moduleText(t, "api.js")
+	for _, want := range []string{`id: "people-slot"`, "people"} {
+		if !strings.Contains(app, want) {
+			t.Errorf("app.js is missing %q", want)
+		}
+	}
+	for _, want := range []string{"api/presence", `{ focus: focus || "" }`} {
+		if !strings.Contains(api, want) {
+			t.Errorf("api.js is missing %q", want)
 		}
 	}
 }

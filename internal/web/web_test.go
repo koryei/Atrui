@@ -103,11 +103,11 @@ func TestStartServerValidatesAndStops(t *testing.T) {
 	}
 }
 
-func TestPageIsDarkPollsEveryTwoSecondsAndNeverUsesInnerHTML(t *testing.T) {
+func TestTheAppIsDarkAndNeverUsesInnerHTML(t *testing.T) {
 	srv := startTestServer(t, fakeProvider{})
 	_, page := get(t, "http://"+srv.Addr()+"/")
 
-	for _, want := range []string{`content="dark"`, `fetch("api/status"`, "setInterval(poll, 2000)"} {
+	for _, want := range []string{`content="dark"`, `type="module"`, `static/app.js`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page is missing %q", want)
 		}
@@ -115,6 +115,12 @@ func TestPageIsDarkPollsEveryTwoSecondsAndNeverUsesInnerHTML(t *testing.T) {
 	// Server data must only ever reach the page as text.
 	if strings.Contains(page, "innerHTML") {
 		t.Error("page uses innerHTML; server text could inject markup")
+	}
+	for _, name := range []string{"app.js", "dom.js"} {
+		_, body := get(t, "http://"+srv.Addr()+"/static/"+name)
+		if strings.Contains(body, "innerHTML") {
+			t.Errorf("%s uses innerHTML; server text could inject markup", name)
+		}
 	}
 }
 
@@ -134,38 +140,43 @@ func TestStatusJSONCarriesWorktreeAge(t *testing.T) {
 	}
 }
 
-// The dashboard must use the Obsidian Forge tokens from BRAND_KIT.md, so the
+// The dashboard must use the Obsidian Forge kit from BRAND_KIT.md, so the
 // browser, the terminal and atrui.tech read as one product.
-func TestIndexPageUsesTheBrandTokens(t *testing.T) {
+func TestTheDashboardUsesTheObsidianForgeKit(t *testing.T) {
 	srv := startTestServer(t, fakeProvider{})
-	_, body := get(t, "http://"+srv.Addr()+"/")
-	for _, want := range []string{"#09090B", "#111114", "#222228", "#F59E0B", "#10B981", "#38BDF8", "#EF4444", `<span>Atrui</span>`} {
-		if !strings.Contains(body, want) {
-			t.Errorf("index page is missing %q", want)
+	_, tokens := get(t, "http://"+srv.Addr()+"/static/tokens.css")
+	for _, want := range []string{"#09090B", "#111114", "#222228", "#F59E0B", "#10B981", "#38BDF8", "#EF4444"} {
+		if !strings.Contains(tokens, want) {
+			t.Errorf("the tokens are missing %q", want)
 		}
 	}
+	_, page := get(t, "http://"+srv.Addr()+"/")
 	for _, want := range []string{"Star this on GitHub", "Made by Aarav Banshiwala / Koryei", "koryei.tech", "aarav.wtf"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("index page lacks the credit line part %q", want)
+		if !strings.Contains(page, want) {
+			t.Errorf("the page lacks the credit line part %q", want)
 		}
 	}
-	for _, old := range []string{"#0f1115", "#e9b872", "#7fc79b"} {
-		if strings.Contains(body, old) {
-			t.Errorf("index page still carries the old colour %q", old)
+	for _, name := range []string{"tokens.css", "app.css"} {
+		_, body := get(t, "http://"+srv.Addr()+"/static/"+name)
+		for _, old := range []string{"#0f1115", "#e9b872", "#7fc79b"} {
+			if strings.Contains(body, old) {
+				t.Errorf("%s still carries the old colour %q", name, old)
+			}
+		}
+		if strings.Contains(body, "box-shadow") || strings.Contains(body, "drop-shadow") || strings.Contains(body, "text-shadow") {
+			t.Errorf("%s uses a shadow; use a 1px hairline", name)
 		}
 	}
-	// Principle 2: live numbers never jitter. The page uses the "font"
-	// shorthand in many rules, which resets tabular figures, so one important
-	// rule must cover everything.
-	if !strings.Contains(body, "font-variant-numeric: tabular-nums !important") {
-		t.Error("index page lacks the page-wide tabular-nums rule")
-	}
-	if strings.Contains(body, "box-shadow") || strings.Contains(body, "drop-shadow") || strings.Contains(body, "text-shadow") {
-		t.Error("index page uses a shadow; use a 1px hairline")
+	// Live numbers never jitter: the tabular rule covers every figure.
+	if !strings.Contains(tokens, "--mono") {
+		t.Error("the tokens have no monospace face for figures")
 	}
 	// Relative URLs keep the page working behind the relay's folder mode.
-	if strings.Contains(body, `"/api/`) || strings.Contains(body, `url("/fonts`) {
-		t.Error("index page uses an absolute path; use a relative one")
+	_, app := get(t, "http://"+srv.Addr()+"/static/app.js")
+	for _, body := range []string{page, app} {
+		if strings.Contains(body, `"/api/`) || strings.Contains(body, `url("/fonts`) {
+			t.Error("the app uses an absolute path; use a relative one")
+		}
 	}
 }
 
@@ -180,4 +191,131 @@ func TestBrandFontsAreServedFromTheBinary(t *testing.T) {
 	if resp, _ := get(t, "http://"+srv.Addr()+"/fonts/..%2Fimpl_server.go"); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("a path outside the font folder answered %d", resp.StatusCode)
 	}
+}
+
+func TestStaticModulesAreServedFromTheBinary(t *testing.T) {
+	srv := startTestServer(t, fakeProvider{})
+
+	resp, body := get(t, "http://"+srv.Addr()+"/static/app.css")
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/css") || body == "" {
+		t.Fatalf("app.css: status %d, type %q, body %.40q", resp.StatusCode, resp.Header.Get("Content-Type"), body)
+	}
+	// The same file is cheap the second time: the ETag matches and nothing is
+	// sent again.
+	req, _ := http.NewRequest("GET", "http://"+srv.Addr()+"/static/app.css", nil)
+	req.Header.Set("If-None-Match", resp.Header.Get("ETag"))
+	again, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.Body.Close()
+	if again.StatusCode != http.StatusNotModified {
+		t.Errorf("second request: %d, want 304", again.StatusCode)
+	}
+}
+
+// A module path may not climb out of the folder the modules live in.
+func TestStaticRefusesPathsOutsideTheFolder(t *testing.T) {
+	srv := startTestServer(t, fakeProvider{})
+
+	resp, _ := get(t, "http://"+srv.Addr()+"/static/..%2F..%2Fetc%2Fpasswd")
+
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("a traversal path answered %d, want 404", resp.StatusCode)
+	}
+}
+
+// The page itself is never cached: it names the modules and changes with every
+// release.
+func TestIndexPageIsNotCached(t *testing.T) {
+	srv := startTestServer(t, fakeProvider{})
+
+	resp, _ := get(t, "http://"+srv.Addr()+"/")
+
+	if got := resp.Header.Get("Cache-Control"); got != "no-cache" {
+		t.Errorf("Cache-Control = %q, want no-cache", got)
+	}
+}
+
+// The design tokens and the primitives are part of the app, not a memory of
+// them: every colour and class a view uses is defined in these two files.
+func TestTheDesignTokensAndPrimitivesAreEmbedded(t *testing.T) {
+	srv := startTestServer(t, fakeProvider{})
+
+	tokens, body := get(t, "http://"+srv.Addr()+"/static/tokens.css")
+	if tokens.StatusCode != http.StatusOK || len(body) == 0 {
+		t.Fatalf("tokens.css: %d, %d bytes", tokens.StatusCode, len(body))
+	}
+	for _, want := range []string{"--obsidian: #09090B", "--panel: #111114", "--hairline: #222228", "--text: #ECECEF", "--muted: #9B9BA6", "--dim: #858590", "--amber: #F59E0B", "--emerald: #10B981", "--cyan: #38BDF8", "--crimson: #EF4444"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("tokens.css is missing %q", want)
+		}
+	}
+
+	_, app := get(t, "http://"+srv.Addr()+"/static/app.css")
+	for _, want := range []string{".panel", ".pill", ".pill--ok", ".pill--warn", ".pill--bad", ".pill--live", ".btn", ".btn--primary", ".btn--danger", ".field", ".rail", ".scroll", ".hairline", ".muted", ".dim", ".num", "prefers-reduced-motion", "pointer: coarse"} {
+		if !strings.Contains(app, want) {
+			t.Errorf("app.css is missing %q", want)
+		}
+	}
+	if !strings.Contains(app, "font-variant-numeric: tabular-nums") {
+		t.Error("app.css does not keep live numbers tabular")
+	}
+}
+
+// The app streams the status and keeps a typed draft: a stream frame replaces
+// the picture and nothing else.
+func TestTheAppStreamsAndKeepsTheDraft(t *testing.T) {
+	srv := startTestServer(t, fakeProvider{})
+	_, app := get(t, "http://"+srv.Addr()+"/static/app.js")
+	_, apiModule := get(t, "http://"+srv.Addr()+"/static/api.js")
+	_, st := get(t, "http://"+srv.Addr()+"/static/store.js")
+
+	if !strings.Contains(apiModule, "EventSource") || !strings.Contains(apiModule, "10000") {
+		t.Error("api.js does not stream with a backoff capped at 10s")
+	}
+	if !strings.Contains(app, "store.set({ status })") {
+		t.Error("the stream callback writes more than the status")
+	}
+	_, composer := get(t, "http://"+srv.Addr()+"/static/views/composer.js")
+	if !strings.Contains(composer, "draft") {
+		t.Error("the composer does not keep its draft in the store")
+	}
+	if !strings.Contains(composer, "WeakMap") {
+		t.Error("the composer does not keep its field between renders")
+	}
+	if !strings.Contains(st, "draft") {
+		t.Error("the store has no draft")
+	}
+}
+
+// moduleText reads one of the app's embedded modules as text.
+func moduleText(t *testing.T, name string) string {
+	t.Helper()
+	data, err := staticFS.ReadFile("static/" + name)
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	return string(data)
+}
+
+// appSource is every JavaScript module the app is made of, joined: the shell
+// and the views. It is what "the app does X" means in a Go test.
+func appSource(t *testing.T) string {
+	t.Helper()
+	var b strings.Builder
+	b.WriteString(moduleText(t, "app.js"))
+	b.WriteString(moduleText(t, "store.js"))
+	b.WriteString(moduleText(t, "api.js"))
+	views, err := staticFS.ReadDir("static/views")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range views {
+		if !strings.HasSuffix(entry.Name(), ".js") {
+			continue
+		}
+		b.WriteString(moduleText(t, "views/"+entry.Name()))
+	}
+	return b.String()
 }

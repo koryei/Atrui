@@ -63,11 +63,14 @@ func TestAnUnknownGoalHasNoReplayAndAServerWithoutOneSaysSo(t *testing.T) {
 }
 
 func TestThePageHasAReplayPlayerWithThreeSpeeds(t *testing.T) {
-	srv := startTestServer(t, fakeProvider{})
-	_, body := get(t, "http://"+srv.Addr()+"/")
-	for _, want := range []string{`id="replay"`, `id="replayBody"`, "Replay build", "api/goals/", "/replay", "SPEEDS = [1, 5, 20]"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("the page is missing %q", want)
+	replay := moduleText(t, "views/replay.js")
+	for _, want := range []string{"SPEEDS", "1, 5, 20", "replay(goal)", "replay__frames", "duration_ms"} {
+		if !strings.Contains(replay, want) {
+			t.Errorf("the replay player is missing %q", want)
 		}
+	}
+	app := moduleText(t, "app.js")
+	if !strings.Contains(app, "renderReplay") {
+		t.Error("the inspector never draws the replay player")
 	}
 }

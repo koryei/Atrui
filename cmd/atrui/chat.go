@@ -257,6 +257,11 @@ func pickGoal(o *orchestrator, task, text string) (thread, title string, ok bool
 func pickTask(tickets []blackboard.Ticket, task, text string) (blackboard.Ticket, bool) {
 	if named := strings.ToLower(strings.TrimSpace(task)); named != "" {
 		for _, t := range tickets {
+			// An exact id is the least ambiguous way to name a task, and it is
+			// what a button on the screen sends.
+			if strings.EqualFold(t.ID, named) {
+				return t, true
+			}
 			if title := strings.ToLower(t.Title); title != "" && (title == named || strings.Contains(title, named) || strings.Contains(named, title)) {
 				return t, true
 			}

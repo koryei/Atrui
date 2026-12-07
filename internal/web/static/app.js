@@ -1,0 +1,455 @@
+// The app shell: a header, three regions that scroll independently, and the
+// prompt bar. It is drawn once; a route change or a live update only updates
+// the parts that changed, and the composer is never re-created (it holds what
+// a person is typing).
+import { h, mount, preserveFocus } from "./dom.js";
+import { store, addTurn } from "./store.js";
+import * as api from "./api.js";
+import { render as renderGoals } from "./views/goals.js";
+import { render as renderFeed } from "./views/feed.js";
+import { render as renderNeeds, newestNeeding } from "./views/needs.js";
+import { render as renderComposer } from "./views/composer.js";
+import { render as renderDiff } from "./views/diff.js";
+import { render as renderReplay } from "./views/replay.js";
+import { render as renderSwarm } from "./views/swarm.js";
+import { render as renderSpend, renderSettings } from "./views/spend.js";
+import { render as renderLogin } from "./views/login.js";
+
+const els = {
+  header: document.getElementById("header"),
+  rail: document.getElementById("rail"),
+  main: document.getElementById("main"),
+  inspector: document.getElementById("inspector"),
+  composer: document.getElementById("composer"),
+};
+
+// The four views. The hash is the address, so a view can be linked to.
+const routes = { "/": "Workspace", "/swarm": "Swarm", "/spend": "Spend", "/settings": "Settings" };
+
+function route() {
+  const raw = location.hash.replace(/^#/, "") || "/";
+  return raw in routes ? raw : "/";
+}
+
+function money(usd) {
+  return "$" + Number(usd || 0).toFixed(2);
+}
+
+// ---- header -------------------------------------------------------------
+
+function brand() {
+  return h(
+    "a",
+    { class: "brand", href: "#/", "aria-label": "Atrui, back to the workspace" },
+    h("img", { src: "static/logo.svg", alt: "", width: 20, height: 20 }),
+    h("span", {}, "Atrui"),
+  );
+}
+
+function tabs() {
+  const current = route();
+  return h(
+    "nav",
+    { class: "tabs", "aria-label": "Views" },
+    Object.entries(routes).map(([path, name]) =>
+      h(
+        "a",
+        { class: path === current ? "tab tab--on" : "tab", href: "#" + path, "aria-current": path === current ? "page" : null },
+        name,
+      ),
+    ),
+  );
+}
+
+function connectionPill() {
+  switch (store.state.connection) {
+    case "live":
+      return h("span", { class: "pill pill--ok", title: "The live stream is connected" }, "● live");
+    case "reconnecting":
+      return h("span", { class: "pill pill--warn", title: "The stream dropped; the last picture is kept" }, "● Reconnecting");
+    case "offline":
+      return h("span", { class: "pill pill--bad" }, "● offline");
+    default:
+      return h("span", { class: "pill" }, "● connecting");
+  }
+}
+
+// peoplePill is who else has the dashboard open. It says nothing until the
+// first heartbeat answers, and counts you too (the daemon marks which is you).
+function peoplePill() {
+  const people = store.state.people || [];
+  if (!people.length) return null;
+  const names = people.map((p) => p.name + (p.you ? " (you)" : "")).join(", ");
+  const label = people.length === 1 ? "1 here" : `${people.length} here`;
+  return h("span", { class: "pill pill--live", title: names }, "⇄ " + label);
+}
+
+// projectSlot holds the project switcher. It is only rebuilt when the list of
+// projects changes, so an open dropdown is never closed by a stream frame.
+let projectKey = "";
+
+function projectSwitcher() {
+  const projects = (store.state.status && store.state.status.projects) || [];
+  const select = h(
+    "select",
+    { class: "field project-select", "aria-label": "Project", onchange: (e) => store.set({ selectedProject: e.target.value }) },
+    h("option", { value: "" }, "All projects"),
+    projects.map((p) => h("option", { value: p.name }, p.name)),
+  );
+  select.value = store.state.selectedProject;
+  return select;
+}
+
+function buildHeader() {
+  mount(
+    els.header,
+    brand(),
+    h("span", { id: "tabs-slot" }),
+    h("span", { class: "header__spacer" }),
+    // On a narrow screen the rail and the inspector are sheets, opened here.
+    h("button", { class: "btn sheet-toggle", type: "button", "aria-label": "Show goals", onclick: () => toggleSheet("app--rail") }, "Goals"),
+    h("button", { class: "btn sheet-toggle", type: "button", "aria-label": "Show details", onclick: () => toggleSheet("app--inspector") }, "Details"),
+    h("span", { id: "project-slot" }),
+    h("span", { id: "conn-slot" }),
+    h("span", { id: "people-slot" }),
+    h("span", { id: "spend-slot", class: "num muted", title: "Spent today, of the daily limit" }),
+    h("button", { id: "signout-slot", class: "btn", type: "button", onclick: () => actions.logout() }, "Sign out"),
+  );
+  mount(document.getElementById("tabs-slot"), tabs());
+}
+
+// toggleSheet opens one of the two narrow-screen sheets and closes the other.
+function toggleSheet(which) {
+  const app = document.getElementById("app");
+  const other = which === "app--rail" ? "app--inspector" : "app--rail";
+  app.classList.remove(other);
+  app.classList.toggle(which);
+}
+
+function updateHeader() {
+  const status = store.state.status || {};
+  const budget = status.budget || {};
+  const projects = status.projects || [];
+  mount(document.getElementById("conn-slot"), connectionPill());
+  mount(document.getElementById("people-slot"), peoplePill());
+  document.getElementById("signout-slot").hidden = store.state.auth.loginOff;
+  document.getElementById("spend-slot").textContent = `${money(budget.spent_today_usd)} of ${money(budget.daily_budget_usd)}`;
+  const key = projects.map((p) => p.name).join("\u0000");
+  if (key !== projectKey) {
+    projectKey = key;
+    mount(document.getElementById("project-slot"), projectSwitcher());
+  }
+}
+
+// ---- regions ------------------------------------------------------------
+
+function rail() {
+  renderGoals(els.rail, ctx());
+}
+
+// main draws the workspace, or the view the address names.
+//
+// The workspace is two regions inside the main column: the card that says what
+// needs a person, above the live feed. They are separate slots so the card can
+// re-render without touching the feed's open details.
+function main() {
+  const auth = store.state.auth;
+  if (auth.loginRequired) {
+    renderLogin(els.main, ctx());
+    return;
+  }
+  switch (route()) {
+    case "/swarm":
+      renderSwarm(els.main, ctx());
+      return;
+    case "/spend":
+      renderSpend(els.main, ctx());
+      return;
+    case "/settings":
+      renderSettings(els.main, ctx());
+      return;
+  }
+  mount(els.main, h("div", { id: "needs-slot" }), h("div", { id: "feed-slot", class: "main__feed scroll" }));
+  renderNeeds(document.getElementById("needs-slot"), ctx());
+  renderFeed(document.getElementById("feed-slot"), ctx());
+}
+
+function inspector() {
+  const view = store.state.inspector;
+  if (view && view.kind === "replay") {
+    renderReplay(els.inspector, ctx());
+    return;
+  }
+  renderDiff(els.inspector, ctx());
+}
+
+// applyLogin takes the rail, the inspector and the composer away while a
+// stranger is at the sign-in screen: there is nothing behind the door yet.
+function applyLogin() {
+  const behind = !!store.state.auth.loginRequired;
+  for (const el of [els.rail, els.inspector, els.composer]) el.hidden = behind;
+  els.rail.parentElement.classList.toggle("app__body--single", behind);
+  document.getElementById("app").classList.toggle("app--login", behind);
+}
+
+// ctx is what every view gets: the picture to read and the actions to ask for
+// a change. Views never call the store or the daemon to change anything.
+function ctx() {
+  return { state: store.state, actions };
+}
+
+// reply carries out an action that answers with a plain sentence, and shows
+// that sentence as the orchestrator's next turn.
+async function reply(promise) {
+  try {
+    const result = await promise;
+    if (result && result.message) addTurn("atrui", result.message);
+    store.set({ toast: null });
+  } catch (err) {
+    store.set({ toast: err.message });
+  }
+}
+
+// The actions. Each one is a single promise. A failure is put in the toast,
+// except say and login, whose callers show the failure where the person is
+// looking (the composer keeps the draft; the login screen shows the countdown).
+const actions = {
+  // say sends one line to the orchestrator and turns the reply into a turn.
+  // It rejects on failure so the composer keeps the typed line.
+  say: async (text) => {
+    const line = (text || store.state.draft || "").trim();
+    if (!line) return null;
+    try {
+      const result = await api.say(line, store.state.selectedProject);
+      addTurn("you", line);
+      addTurn("atrui", result.answer || "Done.");
+      store.set({ toast: null });
+      return result;
+    } catch (err) {
+      store.set({ toast: err.message });
+      throw err;
+    }
+  },
+
+  answer: (goal, choice) => reply(api.answer(goal, choice)),
+  ship: (goal) => reply(api.ship(goal)),
+  rollback: (goal) => reply(api.rollback(goal)),
+  steer: (goal, action, task) => reply(api.steer(goal, action, task)),
+  recover: (goal, choice) => reply(api.recover(goal, choice)),
+  setBudget: (project, usd) => reply(api.setBudget(project, usd)),
+
+  selectGoal: (goal) => store.set({ selectedGoal: goal }),
+  selectProject: (name) => store.set({ selectedProject: name }),
+  openInspector: (view) => store.set({ inspector: view }),
+
+  // login signs in and re-reads who this browser is. Its error is left to the
+  // login view, which shows the server's sentence and counts the lock down.
+  login: async (code) => {
+    await api.login(code);
+    const me = await api.get("api/me");
+    store.set({ auth: { role: me.role || "", canSubmit: !!me.can_submit, loginRequired: !!me.login_required, loginOff: !!me.login_off } });
+    if (!store.state.auth.loginRequired) startLive();
+  },
+
+  logout: async () => {
+    try {
+      await api.logout();
+      const me = await api.get("api/me");
+      store.set({ auth: { role: me.role || "", canSubmit: !!me.can_submit, loginRequired: !!me.login_required, loginOff: !!me.login_off } });
+    } catch (err) {
+      store.set({ toast: err.message });
+    }
+  },
+};
+
+// ---- wiring -------------------------------------------------------------
+
+// The announcer is a live region outside every re-rendered region: a card that
+// starts needing a person is announced once, not on every stream frame.
+//
+// The needs card itself must never carry aria-live: it is rebuilt on every
+// frame, and a live region there would read the whole card aloud again and
+// again. This one region speaks for it, and only when what it would say has
+// really changed.
+const announcer = h("div", { class: "sr-only", "aria-live": "assertive", "aria-atomic": "true" });
+document.body.appendChild(announcer);
+
+// What was announced last: the id of the needs card on screen, and a key for
+// the recovery card (its goal and sentence). A frame that draws the same card
+// again changes neither, so it stays quiet. The region is emptied once the
+// cards are gone, so the same goal needing a person again later counts as new.
+let announcedNeed = "";
+let announcedRecovery = "";
+
+function recoveryKey(recovery) {
+  if (!recovery) return "";
+  return (recovery.goal || "") + "\u0000" + (recovery.message || "");
+}
+
+function announceNeeds() {
+  const status = store.state.status;
+  if (!status) return;
+  // The card shows the newest goal waiting on a person, so the announcer says
+  // the same one; announcing another would describe a card that is not there.
+  const waiting = newestNeeding(status.threads || []);
+  const needId = waiting ? waiting.id : "";
+  const recovery = status.recovery || null;
+  const recoveryId = recoveryKey(recovery);
+
+  const fresh = [];
+  if (needId && needId !== announcedNeed) {
+    fresh.push(`A goal needs you: ${waiting.title}. ${waiting.needs_you}`);
+  }
+  if (recoveryId && recoveryId !== announcedRecovery) {
+    fresh.push(`A goal could not start: ${(recovery && recovery.message) || "the project's own tests already fail"}.`);
+  }
+  announcedNeed = needId;
+  announcedRecovery = recoveryId;
+
+  // Both cards appearing in one frame are one sentence, not two: a second
+  // write to an assertive region can cut the first one off unheard.
+  if (fresh.length) announcer.textContent = fresh.join(" ");
+  else if (!needId && !recoveryId) announcer.textContent = "";
+}
+
+// last is a snapshot of the values a region was last drawn from. It must copy
+// them, not keep the store's object: the store mutates that object in place, so
+// comparing against it would always say "nothing changed".
+let last = { status: undefined, auth: undefined, inspector: undefined, project: undefined, goal: undefined };
+let lastRoute = "";
+
+function render() {
+  const s = store.state;
+  const statusChanged = s.status !== last.status;
+  const authChanged = s.auth !== last.auth;
+  const inspectorChanged = s.inspector !== last.inspector;
+  const selectionChanged = s.selectedProject !== last.project || s.selectedGoal !== last.goal;
+  const routeChanged = route() !== lastRoute;
+  last = { status: s.status, auth: s.auth, inspector: s.inspector, project: s.selectedProject, goal: s.selectedGoal };
+  lastRoute = route();
+
+  preserveFocus(() => {
+    updateHeader();
+    applyLogin();
+    if (statusChanged || selectionChanged) rail();
+    if (statusChanged || authChanged || routeChanged) main();
+    if (inspectorChanged || statusChanged) inspector();
+    // The composer never re-creates its field, so it is safe to update it on
+    // every change; it is what notices a new conversation turn.
+    renderComposer(els.composer, ctx());
+    announceNeeds();
+    updateIPC();
+    updateToast();
+  });
+}
+
+// updateIPC shows the measured speed of the agent socket, and nothing until
+// there is a measurement: a number that was never measured is not shown.
+function updateIPC() {
+  const el = document.getElementById("ipc");
+  if (!el) return;
+  const ipc = (store.state.status || {}).ipc;
+  el.hidden = !ipc;
+  if (!ipc) return;
+  el.textContent = `Agent socket · p50 ${Math.round(ipc.p50_micros)} µs · p95 ${Math.round(ipc.p95_micros)} µs`;
+  el.className = "credit__ipc num " + (ipc.within_budget ? "muted" : "pill--warn");
+  el.title = ipc.within_budget ? "Within the 0.5 ms promise" : "slower than the 0.5 ms promise";
+}
+
+// The toast is the only place a failed action is reported. The visible slot is
+// not in the markup yet, so when it is missing the same sentence goes to this
+// hidden alert: a failure must never be silent for a screen reader either.
+const alertRegion = h("div", { class: "sr-only", role: "alert" });
+document.body.appendChild(alertRegion);
+
+function updateToast() {
+  const message = store.state.toast || "";
+  const slot = document.getElementById("toast-slot");
+  if (slot) {
+    slot.hidden = !message;
+    slot.textContent = message;
+    slot.className = message ? "composer__toast pill pill--bad" : "composer__toast";
+    // Sit just above the composer, whose height changes with the conversation
+    // and the phone, instead of a guessed offset that could cover the hint.
+    if (message) {
+      const top = els.composer.getBoundingClientRect().top;
+      slot.style.bottom = `${Math.max(8, window.innerHeight - top + 8)}px`;
+    }
+    return;
+  }
+  alertRegion.textContent = message;
+}
+
+window.addEventListener("hashchange", () => {
+  mount(document.getElementById("tabs-slot"), tabs());
+  render();
+});
+
+buildHeader();
+store.subscribe(render);
+
+// The narrow-screen sheets are pinned below the header, and the header wraps
+// onto a second row on a phone, so its height is measured rather than assumed
+// (the stylesheet keeps 49px as the before-JavaScript default).
+function trackHeaderHeight() {
+  const header = document.getElementById("header");
+  if (!header) return;
+  const set = () => document.documentElement.style.setProperty("--header-h", `${header.offsetHeight}px`);
+  set();
+  if (typeof ResizeObserver === "function") new ResizeObserver(set).observe(header);
+  else window.addEventListener("resize", set);
+}
+
+trackHeaderHeight();
+
+// ---- live ----------------------------------------------------------------
+
+// Nothing live runs before a person is in: the stream and the presence
+// heartbeat are behind the door, and a visitor looking at the sign-in screen
+// has no business asking for the daemon's picture (the guard answers 401, and
+// EventSource would keep retrying against it).
+let live = false;
+let beatTimer = null;
+let lastFocus = null;
+
+function startLive() {
+  if (live) return;
+  live = true;
+  // The stream writes the picture and nothing else: the draft is the composer's.
+  api.stream(
+    (status) => store.set({ status }),
+    (connection) => store.set({ connection }),
+  );
+  // Presence: say who is here and which goal they are looking at, every 15 s
+  // (the daemon forgets a person after 20), and at once when the focus changes.
+  beat();
+  beatTimer = setInterval(() => beat(), 15000);
+  store.subscribe(() => {
+    if (store.state.selectedGoal !== lastFocus) beat();
+  });
+}
+
+async function beat() {
+  lastFocus = store.state.selectedGoal;
+  try {
+    const view = await api.presence(lastFocus);
+    store.set({ people: (view && view.people) || [] });
+  } catch {
+    // Presence is a nicety: a dashboard that cannot say who is here still works.
+  }
+}
+
+// boot asks who this browser is, then opens the live parts only if it may.
+async function boot() {
+  try {
+    const me = await api.get("api/me");
+    store.set({
+      auth: { role: me.role || "", canSubmit: !!me.can_submit, loginRequired: !!me.login_required, loginOff: !!me.login_off },
+    });
+  } catch {
+    store.set({ auth: { role: "", canSubmit: false, loginRequired: false, loginOff: true } });
+  }
+  if (!store.state.auth.loginRequired) startLive();
+}
+
+boot();

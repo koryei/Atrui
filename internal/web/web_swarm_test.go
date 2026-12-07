@@ -135,12 +135,20 @@ func TestShuttingDownEndsOpenStreams(t *testing.T) {
 	}
 }
 
-func TestThePageHasASwarmTabThatListensToTheStream(t *testing.T) {
+// The shell gives every view an address, so the swarm view can be linked to.
+// The swarm view's own markup is checked where that view lives.
+func TestTheShellHasAnAddressForEveryView(t *testing.T) {
 	srv := startTestServer(t, fakeProvider{})
 	_, page := get(t, "http://"+srv.Addr()+"/")
-	for _, want := range []string{`id="tab-swarm"`, `id="swarm"`, `id="agents"`, `id="drawer"`, `id="topo"`, `id="topoWrap"`, "Orchestrator", `"api/swarm/stream"`, "Agents talking"} {
+	for _, want := range []string{`id="rail"`, `id="main"`, `id="inspector"`, `id="composer"`, `id="header"`} {
 		if !strings.Contains(page, want) {
-			t.Errorf("the page is missing %q", want)
+			t.Errorf("the shell is missing %q", want)
+		}
+	}
+	_, app := get(t, "http://"+srv.Addr()+"/static/app.js")
+	for _, want := range []string{`"/swarm"`, `"/spend"`, `"/settings"`} {
+		if !strings.Contains(app, want) {
+			t.Errorf("the shell has no route %q", want)
 		}
 	}
 }

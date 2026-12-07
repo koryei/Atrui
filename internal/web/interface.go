@@ -485,6 +485,13 @@ type Actions interface {
 	Diff(ctx context.Context, sha string) (string, error)
 }
 
+// FileLister is an optional extra of Actions: it lists a project's files so
+// the prompt bar can complete an @path. Project "" means the daemon's own
+// project. Names are relative to the project folder.
+type FileLister interface {
+	ProjectFiles(ctx context.Context, project string) ([]string, error)
+}
+
 // Dispatcher is an optional extra of Actions. When the actions can also say
 // which goal a request became, the Remy.plus endpoint /api/v1/remy/dispatch is
 // switched on, so a caller gets an id it can ask about later.
@@ -595,10 +602,53 @@ type ReplayFrame struct {
 // ErrNotFound is what a feed returns for a goal it knows nothing about.
 var ErrNotFound = errors.New("not found")
 
+// ErrGoalMovedOn is what a controller returns when a person acts on a goal
+// that has already changed state (it finished, paused or moved to another
+// wave), so the app says so instead of applying the action to something else.
+var ErrGoalMovedOn = errors.New("goal moved on")
+
 // ReplayFeed supplies the "Replay build" player. It is optional.
 type ReplayFeed interface {
 	// Replay returns the saved build of a goal, or ErrNotFound.
 	Replay(ctx context.Context, goal string) (ReplayView, error)
+}
+
+// Controller is what the app's prompt bar and its controls call: the same
+// actions the terminal already has, behind one boundary so the web package
+// never needs to know how the daemon carries them out. It is optional.
+type Controller interface {
+	// Say sends one typed line to the orchestrator. A line may be a question,
+	// a steering command or a request to build something; the answer says
+	// which, and GoalID is set when a goal actually started.
+	Say(ctx context.Context, project, text, by string) (SayResult, error)
+	// Answer carries out a choice about a goal that is waiting for a person.
+	Answer(ctx context.Context, goalID, choice, by string) (string, error)
+	// Steer pauses, resumes, retries, skips or cancels. Task is optional.
+	Steer(ctx context.Context, project, action, task, by string) (string, error)
+	// Recover carries out a person's choice about a goal that could not
+	// start because the project's own tests already fail.
+	Recover(ctx context.Context, goalID, choice, by string) (string, error)
+	// SetBudget changes a project's daily limit, in dollars.
+	SetBudget(ctx context.Context, project string, usd float64, by string) (string, error)
+}
+
+// SayResult is what the orchestrator did with a typed line.
+type SayResult struct {
+	// Answer is the reply to show the person, verbatim.
+	Answer string `json:"answer"`
+	// GoalID is filled when the line started a goal.
+	GoalID string `json:"goal_id,omitempty"`
+	// Handled is true when the line was answered or steered, so no goal
+	// started.
+	Handled bool `json:"handled"`
+}
+
+// StatusFeed signals whenever the dashboard's picture may have changed. It is
+// what the live stream listens to. It is optional.
+type StatusFeed interface {
+	// Watch returns a channel that gets a signal on every change (signals may
+	// be merged), and a function that stops watching.
+	Watch() (<-chan struct{}, func())
 }
 
 // Options are the optional parts of a dashboard.
@@ -615,6 +665,16 @@ type Options struct {
 	// OwnerName is how the person running Atrui is shown to others ("Owner"
 	// when empty).
 	OwnerName string
+	// Passcode, when set and not off, puts a six-digit code in front of the
+	// dashboard: a remote visitor signs in with it, and the session cookie it
+	// sets carries owner rights. The person at the machine never needs it.
+	Passcode *Passcode
+	// Controller, when set, turns on the app's actions: the prompt bar, the
+	// answer card, the steering controls and the budget.
+	Controller Controller
+	// Stream, when set, turns on /api/stream: the whole status pushed on
+	// every change instead of the page asking for it.
+	Stream StatusFeed
 }
 
 // Safety is what the one-tap controls ask of the program that runs the work.

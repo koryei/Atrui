@@ -116,36 +116,56 @@ func newMux(provider StatusProvider, opts Options) http.Handler {
 // newMuxWith is newMux with a signal that ends live streams.
 func newMuxWith(provider StatusProvider, opts Options, stopStreams <-chan struct{}) http.Handler {
 	mux := http.NewServeMux()
+	// tries limits passcode guesses for the whole server, by address.
+	tries := newAttempts(time.Now)
 	mux.HandleFunc("GET /{$}", serveIndex)
 	mux.HandleFunc("GET /fonts/{file}", serveFont)
+	mux.HandleFunc("GET /static/{path...}", serveStatic)
 	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) {
 		serveStatus(w, r, provider)
 	})
 	mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
 		role := roleOf(r.Context())
+		gated := opts.Passcode != nil && !opts.Passcode.Off()
 		writeJSON(w, http.StatusOK, map[string]any{
 			"role": string(role), "can_submit": role.canSubmit() && opts.Actions != nil,
+			// login_required tells the app to show the code screen instead of
+			// the invite message: there is a door, and the visitor is outside it.
+			"login_required": gated && role == roleNone,
+			"login_off":      !gated,
 		})
 	})
+	mux.HandleFunc("POST /api/login", func(w http.ResponseWriter, r *http.Request) { serveLogin(w, r, opts.Passcode, tries) })
+	mux.HandleFunc("POST /api/logout", serveLogout)
 	mux.HandleFunc("POST /api/goals", func(w http.ResponseWriter, r *http.Request) { submitGoal(w, r, opts.Actions) })
 	mux.HandleFunc("GET /api/swarm/stream", func(w http.ResponseWriter, r *http.Request) {
 		serveSwarm(w, r, opts.Swarm, stopStreams)
+	})
+	mux.HandleFunc("GET /api/stream", func(w http.ResponseWriter, r *http.Request) {
+		serveStream(w, r, provider, opts.Stream, stopStreams)
 	})
 	people := newPresence(time.Now)
 	mux.HandleFunc("GET /api/presence", func(w http.ResponseWriter, r *http.Request) { servePresence(w, r, people) })
 	mux.HandleFunc("POST /api/presence", func(w http.ResponseWriter, r *http.Request) { servePresence(w, r, people) })
 	mux.HandleFunc("GET /api/diff", func(w http.ResponseWriter, r *http.Request) { serveDiff(w, r, opts.Actions) })
+	mux.HandleFunc("GET /api/files", func(w http.ResponseWriter, r *http.Request) { serveFiles(w, r, opts.Actions) })
+	mux.HandleFunc("POST /api/goals/{id}/answer", func(w http.ResponseWriter, r *http.Request) { answerGoal(w, r, opts.Controller) })
+	mux.HandleFunc("POST /api/goals/{id}/steer", func(w http.ResponseWriter, r *http.Request) { steerGoal(w, r, opts.Controller) })
+	mux.HandleFunc("POST /api/say", func(w http.ResponseWriter, r *http.Request) { sayToOrchestrator(w, r, opts.Controller) })
+	mux.HandleFunc("POST /api/goals/{id}/recover", func(w http.ResponseWriter, r *http.Request) { recoverGoal(w, r, opts.Controller) })
+	mux.HandleFunc("POST /api/budget", func(w http.ResponseWriter, r *http.Request) { setBudget(w, r, opts.Controller) })
 	mux.HandleFunc("POST /api/goals/{id}/rollback", func(w http.ResponseWriter, r *http.Request) { serveSafety(w, r, opts.Safety, false) })
 	mux.HandleFunc("POST /api/goals/{id}/ship", func(w http.ResponseWriter, r *http.Request) { serveSafety(w, r, opts.Safety, true) })
 	seen := newDispatchMemory(time.Now)
 	mux.HandleFunc("POST /api/v1/remy/dispatch", func(w http.ResponseWriter, r *http.Request) { serveRemyDispatch(w, r, opts.Actions, seen) })
 	mux.HandleFunc("GET /api/v1/remy/digest", func(w http.ResponseWriter, r *http.Request) { serveRemyDigest(w, r, provider) })
 	mux.HandleFunc("GET /api/goals/{id}/replay", func(w http.ResponseWriter, r *http.Request) { serveReplay(w, r, opts.Replay) })
-	return guard(mux, opts.Access, opts.OwnerName)
+	return guard(mux, opts)
 }
 
 func serveIndex(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
 	w.Write(indexHTML)
 }
 
