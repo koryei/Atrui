@@ -91,8 +91,9 @@ and the same test checks that too.
 
 ### What it does and does not protect
 
-- Opening a dashboard always needs an **invite link** made with `atrui share`.
-  The relay only passes traffic; the dashboard itself checks the invite.
+- Opening a dashboard from another computer needs an **invite link** made with
+  `atrui share`, or the dashboard's own **passcode** (both below). The relay only
+  passes traffic; the dashboard itself checks who is asking.
 - The registration key decides **who may open a room** on your relay, which keeps
   strangers from using your free allowance. It does not control who may *visit* a
   dashboard.
@@ -100,6 +101,54 @@ and the same test checks that too.
   encrypted). Only share dashboards through a relay you run or trust.
 - Addresses look like `https://app.atrui.tech/r/<long code>/`. Separate
   subdomains per room (`--subdomains`) are only available on the Go relay.
+
+### Who can get in
+
+There are three ways into a dashboard, and they do not give the same powers:
+
+| Way in | What it is | What you may do |
+| --- | --- | --- |
+| This computer | `http://localhost:28784/` on the machine running Atrui | Everything: you are the owner |
+| An invite link | Made with `atrui share` (or handed out by the relay's pairing code) | A `viewer` invite may look; a `collaborator` invite may also add goals |
+| The passcode | Six digits typed on the sign-in screen | Everything: the passcode signs you in as the owner |
+
+An invite does not need the passcode, and the passcode does not need an invite.
+Use invites for other people, and the passcode for yourself when you reach the
+dashboard through a tunnel or a forwarded port.
+
+### The passcode
+
+The dashboard is guarded by a six-digit passcode:
+
+```bash
+atrui passcode          # show the code and the address to open
+atrui passcode new      # make a new code
+atrui passcode off      # turn the gate off (only on a machine you trust)
+atrui passcode on       # turn it back on with a fresh code
+```
+
+The code is kept in `.atrui/passcode`, readable only by you. A sign-in lasts
+30 days; `atrui passcode new` changes the code but does not sign anyone out,
+because sessions are signed with a separate key (`.atrui/session.key`).
+
+Six digits is only a million combinations, so the dashboard limits guesses:
+five wrong codes from one address lock it for a minute, every further wrong code
+doubles that up to an hour, and a right code clears the count. Without that
+limit a script would walk the whole space in minutes. The address is taken from
+the connection itself, never from a forwarding header, so a guesser cannot claim
+a fresh identity for every try.
+
+This is not the same as the relay's six-digit pairing code above: that one is
+used once, lasts ten minutes, and only hands out an invite link. The dashboard
+passcode is the long-lived code for the dashboard itself.
+
+### Public addresses need TLS
+
+The passcode and the invite token travel inside each request, and plain HTTP
+does not hide them from anyone on the path. Any address that is not `localhost`
+must be behind HTTPS: Cloudflare does this for `app.atrui.tech`, and a reverse
+proxy (Caddy, nginx) does it on your own server. Do not forward a port to the
+dashboard over plain HTTP and call it remote access.
 
 ### Deploy it
 
@@ -139,6 +188,7 @@ go test ./internal/relay -run Worker -v
 atrui                                         # start Atrui as usual
 ATRUI_RELAY_KEY="your key" atrui relay        # in a second window
 atrui share --collaborator                    # prints the link to use from your phone
+atrui passcode                               # the code, in case you open the dashboard itself
 ```
 
 Open the link on your phone using mobile data, not your home wifi, to prove it
