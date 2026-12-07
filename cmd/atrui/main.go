@@ -35,6 +35,7 @@ Commands:
 More commands, for setting up by hand:
   init     create swarm/seats.yaml and swarm/TASKS.jsonl in this project
   start    run the work loop and the dashboard (--headless for plain output)
+  demo     see the app with sample data, without a project or any spending
   seats    list the logins in use (seats login <seat-id> signs one in)
   serve-relay  host a relay for others (for example on Heroku)
 
@@ -101,6 +102,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		"connect":  runConnect,  // cmd:connect
 		"share":    runShare,    // cmd:share
 		"passcode": runPasscode, // cmd:passcode
+		"demo":     runDemo,     // cmd:demo
 
 		"doctor":    runDoctor,    // cmd:doctor
 		"version":   runVersion,   // cmd:version
