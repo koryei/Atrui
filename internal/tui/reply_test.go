@@ -16,7 +16,7 @@ func TestTheAnswerIsDrawnAsACard(t *testing.T) {
 	if len(m.reply) != 3 {
 		t.Fatalf("the answer became %d lines, want 3: %v", len(m.reply), m.reply)
 	}
-	card := m.replyView(80)
+	card := m.replyView(80, 20)
 	for _, want := range []string{"Atrui", "1 goal running", "Today: $1.50"} {
 		if !strings.Contains(card, want) {
 			t.Errorf("the card does not show %q:\n%s", want, card)
@@ -62,7 +62,7 @@ func TestALongAnswerIsCapped(t *testing.T) {
 // A blank answer draws nothing at all, rather than an empty box.
 func TestAnEmptyAnswerDrawsNothing(t *testing.T) {
 	m := loaded(t, &fakeSource{status: sample()}).(model)
-	if card := m.replyView(80); card != "" {
+	if card := m.replyView(80, 20); card != "" {
 		t.Errorf("an empty answer drew %q", card)
 	}
 }

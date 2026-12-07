@@ -127,6 +127,10 @@ type model struct {
 	// whose card has already been answered or dismissed.
 	recovery     *web.RecoveryView
 	recoverySeen string
+	// needsSeen is the question the person has already answered, so the card
+	// that asks it does not come back on the next refresh while the daemon is
+	// still working through the answer.
+	needsSeen string
 
 	// reply is the orchestrator's answer to the last thing typed, drawn as a
 	// card above the prompt. It is cleared as soon as the person types again,
@@ -567,6 +571,12 @@ func (m model) onWorkspaceKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// and [ and ] move between projects. Both only apply to an empty
 		// prompt, so a goal that contains a bracket is still just a goal.
 		if m.prompt == "" && len(k.Runes) == 1 {
+			// A goal that is waiting for a person takes the number keys
+			// first: the card on screen names them, and answering it is more
+			// urgent than changing view.
+			if verb, ok := m.needsChoiceAt(k.Runes[0]); ok {
+				return m.answerNeeds(verb)
+			}
 			switch k.Runes[0] {
 			case '[':
 				return m.cycleProject(-1), nil

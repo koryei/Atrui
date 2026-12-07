@@ -20,8 +20,14 @@ const (
 	// minWidth and minHeight are the smallest terminal the screens are laid out
 	// for. Below them the screen is cut rather than redrawn.
 	minWidth, minHeight = 24, 8
-	// threadsWide is the goals pane's width when the two panes sit side by side.
+	// threadsWide is the goals pane's narrowest width when the two panes sit
+	// side by side. The pane grows with the terminal, because a goal's title
+	// and its progress line are the two things a person reads most and both
+	// were being cut at thirty-six columns on a two-hundred-column screen.
 	threadsWide = 36
+	// threadsWidest caps that growth, so the feed keeps the room it needs for
+	// a sentence and a change.
+	threadsWidest = 64
 	// maxReplyLines is how many lines of the orchestrator's answer the card
 	// shows before it is cut, so a long answer cannot push the prompt off a
 	// short terminal.
@@ -171,15 +177,17 @@ func (m model) todayLineShort() string {
 	return fmt.Sprintf("$%.2f", spent) + m.heldNote()
 }
 
-// heldNote says how much is only set aside, when there is room to say it.
-// Money set aside is a ceiling for runs not priced yet and is never spent
-// money, so it is kept out of the spent figure and named on its own.
+// heldNote says how much is committed to runs that have not been priced yet,
+// when there is room to say it. That money is a ceiling rather than a bill, so
+// it is kept out of the spent figure and named on its own. It is called "in
+// flight" rather than "set aside" because the header has no room to explain a
+// bookkeeping term, and a figure nobody understands is worse than no figure.
 func (m model) heldNote() string {
 	held := m.status.Budget.HeldTodayUSD
 	if held <= 0 || m.width < 70 {
 		return ""
 	}
-	return fmt.Sprintf(" · $%.2f set aside", held)
+	return fmt.Sprintf(" · $%.2f in flight", held)
 }
 
 // spend is today's total spending and the total daily cap (0 when uncapped).
@@ -194,11 +202,34 @@ func (m model) spend() (spent, cap float64) {
 	return spent, cap
 }
 
-// bottom is everything under the body: the popover and the prompt (workspace
-// only, and not on the home canvas, which carries its own composer), the
-// answer to the last action, and the keys that work right now.
+// bottom is everything under the body: the question a waiting goal is asking,
+// the answer to the last thing typed, the popover and the prompt (workspace
+// only, and not on the home canvas, which carries its own composer), and the
+// keys that work right now.
+//
+// The cards sit above the prompt rather than under it, because the prompt is
+// where the reply goes: what is wrong, then what Atrui says about it, then what
+// the person types. A card that says "type an answer below" has to actually be
+// above the place the answer is typed.
 func (m model) bottom() string {
 	var lines []string
+	// The cards above the prompt share a budget, so a short terminal keeps
+	// some of the workspace instead of turning into a stack of cards.
+	//
+	// The answer to what was just asked takes the budget first, because it is
+	// the thing the person is waiting for. The standing question is drawn
+	// under it only when there is room left for its choices: a question with
+	// no way to answer it is worse than no question, and the answer usually
+	// says the same thing anyway.
+	budget := m.cardLines()
+	reply := m.replyView(m.width, budget)
+	if reply != "" {
+		lines = append(lines, reply)
+		budget -= lipgloss.Height(reply)
+	}
+	if card := m.needsView(m.width, budget); card != "" {
+		lines = append(lines, card)
+	}
 	if m.view == viewWorkspace {
 		// The home canvas carries its own composer and draws its own menu
 		// above it; every other workspace puts the menu above the prompt.
@@ -218,9 +249,6 @@ func (m model) bottom() string {
 				lines = append(lines, m.composer(m.width))
 			}
 		}
-	}
-	if card := m.replyView(m.width); card != "" {
-		lines = append(lines, card)
 	}
 	if m.flash != "" {
 		mark := emeraldStyle.Render("✓ ")
@@ -278,6 +306,18 @@ func (m model) help() string {
 				return "↑↓ pick a starter   @file   / or ctrl+k commands   ctrl+p projects   ctrl+c quit"
 			}
 			return "↑↓ starter   @file   / or ctrl+k   ctrl+p   ctrl+c quit"
+		}
+		// While a goal is waiting, the number keys answer it rather than
+		// switching view, so the help line says so instead of promising a
+		// switch that will not happen.
+		if m.needsGoal() != nil {
+			switch {
+			case m.width >= 90:
+				return "1 retry   2 skip   3 cancel   or type an answer   ctrl+k menu   ctrl+p projects   ctrl+c quit"
+			case m.width >= 60:
+				return "1 retry   2 skip   3 cancel   ctrl+k menu   ctrl+c quit"
+			}
+			return "1 2 3 answer   ctrl+c quit"
 		}
 		switch {
 		case m.width >= 110:
@@ -362,20 +402,38 @@ func (m model) promptAroundCaret(room int) string {
 	return b.String()
 }
 
+// cardLines is how many lines the cards above the prompt may use together. The
+// body keeps the rest, because a workspace that is all cards and no work is not
+// a workspace. A third of the screen is enough for a full answer or a full
+// question, and leaves two thirds for the work they are about.
+func (m model) cardLines() int { return max(m.height/3, 6) }
+
 // replyView draws the orchestrator's answer as a card above the prompt, or
 // nothing when there is no answer to show.
 //
 // It is a card rather than a flash line because an answer is usually more than
 // one line: what is running, what is stuck and why, what it cost, and what to
 // type next. A one-line flash would cut all of that off at the first sentence.
-func (m model) replyView(width int) string {
-	if len(m.reply) == 0 {
+//
+// The answer is wrapped to the card rather than cut at its edge. An answer is
+// written as a paragraph, so cutting it at the terminal's width loses the end
+// of the sentence — which is exactly the part that says what to do next.
+func (m model) replyView(width, room int) string {
+	if len(m.reply) == 0 || room < 3 {
 		return ""
 	}
-	head := amberStyle.Render("◈ Atrui")
-	rows := []string{head}
+	inner := max(width-4, 8)
+	// The heading and the two borders are not part of the answer's room.
+	room = min(room, maxReplyLines+2) - 2
+	rows := []string{amberStyle.Render("◈ Atrui")}
 	for _, line := range m.reply {
-		rows = append(rows, clip(line, max(width-4, 8)))
+		for _, wrapped := range wrapLines(line, inner) {
+			if len(rows) > room {
+				rows = append(rows, mutedStyle.Render("…"))
+				return popoverBox(strings.Join(rows, "\n"), width)
+			}
+			rows = append(rows, inkStyle.Render(wrapped))
+		}
 	}
 	return popoverBox(strings.Join(rows, "\n"), width)
 }
@@ -417,17 +475,28 @@ func (m model) workspaceView(room int) string {
 		return m.home(room)
 	}
 	if m.width < compactFrom {
-		goalsH := min(max(room/3, 5), 9)
-		feedH := max(room-goalsH-1, 4)
+		// The goals pane takes a third of the room, but never so much that the
+		// feed has nothing left. On a short terminal the two panes share what
+		// there is rather than each claiming a minimum it cannot have, which
+		// is what used to cut the feed off in the middle of its own border.
+		goalsH := min(max(room/3, 3), 9)
+		feedH := max(room-goalsH-1, 3)
 		return paneBox("Goals", m.threadsColumn(m.width-2, goalsH-2), m.width, goalsH, m.focus() == focusGoals) + "\n" +
 			paneBox("What is happening", m.feedColumn(m.width-2, feedH-2), m.width, feedH, m.focus() == focusFeed)
 	}
-	rightW := m.width - threadsWide - 1
+	rightW := m.width - threadsWidth(m.width) - 1
 	return lipgloss.JoinHorizontal(lipgloss.Top,
-		paneBox("Goals", m.threadsColumn(threadsWide-2, room-2), threadsWide, room, m.focus() == focusGoals),
+		paneBox("Goals", m.threadsColumn(threadsWidth(m.width)-2, room-2), threadsWidth(m.width), room, m.focus() == focusGoals),
 		" ",
 		paneBox("What is happening", m.feedColumn(rightW-2, room-2), rightW, room, m.focus() == focusFeed),
 	)
+}
+
+// threadsWidth is how wide the goals pane is on a terminal this wide. It takes
+// two fifths of the screen, between a floor that keeps a title readable and a
+// ceiling that leaves the feed enough room for a sentence.
+func threadsWidth(width int) int {
+	return min(max(width*2/5, threadsWide), threadsWidest)
 }
 
 // threadsColumn lists the goals, and under the selected goal its tasks. The
@@ -457,7 +526,9 @@ func (m model) threadsColumn(width, height int) string {
 			lines = append(lines, "  "+mutedStyle.Render("│ ")+taskGlyph(task.State)+" "+clip(task.Title, width-8))
 		}
 		if len(t.Tasks) == 0 {
-			lines = append(lines, "  "+mutedStyle.Render("│ "+stateWords(t.State)))
+			if words := stateWords(t.State); words != "" {
+				lines = append(lines, "  "+mutedStyle.Render("│ "+words))
+			}
 		}
 	}
 	return strings.Join(lines[:min(len(lines), max(height, 1))], "\n")
@@ -543,16 +614,24 @@ func (m model) projectsView() string {
 
 // ---- small pieces --------------------------------------------------------
 
+// threadGlyph is the mark beside a goal. The four marks are one family, so a
+// glance down the list reads as a progression rather than as a wall of red:
+// filled is done, half is working, dotted is waiting for a person, hollow is
+// waiting for its turn.
+//
+// "Waiting for a person" used to be a cross, which is the mark for a failure.
+// Twelve goals that were merely waiting therefore looked like twelve failures,
+// and the one goal that had actually finished was the only one that did not.
 func threadGlyph(state string) string {
 	switch state {
 	case "done":
 		return emeraldStyle.Render("●")
 	case "needs you":
-		return crimsonStyle.Render("✗")
+		return crimsonStyle.Render("◌")
 	case "working", "planning":
 		return amberStyle.Render("◐")
 	}
-	return "○"
+	return mutedStyle.Render("○")
 }
 
 func taskGlyph(state string) string {
@@ -589,9 +668,14 @@ func providerGlyph(state string) string {
 	return crimsonStyle.Render("○")
 }
 
+// stateWords is the quiet line under a goal that has no tasks to list. A
+// finished goal says nothing, because its filled mark already says it.
 func stateWords(state string) string {
-	if state == "planning" {
+	switch state {
+	case "planning":
 		return "planning the tasks…"
+	case "done":
+		return ""
 	}
 	return state
 }
