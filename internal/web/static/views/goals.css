@@ -177,9 +177,61 @@
   overflow-wrap: anywhere;
 }
 
+/* The controls under an open goal's tasks: ship, roll back, the links to the
+   shipped change and the preview, and the replay of the build. They share the
+   task list's left rule so the open goal reads as one block. */
+.goal__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin-top: var(--space-2);
+  padding: var(--space-1) 0 var(--space-1) var(--space-3);
+  border-left: 1px solid var(--hairline);
+}
+
+.goal__action {
+  max-width: 100%;
+  min-height: 30px;
+  padding: 3px 10px;
+  font-size: 12px;
+  line-height: 1.3;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Armed is the one deliberate state: a crimson fill and a label that says what
+   the second tap will do, so it never relies on colour alone. */
+.goal__action--armed,
+.goal__action--armed:hover {
+  border-color: var(--crimson);
+  background: var(--crimson);
+  color: var(--obsidian);
+  font-weight: 600;
+}
+
+/* A call is in flight: the label says which one, and the button cannot repeat it. */
+.goal__action--busy:disabled {
+  cursor: progress;
+}
+
+.goal__link {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.goal__link:hover {
+  color: var(--amber);
+}
+
 /* Touch screens get real hit targets. */
 @media (pointer: coarse) {
   .goal__button {
+    min-height: 44px;
+  }
+
+  .goal__action {
     min-height: 44px;
   }
 }

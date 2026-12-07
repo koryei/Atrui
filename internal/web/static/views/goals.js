@@ -103,6 +103,192 @@ function taskList(goal) {
   );
 }
 
+// ---- the controls under an open goal -------------------------------------
+
+// The two one-tap controls. One tap only arms one: the second tap, within
+// five seconds, is the one that changes the goal's commits. Both the colour
+// and the label say which state a button is in.
+const ARM_MS = 5000;
+
+const ACTION_LABELS = {
+  ship: {
+    idle: "Ship to main",
+    armed: "Tap again to send this goal's commits to main",
+    busy: "Shipping…",
+  },
+  rollback: {
+    idle: "Roll back",
+    armed: "Tap again to undo every change of this goal",
+    busy: "Rolling back…",
+  },
+};
+
+// Armed and running live outside the DOM because a stream frame rebuilds the
+// rail: an armed button that forgot it was armed a second later would make the
+// second tap start over, and a running one would be tappable again.
+const armed = { goal: "", action: "", until: 0, timer: null };
+const running = new Set();
+
+function actionKey(goalId, action) {
+  return goalId + "\u0000" + action;
+}
+
+// actionId is stable across re-renders, so a timer or a finished request can
+// find the button that is on screen now.
+function actionId(goalId, action) {
+  return `goal-${action}-${safeId(goalId)}`;
+}
+
+function isArmed(goalId, action) {
+  return armed.goal === goalId && armed.action === action && Date.now() < armed.until;
+}
+
+function isRunning(goalId, action) {
+  return running.has(actionKey(goalId, action));
+}
+
+// paintAction writes the state into one button: the label first, because the
+// words have to carry the state on their own, then the colour.
+function paintAction(button, goalId, action) {
+  if (!button) return;
+  const labels = ACTION_LABELS[action];
+  const working = isRunning(goalId, action);
+  const arming = !working && isArmed(goalId, action);
+  button.disabled = working;
+  button.textContent = working ? labels.busy : arming ? labels.armed : labels.idle;
+  button.classList.toggle("goal__action--armed", arming);
+  button.classList.toggle("goal__action--busy", working);
+  if (working) button.setAttribute("aria-busy", "true");
+  else button.removeAttribute("aria-busy");
+  if (arming) button.setAttribute("aria-pressed", "true");
+  else button.removeAttribute("aria-pressed");
+}
+
+// disarm forgets the armed button and stops its timer, and says which one it
+// was so the caller can put that button back.
+function disarm() {
+  if (armed.timer !== null) clearTimeout(armed.timer);
+  const last = { goal: armed.goal, action: armed.action };
+  armed.goal = "";
+  armed.action = "";
+  armed.until = 0;
+  armed.timer = null;
+  return last;
+}
+
+function arm(goalId, action) {
+  const last = disarm();
+  if (last.goal) {
+    paintAction(document.getElementById(actionId(last.goal, last.action)), last.goal, last.action);
+  }
+  armed.goal = goalId;
+  armed.action = action;
+  armed.until = Date.now() + ARM_MS;
+  armed.timer = setTimeout(() => {
+    const last = disarm();
+    paintAction(document.getElementById(actionId(last.goal, last.action)), last.goal, last.action);
+  }, ARM_MS);
+  paintAction(document.getElementById(actionId(goalId, action)), goalId, action);
+}
+
+async function runAction(ctx, goal, action) {
+  const call = ctx.actions && ctx.actions[action];
+  if (typeof call !== "function") return;
+  running.add(actionKey(goal.id, action));
+  paintAction(document.getElementById(actionId(goal.id, action)), goal.id, action);
+  try {
+    await call(goal.id);
+  } catch {
+    // The shell reports a failure as a toast; the button just goes back.
+  } finally {
+    running.delete(actionKey(goal.id, action));
+    paintAction(document.getElementById(actionId(goal.id, action)), goal.id, action);
+  }
+}
+
+// pressAction is the whole two-tap rule: the first tap arms, the second (while
+// still armed) acts. A tap after the five seconds start over.
+function pressAction(ctx, goal, action) {
+  if (isRunning(goal.id, action)) return;
+  if (isArmed(goal.id, action)) {
+    disarm();
+    paintAction(document.getElementById(actionId(goal.id, action)), goal.id, action);
+    runAction(ctx, goal, action);
+    return;
+  }
+  arm(goal.id, action);
+}
+
+function actionButton(ctx, goal, action) {
+  const button = h(
+    "button",
+    {
+      type: "button",
+      id: actionId(goal.id, action),
+      class: `btn goal__action goal__action--${action}`,
+      "data-goal": goal.id,
+      "data-action": action,
+      onclick: () => pressAction(ctx, goal, action),
+    },
+    ACTION_LABELS[action].idle
+  );
+  paintAction(button, goal.id, action);
+  return button;
+}
+
+function goalLink(href, label, title) {
+  const target = String(href || "").trim();
+  if (!target) return null;
+  let url;
+  try {
+    url = new URL(target, document.baseURI);
+  } catch {
+    return null;
+  }
+  // A project's settings must never turn into a javascript: link that runs
+  // with the dashboard's rights.
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  return h(
+    "a",
+    { class: "goal__link", href: url.href, title, target: "_blank", rel: "noopener noreferrer" },
+    label
+  );
+}
+
+// goalActions is what an open goal offers besides its tasks: the two one-tap
+// controls when the daemon allows them, the links to the shipped change and the
+// preview, and the replay of the build.
+function goalActions(ctx, goal) {
+  const controls = [];
+  if (goal.can_ship) controls.push(actionButton(ctx, goal, "ship"));
+  if (goal.can_rollback) controls.push(actionButton(ctx, goal, "rollback"));
+  if (goal.ship_url) {
+    controls.push(goalLink(goal.ship_url, "Pull request", "Open the pull request in a new tab"));
+  }
+  if (goal.preview_url) {
+    controls.push(goalLink(goal.preview_url, "Try it", "Open the finished work in a new tab"));
+  }
+  if ((goal.frames || 0) > 0) {
+    controls.push(
+      h(
+        "button",
+        {
+          type: "button",
+          id: actionId(goal.id, "replay"),
+          class: "btn goal__action goal__action--replay",
+          "data-goal": goal.id,
+          "data-action": "replay",
+          onclick: () => ctx.actions.openInspector({ kind: "replay", goal: goal.id }),
+        },
+        "Replay build"
+      )
+    );
+  }
+  const shown = controls.filter(Boolean);
+  if (!shown.length) return null;
+  return h("div", { class: "goal__actions" }, shown);
+}
+
 // goalRow is one goal and, when it is open, its tasks. The tasks stay in the
 // DOM only while the goal is open, so a stuck task's note is never shown (or
 // read out) behind a closed row.
@@ -136,7 +322,11 @@ function goalRow(ctx, goal, expanded) {
       h("span", { class: "goal__title" }, goal.title || goal.id),
       progress ? h("span", { class: "goal__progress", title: progress }, progress) : null
     ),
-    h("div", { class: "goal__tasks", id: tasksId, hidden: !expanded }, expanded ? taskList(goal) : null)
+    h(
+      "div",
+      { class: "goal__tasks", id: tasksId, hidden: !expanded },
+      expanded ? [taskList(goal), goalActions(ctx, goal)] : null
+    )
   );
 }
 
@@ -172,11 +362,14 @@ function emptyLine(ctx) {
 // the keyboard (or from the selected goal when focus is elsewhere).
 function onKeyDown(event, ctx) {
   if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+  const active = document.activeElement;
+  // Arrow keys belong to the goal list. Inside the controls of an open goal
+  // they would collapse the row the person is working in.
+  if (active && active.closest && active.closest(".goal__actions")) return;
   const buttons = Array.from(event.currentTarget.querySelectorAll(".goal__button"));
   if (!buttons.length) return;
   event.preventDefault();
   const selected = ctx.state.selectedGoal || "";
-  const active = document.activeElement;
   let index = buttons.indexOf(active);
   if (index < 0) index = buttons.findIndex((button) => button.dataset.goal === selected);
   if (index < 0) index = event.key === "ArrowDown" ? -1 : buttons.length;
@@ -189,7 +382,15 @@ export function render(el, ctx) {
   const active = document.activeElement;
   const hadFocus = active !== el && el.contains(active);
   const focusedGoal = hadFocus && active.dataset ? active.dataset.goal || "" : "";
+  // A control under an open goal is focused by id, so a stream frame that
+  // rebuilds the rail does not pull the keyboard out of it.
+  const focusedAction =
+    hadFocus && active.dataset && active.dataset.action
+      ? { goal: active.dataset.goal || "", action: active.dataset.action }
+      : null;
   const selected = ctx.state.selectedGoal || "";
+  // Arming belongs to one goal: opening another (or closing this one) lets it go.
+  if (armed.goal && armed.goal !== selected) disarm();
   const threads = visibleThreads();
   // A heading per project is only useful when goals of several projects are
   // on screen at once.
@@ -224,8 +425,14 @@ export function render(el, ctx) {
 
   if (hadFocus) {
     const buttons = Array.from(el.querySelectorAll(".goal__button"));
+    const actionTarget = focusedAction
+      ? document.getElementById(actionId(focusedAction.goal, focusedAction.action))
+      : null;
     const wanted = selected || focusedGoal;
-    const target = buttons.find((button) => button.dataset.goal === wanted) || buttons[0];
+    const target =
+      (actionTarget && el.contains(actionTarget) ? actionTarget : null) ||
+      buttons.find((button) => button.dataset.goal === wanted) ||
+      buttons[0];
     if (target) target.focus();
   }
 }

@@ -129,16 +129,15 @@ func TestControlsAreOffWithoutASafetyProvider(t *testing.T) {
 }
 
 func TestThePageOffersTheControlsWithASecondTapAndSafeLinks(t *testing.T) {
-	t.Skip("the page is being rebuilt as the app; this check is ported when its view lands")
-	srv := startTestServer(t, fakeProvider{})
-	_, page := get(t, "http://"+srv.Addr()+"/")
-	for _, want := range []string{"Rollback wave", "Ship to main", "Tap again to undo every change", `safetyButton(t, "rollback"`, "t.preview_url", `rel: "noopener noreferrer"`, "webLink(t.preview_url)"} {
-		if !strings.Contains(page, want) {
-			t.Errorf("page is missing %q", want)
+	goals := moduleText(t, "views/goals.js")
+	for _, want := range []string{
+		"Ship to main", "Roll back", "Tap again to undo every change",
+		"ARM_MS", "armed", "ctx.actions", "goal.preview_url", "goal.ship_url",
+		`rel: "noopener noreferrer"`, `url.protocol !== "http:"`, `url.protocol !== "https:"`,
+		"Replay build",
+	} {
+		if !strings.Contains(goals, want) {
+			t.Errorf("the goals view is missing %q", want)
 		}
-	}
-	// Links built from what the program sends are only ever web links.
-	if !strings.Contains(page, `/^https?:\/\//i`) {
-		t.Error("the page does not check that preview and pull request links are web links")
 	}
 }
