@@ -50,3 +50,6 @@ vendor/
 
 # Cloudflare deploy tool scratch folder
 .wrangler/
+
+# Local plan-execution workspace (ledgers, briefs, review packages)
+.superpowers/
