@@ -17,11 +17,16 @@ type stubController struct {
 	recovered []string
 	// answerErr, when set, is what Answer returns instead of a message.
 	answerErr error
+	// sayResult, when set, is what Say returns.
+	sayResult SayResult
 }
 
 func (c *stubController) Say(_ context.Context, project, text, by string) (SayResult, error) {
 	c.said = append(c.said, project+"|"+text+"|"+by)
-	return SayResult{Answer: "ok", Handled: true}, nil
+	if c.sayResult == (SayResult{}) {
+		return SayResult{Answer: "ok", Handled: true}, nil
+	}
+	return c.sayResult, nil
 }
 
 func (c *stubController) Answer(_ context.Context, goalID, choice, by string) (string, error) {
@@ -209,5 +214,45 @@ func TestSteerRejectsViewerAndCrossOrigin(t *testing.T) {
 	}
 	if len(c.steered) != 0 {
 		t.Errorf("a refused request reached the controller: %v", c.steered)
+	}
+}
+
+func TestSayReturnsTheOrchestratorAnswer(t *testing.T) {
+	c := &stubController{sayResult: SayResult{Answer: "Two tasks are running.", Handled: true}}
+	base := startControlServer(t, c, Options{})
+
+	resp, body := do(t, "POST", base+"/api/say", "", `{"text":"what is happening?","project":"shop"}`, false, nil)
+
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Two tasks are running.") {
+		t.Errorf("status %d body %q, want the orchestrator's answer", resp.StatusCode, body)
+	}
+	if len(c.said) != 1 || c.said[0] != "shop|what is happening?|Owner" {
+		t.Errorf("controller got %v, want shop|what is happening?|Owner", c.said)
+	}
+}
+
+func TestSayReportsTheGoalItStarted(t *testing.T) {
+	c := &stubController{sayResult: SayResult{Answer: "Planning your goal.", GoalID: "g-9"}}
+	base := startControlServer(t, c, Options{})
+
+	_, body := do(t, "POST", base+"/api/say", "", `{"text":"add a retry to the uploader"}`, false, nil)
+
+	if !strings.Contains(body, `"goal_id":"g-9"`) {
+		t.Errorf("body %q does not report the goal that started", body)
+	}
+}
+
+func TestSayRejectsEmptyAndOversizeText(t *testing.T) {
+	c := &stubController{}
+	base := startControlServer(t, c, Options{})
+
+	empty, _ := do(t, "POST", base+"/api/say", "", `{"text":"   "}`, false, nil)
+	long, _ := do(t, "POST", base+"/api/say", "", `{"text":"`+strings.Repeat("a", 4001)+`"}`, false, nil)
+
+	if empty.StatusCode != http.StatusBadRequest || long.StatusCode != http.StatusBadRequest {
+		t.Errorf("empty %d, long %d, want both 400", empty.StatusCode, long.StatusCode)
+	}
+	if len(c.said) != 0 {
+		t.Errorf("a rejected line reached the controller: %v", c.said)
 	}
 }

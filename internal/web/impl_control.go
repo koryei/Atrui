@@ -96,3 +96,31 @@ func steerGoal(w http.ResponseWriter, r *http.Request, c Controller) {
 	message, err := c.Steer(r.Context(), r.PathValue("id"), action, strings.TrimSpace(body.Task), byLine(r.Context()))
 	writeActionResult(w, message, err)
 }
+
+// sayToOrchestrator carries out POST /api/say: one typed line, answered by the
+// same conversation the terminal has. The answer is passed through verbatim;
+// internal/chat already writes it for a person.
+func sayToOrchestrator(w http.ResponseWriter, r *http.Request, c Controller) {
+	if !guardAction(w, r, c != nil) {
+		return
+	}
+	var body struct {
+		Text    string `json:"text"`
+		Project string `json:"project"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2*maxGoalBytes)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `send {"text": "what you want to say"}`})
+		return
+	}
+	text := strings.TrimSpace(body.Text)
+	if text == "" || len(text) > maxGoalBytes {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "write something to say, in up to 4000 characters"})
+		return
+	}
+	result, err := c.Say(r.Context(), strings.TrimSpace(body.Project), text, byLine(r.Context()))
+	if err != nil {
+		writeActionResult(w, "", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
