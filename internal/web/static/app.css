@@ -310,6 +310,27 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /* The header holds the brand, the tabs, both sheet buttons, the project,
+     the connection state, the spend and sign-out. Between a phone and a
+     tablet that is wider than the window, so it wraps (as it already did
+     under 520px) rather than pushing the page sideways. */
+  .app__header {
+    flex-wrap: wrap;
+  }
+
+  .app__header > * {
+    min-width: 0;
+  }
+
+  .tabs {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .tab {
+    white-space: nowrap;
+  }
+
   .rail,
   .inspector {
     position: fixed;
@@ -325,6 +346,9 @@
 
   .rail {
     border-right: 0;
+    /* The sheet is fixed to the window, so its own list must scroll inside
+       it; otherwise a long goal list runs off the bottom of the screen. */
+    overflow: auto;
   }
 
   .inspector {
@@ -345,6 +369,15 @@
   }
 }
 
+/* Between a tablet and a laptop the rail and the inspector together leave the
+   middle column barely wider than a phone. They give up their full width
+   first, so every view keeps a usable main column. */
+@media (min-width: 901px) and (max-width: 1200px) {
+  .app__body:not(.app__body--single) {
+    grid-template-columns: 240px minmax(0, 1fr) 320px;
+  }
+}
+
 /* Narrower still: the header keeps the brand, the tabs and the state, and
    drops the numbers that can wait for the workspace. */
 @media (max-width: 700px) {
@@ -358,25 +391,11 @@
 }
 
 @media (max-width: 520px) {
-  /* The header holds more than a phone is wide, so it wraps onto a second row
-     instead of pushing the whole page sideways. */
+  /* The header is already wrapping (see 900px); on a phone it also tightens
+     and drops what can wait. */
   .app__header {
-    flex-wrap: wrap;
     gap: var(--space-2);
     padding: var(--space-2) var(--space-3);
-  }
-
-  .app__header > * {
-    min-width: 0;
-  }
-
-  .tabs {
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .tab {
-    white-space: nowrap;
   }
 
   .brand span {
@@ -387,6 +406,14 @@
   #people-slot {
     display: none;
   }
+}
+
+/* A region marked hidden stays hidden: the rail is a flex column by default
+   and a sheet is opened by a class, and either would otherwise beat the
+   browser's own [hidden] rule (the sign-in screen hides both). */
+.rail[hidden],
+.inspector[hidden] {
+  display: none;
 }
 
 /* The measured socket speed sits at the far end of the credit line, quiet. */
@@ -401,7 +428,8 @@
 .app--login #people-slot,
 .app--login #project-slot,
 .app--login #signout-slot,
-.app--login .tabs {
+.app--login .tabs,
+.app--login .sheet-toggle {
   display: none;
 }
 

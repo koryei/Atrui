@@ -6,10 +6,13 @@
  * 320px phone the three answers must never be below the fold.
  */
 
+/* The card is sized by the column it sits in, not by the window: with the
+   rail and inspector open a 1024px window leaves it narrower than a phone. */
 .needs {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  container-type: inline-size;
 }
 
 .needs__card {
@@ -149,6 +152,9 @@
   padding: 6px;
   gap: 4px;
   font-size: 13px;
+  /* At a large text size the label may outgrow its third of the row; it wraps
+     inside the button rather than spilling over the next one. */
+  overflow-wrap: anywhere;
 }
 
 /* The visible number key. It sits inside the button, so tapping it taps the
@@ -202,9 +208,23 @@
   overflow-wrap: anywhere;
 }
 
-/* On a phone the card is narrower, so the type and the padding step down
-   before the answers are allowed to wrap or leave the card. */
-@media (max-width: 480px) {
+/* Touch screens need a real target for the two text controls too. */
+@media (pointer: coarse) {
+  .needs__read {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .needs__summary {
+    padding-block: 12px;
+  }
+}
+
+/* Where the card is narrow -- a phone, or the middle column with the rail and
+   inspector open -- the type and the padding step down before the answers are
+   allowed to wrap or leave the card. */
+@container (max-width: 480px) {
   .needs__card {
     max-height: 320px;
     max-height: min(320px, 62dvh);
