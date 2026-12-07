@@ -262,3 +262,25 @@ func TestTheDesignTokensAndPrimitivesAreEmbedded(t *testing.T) {
 		t.Error("app.css does not keep live numbers tabular")
 	}
 }
+
+// The app streams the status and keeps a typed draft: a stream frame replaces
+// the picture and nothing else.
+func TestTheAppStreamsAndKeepsTheDraft(t *testing.T) {
+	srv := startTestServer(t, fakeProvider{})
+	_, app := get(t, "http://"+srv.Addr()+"/static/app.js")
+	_, apiModule := get(t, "http://"+srv.Addr()+"/static/api.js")
+	_, st := get(t, "http://"+srv.Addr()+"/static/store.js")
+
+	if !strings.Contains(apiModule, "EventSource") || !strings.Contains(apiModule, "10000") {
+		t.Error("api.js does not stream with a backoff capped at 10s")
+	}
+	if !strings.Contains(app, "store.set({ status })") {
+		t.Error("the stream callback writes more than the status")
+	}
+	if !strings.Contains(app, "draft: e.target.value") {
+		t.Error("the composer does not keep its draft in the store")
+	}
+	if !strings.Contains(st, "draft") {
+		t.Error("the store has no draft")
+	}
+}
