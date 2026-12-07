@@ -1,0 +1,168 @@
+/* The live feed: one line per event, newest first.
+   Colours come from tokens.css; no new colour, gradient, glow or shadow. */
+
+.feed {
+  min-height: 0;
+  padding: 0;
+}
+
+.feed__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* One event: mark, sentence, and the time and cost on the right edge. */
+.feed__row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: baseline;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.feed__row:last-child {
+  border-bottom: none;
+}
+
+/* The state symbol. Its word is there for a screen reader. */
+.feed__mark {
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.feed__row--plan .feed__mark,
+.feed__row--work .feed__mark {
+  color: var(--amber);
+}
+
+.feed__row--done .feed__mark {
+  color: var(--emerald);
+}
+
+.feed__row--problem .feed__mark {
+  color: var(--crimson);
+}
+
+.feed__kind {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.feed__body {
+  min-width: 0;
+}
+
+.feed__text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+/* The count of folded tries, kept quiet so the sentence still leads. */
+.feed__repeats {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* Time and cost, pushed to the right edge and never wrapped. */
+.feed__right {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.feed__cost {
+  color: var(--text);
+}
+
+/* Details and the change behind a line. */
+.feed__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: 2px;
+}
+
+.feed__control {
+  min-height: 24px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.feed__control:hover {
+  color: var(--amber);
+}
+
+.feed__details > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.feed__details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.feed__details > summary::before {
+  content: "▸ ";
+}
+
+.feed__details[open] > summary::before {
+  content: "▾ ";
+}
+
+/* The raw text, readable and bounded so one long error cannot own the page. */
+.feed__detail {
+  margin: var(--space-1) 0 0;
+  padding: var(--space-2);
+  max-height: 160px;
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-chip);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.feed__empty {
+  margin: var(--space-3);
+  font-size: 14px;
+}
+
+/* Touch screens get real hit targets for the two small controls. */
+@media (pointer: coarse) {
+  .feed__control {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
