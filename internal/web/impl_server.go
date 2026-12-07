@@ -148,6 +148,7 @@ func newMuxWith(provider StatusProvider, opts Options, stopStreams <-chan struct
 	mux.HandleFunc("GET /api/presence", func(w http.ResponseWriter, r *http.Request) { servePresence(w, r, people) })
 	mux.HandleFunc("POST /api/presence", func(w http.ResponseWriter, r *http.Request) { servePresence(w, r, people) })
 	mux.HandleFunc("GET /api/diff", func(w http.ResponseWriter, r *http.Request) { serveDiff(w, r, opts.Actions) })
+	mux.HandleFunc("GET /api/files", func(w http.ResponseWriter, r *http.Request) { serveFiles(w, r, opts.Actions) })
 	mux.HandleFunc("POST /api/goals/{id}/answer", func(w http.ResponseWriter, r *http.Request) { answerGoal(w, r, opts.Controller) })
 	mux.HandleFunc("POST /api/goals/{id}/steer", func(w http.ResponseWriter, r *http.Request) { steerGoal(w, r, opts.Controller) })
 	mux.HandleFunc("POST /api/say", func(w http.ResponseWriter, r *http.Request) { sayToOrchestrator(w, r, opts.Controller) })

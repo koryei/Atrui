@@ -178,3 +178,22 @@ func setBudget(w http.ResponseWriter, r *http.Request, c Controller) {
 	message, err := c.SetBudget(r.Context(), project, *body.USD, byLine(r.Context()))
 	writeActionResult(w, message, err)
 }
+
+// serveFiles answers GET /api/files?project=name with the files a prompt bar
+// may complete. It is a read, so anyone who may look may list.
+func serveFiles(w http.ResponseWriter, r *http.Request, actions Actions) {
+	lister, canList := actions.(FileLister)
+	if actions == nil || !canList {
+		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "this dashboard cannot list files"})
+		return
+	}
+	files, err := lister.ProjectFiles(r.Context(), r.URL.Query().Get("project"))
+	if err != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
+		return
+	}
+	if files == nil {
+		files = []string{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"files": files})
+}

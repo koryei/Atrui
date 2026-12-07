@@ -312,3 +312,25 @@ func TestBudgetPassesTheValueThrough(t *testing.T) {
 		t.Errorf("controller got %v, want shop|18.5|Owner", c.budgets)
 	}
 }
+
+// fileActions is an Actions that can also list a project's files.
+type fileActions struct{ *recorder }
+
+func (fileActions) ProjectFiles(_ context.Context, project string) ([]string, error) {
+	return []string{project + "/main.go", project + "/README.md"}, nil
+}
+
+func TestFilesAreListedForThePromptBarsAtCompletion(t *testing.T) {
+	base := startControlServer(t, &stubController{}, Options{Actions: fileActions{&recorder{}}})
+
+	resp, body := do(t, "GET", base+"/api/files?project=shop", "", "", false, nil)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "shop/main.go") {
+		t.Errorf("files: %d %q", resp.StatusCode, body)
+	}
+	// Without an actions value that can list files, the route says so plainly.
+	bare := startControlServer(t, &stubController{}, Options{})
+	none, _ := do(t, "GET", bare+"/api/files?project=shop", "", "", false, nil)
+	if none.StatusCode != http.StatusNotImplemented {
+		t.Errorf("with no file list: %d, want 501", none.StatusCode)
+	}
+}

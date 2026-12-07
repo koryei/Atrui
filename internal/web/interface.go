@@ -485,6 +485,13 @@ type Actions interface {
 	Diff(ctx context.Context, sha string) (string, error)
 }
 
+// FileLister is an optional extra of Actions: it lists a project's files so
+// the prompt bar can complete an @path. Project "" means the daemon's own
+// project. Names are relative to the project folder.
+type FileLister interface {
+	ProjectFiles(ctx context.Context, project string) ([]string, error)
+}
+
 // Dispatcher is an optional extra of Actions. When the actions can also say
 // which goal a request became, the Remy.plus endpoint /api/v1/remy/dispatch is
 // switched on, so a caller gets an id it can ask about later.
