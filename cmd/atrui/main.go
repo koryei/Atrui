@@ -100,6 +100,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		"lessons":  runLessons,  // cmd:lessons
 		"connect":  runConnect,  // cmd:connect
 		"share":    runShare,    // cmd:share
+		"passcode": runPasscode, // cmd:passcode
 
 		"doctor":    runDoctor,    // cmd:doctor
 		"version":   runVersion,   // cmd:version
