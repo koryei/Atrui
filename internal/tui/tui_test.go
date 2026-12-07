@@ -143,7 +143,7 @@ func TestWorkspaceShowsGoalsTasksAndTheFeedInPlainWords(t *testing.T) {
 	m := loaded(t, &fakeSource{status: sample()})
 	view := m.View()
 	for _, want := range []string{
-		"What do you want to build?", "Add sign-in", "Write the login form",
+		composerHint, "Add sign-in", "Write the login form",
 		"Planning 6 tasks", "Tests passed • Committed", "$1.50 of $6.00 today",
 	} {
 		if !strings.Contains(view, want) {
@@ -186,6 +186,33 @@ func TestTypingAGoalAndPressingEnterSendsIt(t *testing.T) {
 	}
 	if strings.Contains(m.View(), "add dark mode") {
 		t.Error("the prompt was not cleared after sending")
+	}
+}
+
+// The orchestrator reads the line and the workspace before it answers, so the
+// wait is a second or so. The screen says it is thinking, because a screen that
+// says nothing looks stuck.
+func TestThePromptBarSaysItIsThinking(t *testing.T) {
+	src := &fakeSource{status: sample()}
+	m := loaded(t, src)
+	m = typeText(m, "what's happening?")
+	m, _ = key(m, "enter")
+	if !strings.Contains(m.View(), "Thinking") {
+		t.Errorf("the screen does not say it is thinking:\n%s", m.View())
+	}
+}
+
+// The empty prompt names both things the bar does, because a placeholder that
+// only offers to build hides the fact that you can talk to it.
+func TestTheEmptyPromptOffersBothThings(t *testing.T) {
+	m := loaded(t, &fakeSource{status: sample()})
+	if !strings.Contains(m.View(), composerHint) {
+		t.Fatalf("the prompt does not show its hint:\n%s", m.View())
+	}
+	for _, want := range []string{"Ask", "build"} {
+		if !strings.Contains(composerHint, want) {
+			t.Errorf("the hint does not mention %q: %q", want, composerHint)
+		}
 	}
 }
 
@@ -330,7 +357,7 @@ func TestSharingShowsTheLink(t *testing.T) {
 
 func TestEmptyStatesSayWhatToDo(t *testing.T) {
 	m := loaded(t, &fakeSource{})
-	for _, want := range []string{"What do you want to build?", "Add sign-in with email", "Type a goal"} {
+	for _, want := range []string{composerHint, "Add sign-in with email", "Type a goal"} {
 		if !strings.Contains(m.View(), want) {
 			t.Errorf("empty workspace lacks %q:\n%s", want, m.View())
 		}
