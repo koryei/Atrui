@@ -134,3 +134,18 @@
   flex: none;
   min-width: 96px;
 }
+
+/* ---- a failed action ------------------------------------------------------ */
+
+/* The toast is the only place a failed action is reported, so it floats just
+   above the prompt bar wherever the person is looking. It is a pill once it
+   has something to say; hidden, it takes no room at all. */
+.composer__toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--space-6) + 48px);
+  z-index: 30;
+  max-width: min(560px, calc(100vw - 2 * var(--space-4)));
+  transform: translateX(-50%);
+  overflow-wrap: anywhere;
+}

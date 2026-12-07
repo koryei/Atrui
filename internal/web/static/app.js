@@ -7,7 +7,7 @@ import { store, addTurn } from "./store.js";
 import * as api from "./api.js";
 import { render as renderGoals } from "./views/goals.js";
 import { render as renderFeed } from "./views/feed.js";
-import { render as renderNeeds } from "./views/needs.js";
+import { render as renderNeeds, newestNeeding } from "./views/needs.js";
 import { render as renderComposer } from "./views/composer.js";
 import { render as renderDiff } from "./views/diff.js";
 import { render as renderReplay } from "./views/replay.js";
@@ -264,19 +264,52 @@ const actions = {
 
 // ---- wiring -------------------------------------------------------------
 
-// The announcer is a live region outside every re-rendered region: a goal that
+// The announcer is a live region outside every re-rendered region: a card that
 // starts needing a person is announced once, not on every stream frame.
+//
+// The needs card itself must never carry aria-live: it is rebuilt on every
+// frame, and a live region there would read the whole card aloud again and
+// again. This one region speaks for it, and only when what it would say has
+// really changed.
 const announcer = h("div", { class: "sr-only", "aria-live": "assertive", "aria-atomic": "true" });
 document.body.appendChild(announcer);
+
+// What was announced last: the id of the needs card on screen, and a key for
+// the recovery card (its goal and sentence). A frame that draws the same card
+// again changes neither, so it stays quiet. The region is emptied once the
+// cards are gone, so the same goal needing a person again later counts as new.
 let announcedNeed = "";
+let announcedRecovery = "";
+
+function recoveryKey(recovery) {
+  if (!recovery) return "";
+  return (recovery.goal || "") + "\u0000" + (recovery.message || "");
+}
 
 function announceNeeds() {
   const status = store.state.status;
   if (!status) return;
-  const waiting = (status.threads || []).find((t) => t.needs_you && t.id !== announcedNeed);
-  if (!waiting) return;
-  announcedNeed = waiting.id;
-  announcer.textContent = `A goal needs you: ${waiting.title}. ${waiting.needs_you}`;
+  // The card shows the newest goal waiting on a person, so the announcer says
+  // the same one; announcing another would describe a card that is not there.
+  const waiting = newestNeeding(status.threads || []);
+  const needId = waiting ? waiting.id : "";
+  const recovery = status.recovery || null;
+  const recoveryId = recoveryKey(recovery);
+
+  const fresh = [];
+  if (needId && needId !== announcedNeed) {
+    fresh.push(`A goal needs you: ${waiting.title}. ${waiting.needs_you}`);
+  }
+  if (recoveryId && recoveryId !== announcedRecovery) {
+    fresh.push(`A goal could not start: ${(recovery && recovery.message) || "the project's own tests already fail"}.`);
+  }
+  announcedNeed = needId;
+  announcedRecovery = recoveryId;
+
+  // Both cards appearing in one frame are one sentence, not two: a second
+  // write to an assertive region can cut the first one off unheard.
+  if (fresh.length) announcer.textContent = fresh.join(" ");
+  else if (!needId && !recoveryId) announcer.textContent = "";
 }
 
 // last is a snapshot of the values a region was last drawn from. It must copy
@@ -323,13 +356,28 @@ function updateIPC() {
   el.title = ipc.within_budget ? "Within the 0.5 ms promise" : "slower than the 0.5 ms promise";
 }
 
+// The toast is the only place a failed action is reported. The visible slot is
+// not in the markup yet, so when it is missing the same sentence goes to this
+// hidden alert: a failure must never be silent for a screen reader either.
+const alertRegion = h("div", { class: "sr-only", role: "alert" });
+document.body.appendChild(alertRegion);
+
 function updateToast() {
+  const message = store.state.toast || "";
   const slot = document.getElementById("toast-slot");
-  if (!slot) return;
-  const message = store.state.toast;
-  slot.hidden = !message;
-  slot.textContent = message || "";
-  slot.className = message ? "composer__toast pill pill--bad" : "composer__toast";
+  if (slot) {
+    slot.hidden = !message;
+    slot.textContent = message;
+    slot.className = message ? "composer__toast pill pill--bad" : "composer__toast";
+    // Sit just above the composer, whose height changes with the conversation
+    // and the phone, instead of a guessed offset that could cover the hint.
+    if (message) {
+      const top = els.composer.getBoundingClientRect().top;
+      slot.style.bottom = `${Math.max(8, window.innerHeight - top + 8)}px`;
+    }
+    return;
+  }
+  alertRegion.textContent = message;
 }
 
 window.addEventListener("hashchange", () => {

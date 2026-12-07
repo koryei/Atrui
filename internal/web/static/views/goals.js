@@ -358,11 +358,27 @@ function emptyLine(ctx) {
   return "No goals yet. Type what you want built below.";
 }
 
+// isTextField says whether the keyboard belongs to something a person is
+// typing in. The rail has no field today, but a control added later must not
+// lose its arrow keys (moving the caret, choosing in a select) to this list.
+function isTextField(node) {
+  if (!node) return false;
+  const tag = node.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+  return !!node.isContentEditable;
+}
+
 // onKeyDown moves the selection with the arrow keys, from whichever row has
 // the keyboard (or from the selected goal when focus is elsewhere).
 function onKeyDown(event, ctx) {
   if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+  // Another handler already used this key.
+  if (event.defaultPrevented) return;
+  // A modified arrow belongs to the browser or the operating system
+  // (Alt+Left is Back, Cmd+Arrow jumps, Shift+Arrow selects), not to the list.
+  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
   const active = document.activeElement;
+  if (isTextField(active)) return;
   // Arrow keys belong to the goal list. Inside the controls of an open goal
   // they would collapse the row the person is working in.
   if (active && active.closest && active.closest(".goal__actions")) return;

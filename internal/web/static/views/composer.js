@@ -93,12 +93,15 @@ function build(el) {
   });
   const menu = h("div", { class: "composer__menu", hidden: true }, menuNote, menuList);
 
+  // A real label, not aria-label: it names the field for every assistive
+  // technology, and the hint under the field is described separately.
+  const label = h("label", { class: "sr-only", for: "composer-input" }, "Ask anything, or say what to build");
+
   const input = h("textarea", {
     class: "field composer__input",
     id: "composer-input",
     rows: 1,
     placeholder: "Ask anything, or say what to build",
-    "aria-label": "Ask anything, or say what to build",
     "aria-describedby": "composer-hint",
     role: "combobox",
     "aria-autocomplete": "list",
@@ -141,7 +144,7 @@ function build(el) {
     el,
     conversation,
     menu,
-    h("div", { class: "composer__row" }, input, sendButton),
+    h("div", { class: "composer__row" }, label, input, sendButton),
     h(
       "p",
       { class: "composer__hint dim", id: "composer-hint" },

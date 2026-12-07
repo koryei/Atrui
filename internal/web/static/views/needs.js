@@ -56,8 +56,9 @@ function listen() {
 
 // newestNeeding is the most recent goal waiting on a person. Threads arrive
 // newest first; the created time is compared as well so the card stays right
-// even if that order ever changes.
-function newestNeeding(threads) {
+// even if that order ever changes. It is exported because the announcer in
+// app.js must speak about the same goal this card shows.
+export function newestNeeding(threads) {
   let pick = null;
   for (const thread of threads) {
     if (!thread || !thread.needs_you) continue;
@@ -151,6 +152,9 @@ function needsCard(el, ctx, thread) {
           class: choice === "retry" ? "btn btn--primary needs__choice" : choice === "cancel" ? "btn btn--danger needs__choice" : "btn needs__choice",
           type: "button",
           "aria-keyshortcuts": String(index + 1),
+          // A stable name for this answer, so a repaint can put the keyboard
+          // back on it (the node itself is replaced).
+          "data-need-choice": choice,
           onclick: () => press(choice),
         },
         h("kbd", { class: "needs__key", "aria-hidden": "true" }, String(index + 1)),
@@ -203,14 +207,18 @@ function recoveryCard(ctx, recovery) {
   const buttons = [];
   const run = (choice) => runAction(ctx, card, buttons, { action: ctx.actions && ctx.actions.recover, args: [recovery.goal, choice] });
 
-  const fix = h("button", { class: "btn btn--primary", type: "button", onclick: () => run("fix") }, "Fix the failing tests first");
+  const fix = h(
+    "button",
+    { class: "btn btn--primary", type: "button", "data-need-choice": "fix", onclick: () => run("fix") },
+    "Fix the failing tests first",
+  );
   buttons.push(fix);
 
   let build = null;
   if (recovery.build_cmd) {
     build = h(
       "button",
-      { class: "btn", type: "button", title: "Run: " + recovery.build_cmd, onclick: () => run("build") },
+      { class: "btn", type: "button", title: "Run: " + recovery.build_cmd, "data-need-choice": "build", onclick: () => run("build") },
       "Use the build check",
     );
     buttons.push(build);
@@ -234,9 +242,29 @@ function recoveryCard(ctx, recovery) {
   return card;
 }
 
+// focusedControl names the card control that had the keyboard, if any. The
+// card is rebuilt on every stream frame, so without remembering this a person
+// tabbing to an answer would lose their place a few seconds later.
+function focusedControl(el) {
+  const node = document.activeElement;
+  if (!node || node === el || !el.contains(node)) return null;
+  if (node.dataset && node.dataset.needChoice) return { choice: node.dataset.needChoice };
+  if (node.classList && node.classList.contains("needs__read")) return { read: true };
+  return null;
+}
+
+// restoreFocus puts the keyboard back on the same answer after a repaint.
+function restoreFocus(el, refocus) {
+  const target = refocus.read
+    ? el.querySelector(".needs__read")
+    : el.querySelector(`[data-need-choice="${refocus.choice}"]`);
+  if (target) target.focus();
+}
+
 function paint(el, ctx) {
   const status = (ctx.state && ctx.state.status) || {};
   const thread = newestNeeding(status.threads || []);
+  const refocus = focusedControl(el);
   active = null;
 
   const cards = [];
@@ -249,6 +277,7 @@ function paint(el, ctx) {
   }
   mount(el, h("div", { class: "needs" }, cards));
   if (thread) listen();
+  if (refocus) restoreFocus(el, refocus);
 }
 
 // render is the whole view: the newest goal waiting on a person, then the two

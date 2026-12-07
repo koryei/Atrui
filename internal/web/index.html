@@ -29,6 +29,8 @@
         <aside id="inspector" class="inspector scroll" aria-label="Details"></aside>
       </div>
       <section id="composer" class="composer" aria-label="Prompt"></section>
+      <!-- Outside the composer region: that region is re-rendered every frame. -->
+      <div id="toast-slot" class="composer__toast" hidden></div>
       <footer class="credit">
         <a href="https://github.com/koryei/atrui">Star this on GitHub</a>
         <span class="dim">·</span>
