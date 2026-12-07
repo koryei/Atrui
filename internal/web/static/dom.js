@@ -55,7 +55,10 @@ export function preserveFocus(update) {
   const start = active && "selectionStart" in active ? active.selectionStart : null;
   const end = active && "selectionEnd" in active ? active.selectionEnd : null;
   update();
-  if (active && document.contains(active)) {
+  // Only put the keyboard back when the update really moved it. Calling
+  // focus() on the element that is already focused still runs Chrome's whole
+  // focus update sequence, and that was most of a stream frame's cost.
+  if (active && document.contains(active) && document.activeElement !== active) {
     active.focus();
     if (start !== null && end !== null) active.setSelectionRange(start, end);
   }
