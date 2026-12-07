@@ -140,6 +140,9 @@ func newMuxWith(provider StatusProvider, opts Options, stopStreams <-chan struct
 	mux.HandleFunc("GET /api/swarm/stream", func(w http.ResponseWriter, r *http.Request) {
 		serveSwarm(w, r, opts.Swarm, stopStreams)
 	})
+	mux.HandleFunc("GET /api/stream", func(w http.ResponseWriter, r *http.Request) {
+		serveStream(w, r, provider, opts.Stream, stopStreams)
+	})
 	people := newPresence(time.Now)
 	mux.HandleFunc("GET /api/presence", func(w http.ResponseWriter, r *http.Request) { servePresence(w, r, people) })
 	mux.HandleFunc("POST /api/presence", func(w http.ResponseWriter, r *http.Request) { servePresence(w, r, people) })
