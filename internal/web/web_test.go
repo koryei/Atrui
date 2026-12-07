@@ -288,3 +288,34 @@ func TestTheAppStreamsAndKeepsTheDraft(t *testing.T) {
 		t.Error("the store has no draft")
 	}
 }
+
+// moduleText reads one of the app's embedded modules as text.
+func moduleText(t *testing.T, name string) string {
+	t.Helper()
+	data, err := staticFS.ReadFile("static/" + name)
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	return string(data)
+}
+
+// appSource is every JavaScript module the app is made of, joined: the shell
+// and the views. It is what "the app does X" means in a Go test.
+func appSource(t *testing.T) string {
+	t.Helper()
+	var b strings.Builder
+	b.WriteString(moduleText(t, "app.js"))
+	b.WriteString(moduleText(t, "store.js"))
+	b.WriteString(moduleText(t, "api.js"))
+	views, err := staticFS.ReadDir("static/views")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range views {
+		if !strings.HasSuffix(entry.Name(), ".js") {
+			continue
+		}
+		b.WriteString(moduleText(t, "views/"+entry.Name()))
+	}
+	return b.String()
+}

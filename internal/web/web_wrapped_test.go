@@ -24,12 +24,10 @@ func TestStatusCarriesKPIsAndProjects(t *testing.T) {
 }
 
 func TestPageShowsTheLast24HoursScorecard(t *testing.T) {
-	t.Skip("the page is being rebuilt as the app; this check is ported when its view lands")
-	srv := startTestServer(t, fakeProvider{})
-	_, page := get(t, "http://"+srv.Addr()+"/")
-	for _, want := range []string{`id="stats"`, "Last 24 hours", "right the first time", "per commit"} {
-		if !strings.Contains(page, want) {
-			t.Errorf("page is missing %q", want)
+	spend := moduleText(t, "views/spend.js")
+	for _, want := range []string{"First pass", "Cost per commit", "merged on the first try", "spend-kpis", "kpis.first_pass_pct"} {
+		if !strings.Contains(spend, want) {
+			t.Errorf("the spend view is missing %q", want)
 		}
 	}
 }

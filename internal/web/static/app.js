@@ -281,8 +281,22 @@ function render() {
     // The composer never re-creates its field, so it is safe to update it on
     // every change; it is what notices a new conversation turn.
     renderComposer(els.composer, ctx());
+    updateIPC();
     updateToast();
   });
+}
+
+// updateIPC shows the measured speed of the agent socket, and nothing until
+// there is a measurement: a number that was never measured is not shown.
+function updateIPC() {
+  const el = document.getElementById("ipc");
+  if (!el) return;
+  const ipc = (store.state.status || {}).ipc;
+  el.hidden = !ipc;
+  if (!ipc) return;
+  el.textContent = `Agent socket · p50 ${Math.round(ipc.p50_micros)} µs · p95 ${Math.round(ipc.p95_micros)} µs`;
+  el.className = "credit__ipc num " + (ipc.within_budget ? "muted" : "pill--warn");
+  el.title = ipc.within_budget ? "Within the 0.5 ms promise" : "slower than the 0.5 ms promise";
 }
 
 function updateToast() {

@@ -364,3 +364,8 @@
     display: none;
   }
 }
+
+/* The measured socket speed sits at the far end of the credit line, quiet. */
+.credit__ipc {
+  margin-left: auto;
+}

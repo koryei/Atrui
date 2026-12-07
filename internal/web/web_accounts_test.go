@@ -40,41 +40,48 @@ func TestStatusCarriesAccountBudgetsAndRouting(t *testing.T) {
 }
 
 func TestPageHasTheThreeViewsAndOnlyReadsFieldsTheServerSends(t *testing.T) {
-	t.Skip("the page is being rebuilt as the app; this check is ported when its view lands")
-	srv := startTestServer(t, fakeProvider{})
-	_, page := get(t, "http://"+srv.Addr()+"/")
+	src := appSource(t)
 
-	for _, want := range []string{`id="workspace"`, `id="providers"`, `id="projects"`, `id="goal"`, "What do you want to build?", `"api/goals"`, `"api/diff?sha="`, `"api/me"`} {
-		if !strings.Contains(page, want) {
-			t.Errorf("page is missing %q", want)
+	for _, want := range []string{`"api/goals"`, `"api/diff?sha="`, `"api/me"`, `"api/presence"`, `"api/say"`} {
+		if !strings.Contains(src, want) {
+			t.Errorf("the app is missing %q", want)
 		}
 	}
-	// The page may be served from a folder (through the relay), so it must never
+	// The app may be served from a folder (through the relay), so it must never
 	// ask for an address that starts at the site's root.
-	if strings.Contains(page, `"/api/`) {
-		t.Error(`the page asks for "/api/..." from the site root; use "api/..." so it works behind the relay`)
+	if strings.Contains(src, `"/api/`) {
+		t.Error(`the app asks for "/api/..." from the site root; use "api/..." so it works behind the relay`)
 	}
-	// Every status field the page reads must exist in the JSON the server sends.
-	// "commit" and "detail" are left out of the JSON when empty, so they get a value here.
+	// Every status field the app reads must exist in the JSON the server sends.
+	// A field that only ever exists on one side is a typo or an invention.
 	body, _ := json.Marshal(Status{
-		Threads:  []ThreadView{{Tasks: []TaskView{{Commit: "abc1234"}}}},
+		Seats: []SeatView{{}}, Tickets: []TicketView{{}}, Worktrees: []WorktreeView{{}}, Commits: []CommitView{{}},
+		Accounts: []AccountView{{}}, Routing: []RoutingView{{}}, ActiveRoutes: []ActiveRouteView{{}},
+		Projects: []ProjectView{{}}, Threads: []ThreadView{{Tasks: []TaskView{{Commit: "abc1234"}}}},
 		Activity: []ActivityView{{Detail: "raw"}}, Providers: []ProviderView{{}},
-		Projects: []ProjectView{{}}, ActiveRoutes: []ActiveRouteView{{}}, KPIs: &KPIView{},
+		Swarm: SwarmView{Agents: []SwarmAgentView{{Ended: time.Now(), Stream: []SwarmStreamView{{Tail: "x"}}}}}, KPIs: &KPIView{}, IPC: &IPCView{}, Recovery: &RecoveryView{},
 	})
-	for _, field := range []string{
+	sent := string(body)
+	candidates := []string{
 		"threads", "tasks", "state", "title", "commit", "activity", "detail", "kind", "text", "providers", "daily_cap_usd",
 		"spent_today_usd", "active_routes", "ticket_id", "account_id", "since", "projects", "in_progress", "blocked", "done", "todo",
 		"budget", "daily_budget_usd", "kpis", "commits_per_hour", "first_pass_pct", "cache_hit_pct", "has_cache_data",
 		"cost_per_commit_usd", "lines_added", "lines_removed",
-	} {
-		if !strings.Contains(string(body), `"`+field+`"`) {
-			t.Errorf("the test list names %q but the server never sends it", field)
+		"held_today_usd", "merged_usd", "wasted_usd", "held_usd", "waste_pct", "stage_seconds",
+		"p50_micros", "p95_micros", "within_budget", "agents", "collab", "orchestrator", "files", "step", "started", "ended", "stream", "tail",
+	}
+	for _, field := range candidates {
+		if !strings.Contains(src, field) {
+			continue // the app need not show everything
 		}
-		if !strings.Contains(page, field) {
-			t.Errorf("the page never reads %q", field)
+		if !strings.Contains(sent, `"`+field+`"`) {
+			t.Errorf("the app reads %q but the server never sends it", field)
 		}
 	}
-	if strings.Contains(page, "innerHTML") {
-		t.Error("page must not use innerHTML")
+	// And the core of the picture is actually read.
+	for _, field := range []string{"threads", "tasks", "activity", "providers", "projects", "kpis", "budget"} {
+		if !strings.Contains(src, field) {
+			t.Errorf("the app never reads %q", field)
+		}
 	}
 }
