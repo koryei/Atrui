@@ -158,3 +158,26 @@ func ticketStatus(t *testing.T, board blackboard.Board, id string) blackboard.St
 	t.Fatalf("no ticket %s on the board", id)
 	return ""
 }
+
+// The app's @ completion lists the project it names, and refuses one that is
+// not running.
+func TestProjectFilesListsTheNamedProject(t *testing.T) {
+	fl, _ := controlFleet(t)
+
+	files, err := fl.ProjectFiles(context.Background(), "hello")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, name := range files {
+		if name == "README.md" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("files = %v, want the project's README.md", files)
+	}
+	if _, err := fl.ProjectFiles(context.Background(), "ghost"); err == nil {
+		t.Error("an unknown project was accepted")
+	}
+}

@@ -143,3 +143,17 @@ func (f *fleet) Watch() (<-chan struct{}, func()) {
 	}()
 	return changes, cancel
 }
+
+// ProjectFiles lists a project's files for the app's @ completion. It is the
+// web.FileLister beside the terminal's own Files list, which has no project
+// argument because the terminal always shows the project it was started in.
+func (f *fleet) ProjectFiles(ctx context.Context, project string) ([]string, error) {
+	if project == "" {
+		return f.Files(ctx)
+	}
+	run, err := f.runByName(project)
+	if err != nil {
+		return nil, err
+	}
+	return projectFiles(ctx, run.dir)
+}
