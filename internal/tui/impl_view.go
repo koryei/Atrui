@@ -20,8 +20,14 @@ const (
 	// minWidth and minHeight are the smallest terminal the screens are laid out
 	// for. Below them the screen is cut rather than redrawn.
 	minWidth, minHeight = 24, 8
-	// threadsWide is the goals pane's width when the two panes sit side by side.
+	// threadsWide is the goals pane's narrowest width when the two panes sit
+	// side by side. The pane grows with the terminal, because a goal's title
+	// and its progress line are the two things a person reads most and both
+	// were being cut at thirty-six columns on a two-hundred-column screen.
 	threadsWide = 36
+	// threadsWidest caps that growth, so the feed keeps the room it needs for
+	// a sentence and a change.
+	threadsWidest = 64
 	// maxReplyLines is how many lines of the orchestrator's answer the card
 	// shows before it is cut, so a long answer cannot push the prompt off a
 	// short terminal.
@@ -386,14 +392,24 @@ func (m model) promptAroundCaret(room int) string {
 // It is a card rather than a flash line because an answer is usually more than
 // one line: what is running, what is stuck and why, what it cost, and what to
 // type next. A one-line flash would cut all of that off at the first sentence.
+//
+// The answer is wrapped to the card rather than cut at its edge. An answer is
+// written as a paragraph, so cutting it at the terminal's width loses the end
+// of the sentence — which is exactly the part that says what to do next.
 func (m model) replyView(width int) string {
 	if len(m.reply) == 0 {
 		return ""
 	}
-	head := amberStyle.Render("◈ Atrui")
-	rows := []string{head}
+	inner := max(width-4, 8)
+	rows := []string{amberStyle.Render("◈ Atrui")}
 	for _, line := range m.reply {
-		rows = append(rows, clip(line, max(width-4, 8)))
+		for _, wrapped := range wrapLines(line, inner) {
+			if len(rows) > maxReplyLines {
+				rows = append(rows, mutedStyle.Render("…"))
+				return popoverBox(strings.Join(rows, "\n"), width)
+			}
+			rows = append(rows, inkStyle.Render(wrapped))
+		}
 	}
 	return popoverBox(strings.Join(rows, "\n"), width)
 }
@@ -440,12 +456,19 @@ func (m model) workspaceView(room int) string {
 		return paneBox("Goals", m.threadsColumn(m.width-2, goalsH-2), m.width, goalsH, m.focus() == focusGoals) + "\n" +
 			paneBox("What is happening", m.feedColumn(m.width-2, feedH-2), m.width, feedH, m.focus() == focusFeed)
 	}
-	rightW := m.width - threadsWide - 1
+	rightW := m.width - threadsWidth(m.width) - 1
 	return lipgloss.JoinHorizontal(lipgloss.Top,
-		paneBox("Goals", m.threadsColumn(threadsWide-2, room-2), threadsWide, room, m.focus() == focusGoals),
+		paneBox("Goals", m.threadsColumn(threadsWidth(m.width)-2, room-2), threadsWidth(m.width), room, m.focus() == focusGoals),
 		" ",
 		paneBox("What is happening", m.feedColumn(rightW-2, room-2), rightW, room, m.focus() == focusFeed),
 	)
+}
+
+// threadsWidth is how wide the goals pane is on a terminal this wide. It takes
+// two fifths of the screen, between a floor that keeps a title readable and a
+// ceiling that leaves the feed enough room for a sentence.
+func threadsWidth(width int) int {
+	return min(max(width*2/5, threadsWide), threadsWidest)
 }
 
 // threadsColumn lists the goals, and under the selected goal its tasks. The
@@ -561,16 +584,24 @@ func (m model) projectsView() string {
 
 // ---- small pieces --------------------------------------------------------
 
+// threadGlyph is the mark beside a goal. The four marks are one family, so a
+// glance down the list reads as a progression rather than as a wall of red:
+// filled is done, half is working, dotted is waiting for a person, hollow is
+// waiting for its turn.
+//
+// "Waiting for a person" used to be a cross, which is the mark for a failure.
+// Twelve goals that were merely waiting therefore looked like twelve failures,
+// and the one goal that had actually finished was the only one that did not.
 func threadGlyph(state string) string {
 	switch state {
 	case "done":
 		return emeraldStyle.Render("●")
 	case "needs you":
-		return crimsonStyle.Render("✗")
+		return crimsonStyle.Render("◌")
 	case "working", "planning":
 		return amberStyle.Render("◐")
 	}
-	return "○"
+	return mutedStyle.Render("○")
 }
 
 func taskGlyph(state string) string {
