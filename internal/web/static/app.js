@@ -189,6 +189,7 @@ function applyLogin() {
   const behind = !!store.state.auth.loginRequired;
   for (const el of [els.rail, els.inspector, els.composer]) el.hidden = behind;
   els.rail.parentElement.classList.toggle("app__body--single", behind);
+  document.getElementById("app").classList.toggle("app--login", behind);
 }
 
 // ctx is what every view gets: the picture to read and the actions to ask for
@@ -247,6 +248,7 @@ const actions = {
     await api.login(code);
     const me = await api.get("api/me");
     store.set({ auth: { role: me.role || "", canSubmit: !!me.can_submit, loginRequired: !!me.login_required, loginOff: !!me.login_off } });
+    if (!store.state.auth.loginRequired) startLive();
   },
 
   logout: async () => {
@@ -261,6 +263,21 @@ const actions = {
 };
 
 // ---- wiring -------------------------------------------------------------
+
+// The announcer is a live region outside every re-rendered region: a goal that
+// starts needing a person is announced once, not on every stream frame.
+const announcer = h("div", { class: "sr-only", "aria-live": "assertive", "aria-atomic": "true" });
+document.body.appendChild(announcer);
+let announcedNeed = "";
+
+function announceNeeds() {
+  const status = store.state.status;
+  if (!status) return;
+  const waiting = (status.threads || []).find((t) => t.needs_you && t.id !== announcedNeed);
+  if (!waiting) return;
+  announcedNeed = waiting.id;
+  announcer.textContent = `A goal needs you: ${waiting.title}. ${waiting.needs_you}`;
+}
 
 // last is a snapshot of the values a region was last drawn from. It must copy
 // them, not keep the store's object: the store mutates that object in place, so
@@ -287,6 +304,7 @@ function render() {
     // The composer never re-creates its field, so it is safe to update it on
     // every change; it is what notices a new conversation turn.
     renderComposer(els.composer, ctx());
+    announceNeeds();
     updateIPC();
     updateToast();
   });
@@ -319,47 +337,57 @@ window.addEventListener("hashchange", () => {
   render();
 });
 
-// The stream writes the picture and nothing else: the draft is the composer's.
-api.stream(
-  (status) => store.set({ status }),
-  (connection) => store.set({ connection }),
-);
-
-api
-  .get("api/me")
-  .then((me) =>
-    store.set({
-      auth: { role: me.role || "", canSubmit: !!me.can_submit, loginRequired: !!me.login_required, loginOff: !!me.login_off },
-    }),
-  )
-  .catch(() => store.set({ auth: { role: "", canSubmit: false, loginRequired: false, loginOff: true } }));
-
 buildHeader();
 store.subscribe(render);
 
-// Presence: say who is here and which goal they are looking at, every 15 s
-// (the daemon forgets a person after 20), and at once when the focus changes.
-let lastFocus = null;
+// ---- live ----------------------------------------------------------------
+
+// Nothing live runs before a person is in: the stream and the presence
+// heartbeat are behind the door, and a visitor looking at the sign-in screen
+// has no business asking for the daemon's picture (the guard answers 401, and
+// EventSource would keep retrying against it).
+let live = false;
 let beatTimer = null;
+let lastFocus = null;
+
+function startLive() {
+  if (live) return;
+  live = true;
+  // The stream writes the picture and nothing else: the draft is the composer's.
+  api.stream(
+    (status) => store.set({ status }),
+    (connection) => store.set({ connection }),
+  );
+  // Presence: say who is here and which goal they are looking at, every 15 s
+  // (the daemon forgets a person after 20), and at once when the focus changes.
+  beat();
+  beatTimer = setInterval(() => beat(), 15000);
+  store.subscribe(() => {
+    if (store.state.selectedGoal !== lastFocus) beat();
+  });
+}
 
 async function beat() {
+  lastFocus = store.state.selectedGoal;
   try {
-    const view = await api.presence(store.state.selectedGoal);
+    const view = await api.presence(lastFocus);
     store.set({ people: (view && view.people) || [] });
   } catch {
     // Presence is a nicety: a dashboard that cannot say who is here still works.
   }
 }
 
-function keepPresence() {
-  const focus = store.state.selectedGoal;
-  if (focus !== lastFocus) {
-    lastFocus = focus;
-    beat();
+// boot asks who this browser is, then opens the live parts only if it may.
+async function boot() {
+  try {
+    const me = await api.get("api/me");
+    store.set({
+      auth: { role: me.role || "", canSubmit: !!me.can_submit, loginRequired: !!me.login_required, loginOff: !!me.login_off },
+    });
+  } catch {
+    store.set({ auth: { role: "", canSubmit: false, loginRequired: false, loginOff: true } });
   }
-  if (beatTimer === null) {
-    beatTimer = setInterval(beat, 15000);
-  }
+  if (!store.state.auth.loginRequired) startLive();
 }
 
-store.subscribe(keepPresence);
+boot();

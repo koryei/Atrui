@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -38,13 +39,14 @@ func runDemo(args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("demo", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	addr := flags.String("addr", web.DefaultAddr, "address the demo dashboard listens on")
+	login := flags.Bool("login", false, "start at the sign-in screen (the code is printed)")
 	if err := parseFlags(flags, args); err != nil {
 		return err
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	srv, err := serveDemo(ctx, *addr, stdout)
+	srv, err := serveDemoWith(ctx, *addr, stdout, *login)
 	if err != nil {
 		return err
 	}
@@ -58,14 +60,30 @@ func runDemo(args []string, stdout, stderr io.Writer) error {
 // serveDemo starts the demo dashboard and returns it at once, so a test can
 // stop it by cancelling ctx instead of sending a signal and waiting.
 func serveDemo(ctx context.Context, addr string, stdout io.Writer) (web.Server, error) {
+	return serveDemoWith(ctx, addr, stdout, false)
+}
+
+// serveDemoWith is serveDemo with the choice of starting at the sign-in
+// screen, so the login view can be looked at without a real dashboard.
+func serveDemoWith(ctx context.Context, addr string, stdout io.Writer, login bool) (web.Server, error) {
 	demo := newDemoSite()
-	srv, err := web.StartServerWith(ctx, addr, demo, web.Options{
+	opts := web.Options{
 		Actions:    demo,
 		Controller: demo,
 		Swarm:      demo,
 		Stream:     demo,
 		OwnerName:  "Aarav",
-	})
+	}
+	if login {
+		// A fixed folder in the temp area keeps the code the same between runs.
+		passcode, err := web.NewPasscode(filepath.Join(os.TempDir(), "atrui-demo"))
+		if err != nil {
+			return nil, err
+		}
+		opts.Passcode = passcode
+		fmt.Fprintf(stdout, "Passcode: %s (atrui demo --login)\n", passcode.Code())
+	}
+	srv, err := web.StartServerWith(ctx, addr, demo, opts)
 	if err != nil {
 		return nil, err
 	}
