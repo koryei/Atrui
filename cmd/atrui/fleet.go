@@ -111,7 +111,13 @@ func newFleet(primary *app, list []projects.Project, cfg orchestratorConfig, b b
 		// it was asked in, the same way the terminal answers it.
 		name := p.Name
 		run.orch.chat = func(ctx context.Context, text string) (string, bool, error) {
-			return sw.converse(ctx, name, text)
+			out, err := sw.converse(ctx, name, text)
+			if err != nil {
+				return "", false, err
+			}
+			// A chat reply never starts a goal: a message from a phone is not
+			// the place to begin work by accident.
+			return out.Answer, out.Handled, nil
 		}
 		sw.runs = append(sw.runs, run)
 	}

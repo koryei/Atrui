@@ -48,10 +48,21 @@ func (f *fleet) say(ctx context.Context, text string) (string, error) {
 	if text == "" {
 		return "", errors.New("write what you want built, or ask what is happening")
 	}
-	if answer, handled, err := f.converse(ctx, project, text); handled {
-		return answer, err
+	out, err := f.converse(ctx, project, text)
+	if err != nil {
+		return "", err
 	}
-	if _, err := f.startGoal(project, text, f.owner()); err != nil {
+	if out.Handled {
+		return out.Answer, nil
+	}
+	// The orchestrator may have written the request as a cleaner goal than the
+	// person typed. Its wording is used when it did, because a goal that names
+	// the feature and the files plans better than a sentence of chat.
+	goal := out.Goal
+	if goal == "" {
+		goal = text
+	}
+	if _, err := f.startGoal(project, goal, f.owner()); err != nil {
 		return "", err
 	}
 	return "Planning your goal. The tasks will appear in a moment.", nil
