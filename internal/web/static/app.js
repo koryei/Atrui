@@ -340,6 +340,20 @@ window.addEventListener("hashchange", () => {
 buildHeader();
 store.subscribe(render);
 
+// The narrow-screen sheets are pinned below the header, and the header wraps
+// onto a second row on a phone, so its height is measured rather than assumed
+// (the stylesheet keeps 49px as the before-JavaScript default).
+function trackHeaderHeight() {
+  const header = document.getElementById("header");
+  if (!header) return;
+  const set = () => document.documentElement.style.setProperty("--header-h", `${header.offsetHeight}px`);
+  set();
+  if (typeof ResizeObserver === "function") new ResizeObserver(set).observe(header);
+  else window.addEventListener("resize", set);
+}
+
+trackHeaderHeight();
+
 // ---- live ----------------------------------------------------------------
 
 // Nothing live runs before a person is in: the stream and the presence

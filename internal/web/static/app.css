@@ -184,6 +184,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
+  min-width: 0;
   min-height: 48px;
   padding: var(--space-2) var(--space-4);
   border-bottom: 1px solid var(--hairline);
@@ -192,10 +193,12 @@
 .app__body {
   display: grid;
   grid-template-columns: 300px minmax(0, 1fr) 420px;
+  min-width: 0;
   min-height: 0;
 }
 
 .main {
+  min-width: 0;
   padding: var(--space-4);
 }
 
@@ -310,7 +313,8 @@
   .rail,
   .inspector {
     position: fixed;
-    top: 49px;
+    /* Below the header, which wraps on a narrow screen: app.js measures it. */
+    top: var(--header-h, 49px);
     right: 0;
     bottom: 0;
     left: 0;
@@ -354,9 +358,16 @@
 }
 
 @media (max-width: 520px) {
+  /* The header holds more than a phone is wide, so it wraps onto a second row
+     instead of pushing the whole page sideways. */
   .app__header {
+    flex-wrap: wrap;
     gap: var(--space-2);
     padding: var(--space-2) var(--space-3);
+  }
+
+  .app__header > * {
+    min-width: 0;
   }
 
   .tabs {
@@ -369,6 +380,11 @@
   }
 
   .brand span {
+    display: none;
+  }
+
+  /* Who else is here can wait for the workspace; signing out must not. */
+  #people-slot {
     display: none;
   }
 }
