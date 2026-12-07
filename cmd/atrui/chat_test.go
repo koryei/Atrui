@@ -5,128 +5,148 @@ import (
 	"testing"
 	"time"
 
+	"github.com/koryei/atrui/internal/blackboard"
 	"github.com/koryei/atrui/internal/web"
 )
 
-// A question is answered, not turned into a goal. Before this, typing "what's
-// happening?" started a goal called "what's happening?".
-func TestAQuestionIsNotAGoal(t *testing.T) {
-	for _, line := range []string{
-		"what's happening?",
-		"what is happening",
-		"why did that fail?",
-		"how much have I spent",
-		"status",
-		"is anything running",
-		"did the tests pass",
-		"where is it up to",
-	} {
-		if intent, _ := classifyLine(line); intent != intentQuestion {
-			t.Errorf("%q was read as %v, want a question", line, intent)
-		}
-	}
-}
+// The picture the orchestrator reads is built from the live status, and it is
+// small: only what a person would want to know, because every line of it is
+// paid for on every question.
+func TestTheSnapshotCarriesWhatIsHappening(t *testing.T) {
+	snap := snapshotOf(chatSample(), "shop")
 
-// A steering command changes what the workers are doing; it does not start a
-// goal either.
-func TestASteeringCommandIsNotAGoal(t *testing.T) {
-	cases := map[string]steerVerb{
-		"pause":              steerPause,
-		"stop":               steerPause,
-		"hold on":            steerPause,
-		"resume":             steerResume,
-		"continue":           steerResume,
-		"go on":              steerResume,
-		"go ahead":           steerResume,
-		"skip":               steerSkip,
-		"skip that task":     steerSkip,
-		"retry":              steerRetry,
-		"retry the last one": steerRetry,
+	if snap.Project != "shop" {
+		t.Errorf("the project is %q", snap.Project)
 	}
-	for line, want := range cases {
-		intent, verb := classifyLine(line)
-		if intent != intentSteer || verb != want {
-			t.Errorf("%q was read as %v/%v, want a steer of %v", line, intent, verb, want)
-		}
+	if snap.SpentTodayUSD != 1.5 || snap.DailyBudgetUSD != 6 {
+		t.Errorf("the money is $%.2f of $%.2f", snap.SpentTodayUSD, snap.DailyBudgetUSD)
 	}
-}
-
-// A request to build something is still a goal, including one that happens to
-// start with a word that also steers.
-func TestARequestToBuildIsStillAGoal(t *testing.T) {
-	for _, line := range []string{
-		"add a login page",
-		"stop the spinner from flickering when the queue is empty",
-		"skip the onboarding screen for returning users",
-		"retry logic for the uploader",
-		"make the dashboard load faster",
-		"cancel the subscription feature",
-	} {
-		if intent, _ := classifyLine(line); intent != intentAction {
-			t.Errorf("%q was read as %v, want an action", line, intent)
-		}
+	if len(snap.Goals) != 2 {
+		t.Fatalf("got %d goals, want the project's 2", len(snap.Goals))
 	}
-}
-
-// The answer says what is running, what is waiting for a person, and what it
-// cost, in plain words.
-func TestTheAnswerSaysWhatIsHappening(t *testing.T) {
-	got := statusSummary(chatSample(), "")
-
-	for _, want := range []string{
-		"1 goal running",
-		"1 goal waiting for you",
-		"Add sign-in",
-		"Speed up search",
-		"$1.50 of $6.00",
-	} {
-		if !strings.Contains(got, want) {
-			t.Errorf("the answer does not mention %q:\n%s", want, got)
-		}
+	if snap.Goals[0].Title != "Add sign-in" || snap.Goals[0].State != "working" {
+		t.Errorf("the first goal is %+v", snap.Goals[0])
 	}
-}
-
-// "Why did that fail?" leads with the exact reason, not the whole picture.
-func TestWhyLeadsWithTheExactReason(t *testing.T) {
-	st := chatSample()
-	line, ok := newestProblem(st, "")
-	if !ok {
-		t.Fatal("no problem was found in the sample")
+	if snap.Goals[0].Progress != "Wave 2 · 3 of 6 tasks merged" {
+		t.Errorf("the progress line is %q", snap.Goals[0].Progress)
 	}
-	got := whyAnswer(line)
-
-	if !strings.Contains(got, "Hit a snag") {
-		t.Errorf("the answer does not say what happened:\n%s", got)
+	if len(snap.Problems) != 1 {
+		t.Fatalf("got %d problems, want 1", len(snap.Problems))
 	}
-	if !strings.Contains(got, "undefined: Check") {
-		t.Errorf("the answer hides the exact error:\n%s", got)
+	if !strings.Contains(snap.Problems[0].Detail, "undefined: Check") {
+		t.Errorf("the exact error was lost: %q", snap.Problems[0].Detail)
 	}
-	if !strings.Contains(got, "retry") || !strings.Contains(got, "skip") {
-		t.Errorf("the answer does not say what to do next:\n%s", got)
+	if snap.Problems[0].Ago == "" {
+		t.Error("the problem has no age, so the answer cannot say when it happened")
 	}
 }
 
 // A question about a project is answered about that project, not about every
 // project at once.
-func TestAQuestionIsAnsweredAboutTheProjectAsked(t *testing.T) {
+func TestTheSnapshotIsAboutTheProjectAsked(t *testing.T) {
 	st := chatSample()
 	st.Projects = []web.ProjectView{{Name: "shop"}, {Name: "blog"}}
 	st.Threads = append(st.Threads, web.ThreadView{ID: "g3", Title: "Write about Go", Project: "blog", State: "working"})
 
-	got := statusSummary(st, "blog")
-	if !strings.Contains(got, "Write about Go") {
-		t.Errorf("the answer leaves out the project's own goal:\n%s", got)
+	snap := snapshotOf(st, "blog")
+	if len(snap.Goals) != 1 || snap.Goals[0].Title != "Write about Go" {
+		t.Errorf("the blog snapshot has %+v", snap.Goals)
 	}
-	if strings.Contains(got, "Add sign-in") {
-		t.Errorf("the answer talks about another project's goal:\n%s", got)
+	// The problem belongs to a shop goal, so it is not blog's problem.
+	if len(snap.Problems) != 0 {
+		t.Errorf("the blog snapshot carries another project's problem: %+v", snap.Problems)
 	}
 }
 
-// Nothing running is a real answer, not an empty one.
-func TestAnIdleWorkspaceStillGetsAnAnswer(t *testing.T) {
-	got := statusSummary(web.Status{}, "")
-	if !strings.Contains(got, "Nothing is running") {
-		t.Errorf("an idle workspace got %q", got)
+// Only the last few problems are sent, because a person asking "why did that
+// fail?" means the last one.
+func TestOnlyTheRecentProblemsAreSent(t *testing.T) {
+	st := web.Status{}
+	for i := 0; i < maxChatProblems+4; i++ {
+		st.Activity = append(st.Activity, web.ActivityView{Kind: "problem", Text: "snag"})
+	}
+	if got := len(snapshotOf(st, "").Problems); got != maxChatProblems {
+		t.Errorf("got %d problems, want %d", got, maxChatProblems)
+	}
+}
+
+// A project's "doing" line is the goal it is working on, so the orchestrator can
+// say what another project is up to.
+func TestAProjectSaysWhatItIsDoing(t *testing.T) {
+	st := chatSample()
+	st.Projects = []web.ProjectView{{Name: "shop"}, {Name: "blog"}}
+	st.Threads = append(st.Threads, web.ThreadView{ID: "g3", Title: "Write about Go", Project: "blog", State: "working"})
+
+	snap := snapshotOf(st, "shop")
+	if len(snap.Projects) != 2 {
+		t.Fatalf("got %d projects", len(snap.Projects))
+	}
+	if snap.Projects[1].Doing != "Write about Go" {
+		t.Errorf("blog is doing %q", snap.Projects[1].Doing)
+	}
+}
+
+// A goal that could not start because the tests already fail is carried into
+// the picture, so the answer can offer the two ways out.
+func TestTheSnapshotCarriesTheRecoveryChoice(t *testing.T) {
+	st := chatSample()
+	st.Recovery = &web.RecoveryView{Goal: "add billing", Message: "tests fail", BuildCmd: "go build ./..."}
+
+	snap := snapshotOf(st, "shop")
+	if snap.Recovery == nil {
+		t.Fatal("the recovery choice was dropped")
+	}
+	if snap.Recovery.BuildCmd != "go build ./..." {
+		t.Errorf("the build check is %q", snap.Recovery.BuildCmd)
+	}
+}
+
+// The two ways out of failing tests are read before the model sees the line, so
+// "fix the tests" is never read as a request to build something called "fix the
+// tests".
+func TestTheRecoveryChoiceIsReadFirst(t *testing.T) {
+	cases := map[string]string{
+		"1":                   recoveryFix,
+		"2":                   recoveryGate,
+		"fix the tests":       recoveryFix,
+		"fix them first":      recoveryFix,
+		"use the build":       recoveryGate,
+		"use the build check": recoveryGate,
+		"typecheck":           recoveryGate,
+		"build check":         recoveryGate,
+	}
+	for line, want := range cases {
+		got, ok := recoveryChoice(line)
+		if !ok || got != want {
+			t.Errorf("%q gave %q/%v, want %q", line, got, ok, want)
+		}
+	}
+
+	// A request to build something is not a choice, however it starts.
+	for _, line := range []string{"fix the footer", "build a login page", "add tests for the parser"} {
+		if _, ok := recoveryChoice(line); ok {
+			t.Errorf("%q was read as a recovery choice", line)
+		}
+	}
+}
+
+// A steering command that names a task means that task, not whichever one
+// happens to be stuck.
+func TestASteeringCommandCanNameItsTask(t *testing.T) {
+	tickets := []blackboard.Ticket{
+		{ID: "t1", Title: "Write the login form", Status: blackboard.StatusBlocked},
+		{ID: "t2", Title: "Check passwords", Status: blackboard.StatusInProgress},
+	}
+
+	got, ok := pickTask(tickets, "Check passwords", "skip the password check")
+	if !ok || got.ID != "t2" {
+		t.Errorf("named task gave %q/%v, want t2", got.ID, ok)
+	}
+
+	// With nothing named, the stuck task is the one in the way.
+	got, ok = pickTask(tickets, "", "skip")
+	if !ok || got.ID != "t1" {
+		t.Errorf("unnamed task gave %q/%v, want the blocked one", got.ID, ok)
 	}
 }
 
