@@ -33,6 +33,8 @@ func (f *fleet) Submit(ctx context.Context, command string) (string, error) {
 		return f.projectCommand(rest)
 	case "recover":
 		return f.recoverCommand(ctx, rest)
+	case "answer":
+		return f.answerCommand(ctx, rest)
 	}
 	return "", fmt.Errorf("unknown command %q; try goal, share, budget or project", verb)
 }

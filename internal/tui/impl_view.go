@@ -222,6 +222,12 @@ func (m model) bottom() string {
 	if card := m.replyView(m.width); card != "" {
 		lines = append(lines, card)
 	}
+	// The question a waiting goal is asking sits directly above the prompt,
+	// because the prompt is where the answer goes. It is drawn after the
+	// answer card so a fresh answer never hides it.
+	if card := m.needsView(m.width); card != "" {
+		lines = append(lines, card)
+	}
 	if m.flash != "" {
 		mark := emeraldStyle.Render("✓ ")
 		if !m.flashOK {
@@ -278,6 +284,18 @@ func (m model) help() string {
 				return "↑↓ pick a starter   @file   / or ctrl+k commands   ctrl+p projects   ctrl+c quit"
 			}
 			return "↑↓ starter   @file   / or ctrl+k   ctrl+p   ctrl+c quit"
+		}
+		// While a goal is waiting, the number keys answer it rather than
+		// switching view, so the help line says so instead of promising a
+		// switch that will not happen.
+		if m.needsGoal() != nil {
+			switch {
+			case m.width >= 90:
+				return "1 retry   2 skip   3 cancel   or type an answer   ctrl+k menu   ctrl+p projects   ctrl+c quit"
+			case m.width >= 60:
+				return "1 retry   2 skip   3 cancel   ctrl+k menu   ctrl+c quit"
+			}
+			return "1 2 3 answer   ctrl+c quit"
 		}
 		switch {
 		case m.width >= 110:
