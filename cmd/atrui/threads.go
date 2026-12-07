@@ -139,6 +139,10 @@ func waveThreadState(g goalRecord, tasks []web.TaskView) string {
 		return threadDone
 	case g.Phase == phaseStalled:
 		return threadNeedsYou
+	case g.Phase == phaseCancelled:
+		// A cancelled goal is finished, not waiting: nothing more will happen
+		// to it, and the progress line says a person stopped it.
+		return threadDone
 	}
 	return threadWorking
 }

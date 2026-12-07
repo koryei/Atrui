@@ -65,6 +65,10 @@ type fakeAgentRunService struct {
 	// auditAnswer and qaAnswer replace the reviewers' answers (default: the goal
 	// is complete and passes).
 	auditAnswer, qaAnswer string
+	// chat is what the prompt bar's conversation answers. Empty means the
+	// service answers a plain reply, which is what a model that understood the
+	// line would do.
+	chat string
 	// prompts holds the body of every run that was started.
 	prompts []string
 
@@ -142,6 +146,8 @@ func (f *fakeAgentRunService) serve(w http.ResponseWriter, r *http.Request) {
 			answer = ifEmptyString(f.auditAnswer, "VERDICT: COMPLETE")
 		case strings.Contains(string(data), "final, strict quality reviewer"):
 			answer = ifEmptyString(f.qaAnswer, "VERDICT: PASS")
+		case strings.Contains(string(data), "talking to the person who owns this workspace"):
+			answer = ifEmptyString(f.chat, "ACTION: reply_only\nNothing is running yet.")
 		}
 		reply(w, http.StatusAccepted, map[string]any{
 			"run_id": "run_1", "status": "completed",

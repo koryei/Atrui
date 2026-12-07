@@ -83,7 +83,7 @@ func TestTheHomeCanvasShowsTheMarkTheComposerAndThreeWaysToStart(t *testing.T) {
 	for _, want := range []string{
 		"_______ _____  _    _ _____", // the first row of the name, in the wordmark font
 		"⣿",                           // the mark, drawn in braille
-		"What do you want to build?",
+		composerHint,
 		"Add sign-in with email",
 		"Speed up the slowest page",
 		"Write tests for auth",

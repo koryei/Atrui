@@ -156,7 +156,10 @@ func (m model) clearWorkspace() (model, tea.Cmd) {
 // looking rather than wherever the daemon happens to be.
 func (m model) sendGoal(text string) (model, tea.Cmd) {
 	m.prompt, m.cursor, m.pop = "", 0, popover{}
-	m.flash, m.flashOK = "Sending…", true
+	// The orchestrator reads the line and the workspace before it answers, so
+	// the wait is a second or so rather than instant. Saying so is the
+	// difference between a screen that is thinking and a screen that is stuck.
+	m.flash, m.flashOK = "Thinking…", true
 	// The line goes to the orchestrator as conversation, not straight to the
 	// planner: a question or a steering command is answered, and only a real
 	// request becomes a goal.

@@ -31,6 +31,10 @@ const (
 	// phaseStalled: the goal cannot go on without a person (the same gaps keep
 	// coming back, a wave built nothing, or the wave limit was reached).
 	phaseStalled = "stalled"
+	// phaseCancelled: a person stopped the goal. Its unfinished tasks are off
+	// the queue and the wave loop leaves it alone; work already committed
+	// stays, because a cancel is not a rollback.
+	phaseCancelled = "cancelled"
 	// phaseVerified: the goal passed its final quality check.
 	phaseVerified = "verified"
 )

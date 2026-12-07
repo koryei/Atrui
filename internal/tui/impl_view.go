@@ -296,13 +296,19 @@ func (m model) help() string {
 	return "↑↓ choose   enter work on it   s share (look only)   a share (can add goals)   ctrl+k menu   q quit"
 }
 
+// composerHint is what the empty prompt says. It names both things the bar
+// does, because the bar is a conversation now: a question is answered and a
+// request is planned, and a placeholder that only offers to build hides half of
+// that.
+const composerHint = "Ask anything, or say what to build"
+
 // composer is the prompt input: the placeholder when it is empty, otherwise
 // what is typed with the caret where the person left it.
 func (m model) composer(width int) string {
 	inner := max(width-3, 8)
 	text := amberStyle.Render("› ")
 	if m.prompt == "" {
-		text += mutedStyle.Render("What do you want to build?")
+		text += mutedStyle.Render(composerHint)
 	} else {
 		text += m.promptAroundCaret(max(inner-3, 4))
 	}
