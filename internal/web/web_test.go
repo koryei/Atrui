@@ -225,3 +225,29 @@ func TestIndexPageIsNotCached(t *testing.T) {
 		t.Errorf("Cache-Control = %q, want no-cache", got)
 	}
 }
+
+// The design tokens and the primitives are part of the app, not a memory of
+// them: every colour and class a view uses is defined in these two files.
+func TestTheDesignTokensAndPrimitivesAreEmbedded(t *testing.T) {
+	srv := startTestServer(t, fakeProvider{})
+
+	tokens, body := get(t, "http://"+srv.Addr()+"/static/tokens.css")
+	if tokens.StatusCode != http.StatusOK || len(body) == 0 {
+		t.Fatalf("tokens.css: %d, %d bytes", tokens.StatusCode, len(body))
+	}
+	for _, want := range []string{"--obsidian: #09090B", "--panel: #111114", "--hairline: #222228", "--text: #ECECEF", "--muted: #9B9BA6", "--dim: #858590", "--amber: #F59E0B", "--emerald: #10B981", "--cyan: #38BDF8", "--crimson: #EF4444"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("tokens.css is missing %q", want)
+		}
+	}
+
+	_, app := get(t, "http://"+srv.Addr()+"/static/app.css")
+	for _, want := range []string{".panel", ".pill", ".pill--ok", ".pill--warn", ".pill--bad", ".pill--live", ".btn", ".btn--primary", ".btn--danger", ".field", ".rail", ".scroll", ".hairline", ".muted", ".dim", ".num", "prefers-reduced-motion", "pointer: coarse"} {
+		if !strings.Contains(app, want) {
+			t.Errorf("app.css is missing %q", want)
+		}
+	}
+	if !strings.Contains(app, "font-variant-numeric: tabular-nums") {
+		t.Error("app.css does not keep live numbers tabular")
+	}
+}

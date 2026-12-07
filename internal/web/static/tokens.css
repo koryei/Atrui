@@ -1,1 +1,68 @@
-/* Obsidian Forge design tokens. Filled in by the tokens task. */
+/* Obsidian Forge design tokens (BRAND_KIT.md). Dark only. */
+:root {
+  --obsidian: #09090B;
+  --panel: #111114;
+  --hairline: #222228;
+  --text: #ECECEF;
+  --muted: #9B9BA6;
+  --dim: #858590;
+  --amber: #F59E0B;
+  --emerald: #10B981;
+  --cyan: #38BDF8;
+  --crimson: #EF4444;
+  --sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  /* Shape and spacing steps. */
+  --radius: 10px;
+  --radius-pill: 999px;
+  --radius-chip: 6px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 40px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--obsidian);
+  color: var(--text);
+  font: 400 15px/1.5 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+a {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+a:hover {
+  color: var(--amber);
+}
+
+/* Every control shows where the keyboard is. */
+:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
