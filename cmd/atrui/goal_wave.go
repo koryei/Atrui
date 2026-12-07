@@ -25,6 +25,8 @@ const (
 	eventGoalWaiting = "goal.waiting"
 	// eventGoalStalled: the loop stopped because it needs a person.
 	eventGoalStalled = "goal.stalled"
+	// eventGoalCancelled: a person stopped the goal from the prompt bar.
+	eventGoalCancelled = "goal.cancelled"
 )
 
 // managed is true for goals that are built in waves (every goal planned since
@@ -33,7 +35,8 @@ func (g goalRecord) managed() bool { return g.Phase != "" }
 
 // open is true while a wave-managed goal still has work or checks ahead of it.
 func (g goalRecord) open() bool {
-	return g.managed() && g.State == goalPlanned && g.Completed.IsZero() && g.Phase != phaseStalled
+	return g.managed() && g.State == goalPlanned && g.Completed.IsZero() &&
+		g.Phase != phaseStalled && g.Phase != phaseCancelled
 }
 
 // goalProgress is the one line that says where a goal is: its wave, how many
@@ -79,6 +82,8 @@ func goalProgress(g goalRecord, tasks []web.TaskView) string {
 		return head + " · Paused: " + ifEmptyString(g.PhaseNote, "waiting for a provider") + ". It continues by itself."
 	case phaseStalled:
 		return head + " · Stopped: " + ifEmptyString(g.PhaseNote, "it needs you")
+	case phaseCancelled:
+		return head + " · Cancelled: " + ifEmptyString(g.PhaseNote, "you stopped it")
 	case phaseVerified:
 		return fmt.Sprintf("Done after %s · %s merged · checked: build, tests, no leftovers", plural(wave, "wave"), plural(merged, "task"))
 	}

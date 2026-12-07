@@ -74,6 +74,9 @@ func describeEvent(ev bus.Event, titleOf func(ticket string) string) (web.Activi
 		line.Kind, line.Text = kindPlan, ev.Message
 	case eventGoalStalled:
 		line.Kind, line.Text = kindProblem, ev.Message
+	case eventGoalCancelled:
+		// A cancel is a person's decision, not a fault, so it is not a problem.
+		line.Kind, line.Text = kindPlan, ev.Message
 	case bus.EventGoalCompleted:
 		line.Kind, line.Text = kindPlan, "Finished and checked: "+quote(ev.Message)
 	case eventGoalChecklist:
