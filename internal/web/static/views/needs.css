@@ -1,0 +1,234 @@
+/* The needs-you card.
+ *
+ * The card is a column with a fixed maximum height: the title and the answers
+ * keep their space, and the middle stretch (the checklist and the reason) is
+ * what scrolls or truncates. That is the whole point of the shape -- on a
+ * 320px phone the three answers must never be below the fold.
+ */
+
+.needs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.needs__card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  /* A real bound, not a content-driven one. The middle gives way first. */
+  max-height: 340px;
+  max-height: min(340px, 60dvh);
+  padding: var(--space-3);
+  overflow: hidden;
+  background: var(--panel);
+  border: 1px solid var(--hairline);
+  border-left: 3px solid var(--amber);
+  border-radius: var(--radius);
+}
+
+/* The recovery card is a choice, not an alarm, so it may take the room it
+   needs; only its raw detail is capped. */
+.needs__card--recovery {
+  max-height: none;
+  border-left-color: var(--crimson);
+}
+
+.needs__title {
+  flex: none;
+  margin: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+/* The part that gives way: checklist and reason scroll inside the card. */
+.needs__middle {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--hairline) transparent;
+}
+
+.needs__checks {
+  margin: 0 0 var(--space-2);
+}
+
+.needs__label {
+  margin: 0 0 var(--space-1);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* A long checklist gets its own scroll so the reason stays in sight. */
+.needs__checklist {
+  max-height: 72px;
+  margin: 0;
+  padding-left: 18px;
+  overflow: auto;
+  color: var(--muted);
+  font-size: 13px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--hairline) transparent;
+}
+
+.needs__checklist li {
+  margin: 0 0 2px;
+  overflow-wrap: anywhere;
+}
+
+/* The reason: three lines, an ellipsis, and a disclosure for the rest. */
+.needs__reason {
+  margin: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-size: 14px;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+
+/* Opened by "Read the whole reason": no clamp, the middle scrolls instead. */
+.needs__reason--open {
+  display: block;
+  -webkit-line-clamp: unset;
+}
+
+/* The recovery message is one plain sentence; it is not the clamped part. */
+.needs__reason--plain {
+  display: block;
+  -webkit-line-clamp: unset;
+  color: var(--muted);
+}
+
+.needs__read {
+  margin-top: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.needs__read:hover {
+  color: var(--text);
+}
+
+/* The pinned bottom: border, answers, hint. It never shrinks. */
+.needs__foot {
+  flex: none;
+  margin-top: auto;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--hairline);
+}
+
+/* Three equal columns, so every answer stays on one row at 320px. */
+.needs__choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-1);
+}
+
+.needs__choices--recovery {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+
+.needs__choice {
+  min-width: 0;
+  padding: 6px;
+  gap: 4px;
+  font-size: 13px;
+}
+
+/* The visible number key. It sits inside the button, so tapping it taps the
+   answer, and the keyboard presses the same button. */
+.needs__key {
+  flex: none;
+  min-width: 18px;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  opacity: 0.8;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+
+.needs__hint {
+  margin: var(--space-1) 0 0;
+  font-size: 12px;
+}
+
+/* Raw test output and the like: behind Details, capped, scrollable. */
+.needs__details {
+  flex: none;
+  font-size: 13px;
+}
+
+.needs__summary {
+  width: fit-content;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.needs__summary:hover {
+  color: var(--text);
+}
+
+.needs__detail {
+  max-height: 96px;
+  margin: var(--space-1) 0 0;
+  padding: var(--space-2);
+  overflow: auto;
+  background: var(--obsidian);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-chip);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* On a phone the card is narrower, so the type and the padding step down
+   before the answers are allowed to wrap or leave the card. */
+@media (max-width: 480px) {
+  .needs__card {
+    max-height: 320px;
+    max-height: min(320px, 62dvh);
+    padding: var(--space-2);
+    gap: var(--space-1);
+  }
+
+  /* The recovery card keeps growing with its own content; only the
+     needs-you card is the one with a fixed bound. */
+  .needs__card--recovery {
+    max-height: none;
+  }
+
+  .needs__choices {
+    gap: 4px;
+  }
+
+  .needs__choice {
+    padding: 6px 4px;
+    font-size: 12px;
+  }
+
+  .needs__key {
+    min-width: 16px;
+    padding: 0 3px;
+  }
+}
