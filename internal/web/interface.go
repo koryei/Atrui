@@ -621,6 +621,8 @@ type Controller interface {
 	// Recover carries out a person's choice about a goal that could not
 	// start because the project's own tests already fail.
 	Recover(ctx context.Context, goalID, choice, by string) (string, error)
+	// SetBudget changes a project's daily limit, in dollars.
+	SetBudget(ctx context.Context, project string, usd float64, by string) (string, error)
 }
 
 // SayResult is what the orchestrator did with a typed line.

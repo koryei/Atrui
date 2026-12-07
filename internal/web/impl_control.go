@@ -124,3 +124,57 @@ func sayToOrchestrator(w http.ResponseWriter, r *http.Request, c Controller) {
 	}
 	writeJSON(w, http.StatusOK, result)
 }
+
+// recoverChoices are the two ways out of a goal whose project already fails
+// its own tests: fix them first, or use the quicker build check.
+var recoverChoices = map[string]bool{"fix": true, "build": true}
+
+// recoverGoal carries out POST /api/goals/{id}/recover.
+func recoverGoal(w http.ResponseWriter, r *http.Request, c Controller) {
+	if !guardAction(w, r, c != nil) {
+		return
+	}
+	var body struct {
+		Choice string `json:"choice"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `send {"choice": "fix" or "build"}`})
+		return
+	}
+	choice := strings.TrimSpace(body.Choice)
+	if !recoverChoices[choice] {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `"` + choice + `" is not a choice; use fix or build`})
+		return
+	}
+	message, err := c.Recover(r.Context(), r.PathValue("id"), choice, byLine(r.Context()))
+	writeActionResult(w, message, err)
+}
+
+// setBudget carries out POST /api/budget: a project's daily limit, in dollars.
+func setBudget(w http.ResponseWriter, r *http.Request, c Controller) {
+	if !guardAction(w, r, c != nil) {
+		return
+	}
+	var body struct {
+		Project string   `json:"project"`
+		USD     *float64 `json:"usd"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `send {"project": "name", "usd": 18}`})
+		return
+	}
+	project := strings.TrimSpace(body.Project)
+	switch {
+	case project == "":
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name the project whose budget you mean"})
+		return
+	case body.USD == nil:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "send a dollar amount in usd"})
+		return
+	case *body.USD < 0:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "a daily budget cannot be negative"})
+		return
+	}
+	message, err := c.SetBudget(r.Context(), project, *body.USD, byLine(r.Context()))
+	writeActionResult(w, message, err)
+}

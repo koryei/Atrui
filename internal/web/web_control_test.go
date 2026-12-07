@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -15,6 +16,7 @@ type stubController struct {
 	answered  []string
 	steered   []string
 	recovered []string
+	budgets   []string
 	// answerErr, when set, is what Answer returns instead of a message.
 	answerErr error
 	// sayResult, when set, is what Say returns.
@@ -45,6 +47,11 @@ func (c *stubController) Steer(_ context.Context, project, action, task, by stri
 func (c *stubController) Recover(_ context.Context, goalID, choice, by string) (string, error) {
 	c.recovered = append(c.recovered, goalID+"|"+choice+"|"+by)
 	return "recovered", nil
+}
+
+func (c *stubController) SetBudget(_ context.Context, project string, usd float64, by string) (string, error) {
+	c.budgets = append(c.budgets, project+"|"+strconv.FormatFloat(usd, 'f', -1, 64)+"|"+by)
+	return "budget set", nil
 }
 
 type stubFeed struct{}
@@ -254,5 +261,54 @@ func TestSayRejectsEmptyAndOversizeText(t *testing.T) {
 	}
 	if len(c.said) != 0 {
 		t.Errorf("a rejected line reached the controller: %v", c.said)
+	}
+}
+
+func TestRecoverTakesTheTwoChoices(t *testing.T) {
+	c := &stubController{}
+	base := startControlServer(t, c, Options{})
+
+	for _, choice := range []string{"fix", "build"} {
+		resp, body := do(t, "POST", base+"/api/goals/g-1/recover", "", `{"choice":"`+choice+`"}`, false, nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("%s: status %d %q, want 200", choice, resp.StatusCode, body)
+		}
+	}
+	bad, _ := do(t, "POST", base+"/api/goals/g-1/recover", "", `{"choice":"ignore"}`, false, nil)
+	if bad.StatusCode != http.StatusBadRequest {
+		t.Errorf("an unknown choice: %d, want 400", bad.StatusCode)
+	}
+	if len(c.recovered) != 2 || c.recovered[0] != "g-1|fix|Owner" || c.recovered[1] != "g-1|build|Owner" {
+		t.Errorf("controller got %v", c.recovered)
+	}
+}
+
+func TestBudgetRejectsNegativeAndNonNumeric(t *testing.T) {
+	c := &stubController{}
+	base := startControlServer(t, c, Options{})
+
+	negative, _ := do(t, "POST", base+"/api/budget", "", `{"project":"shop","usd":-1}`, false, nil)
+	nonNumeric, _ := do(t, "POST", base+"/api/budget", "", `{"project":"shop","usd":"a lot"}`, false, nil)
+	noProject, _ := do(t, "POST", base+"/api/budget", "", `{"usd":5}`, false, nil)
+
+	if negative.StatusCode != http.StatusBadRequest || nonNumeric.StatusCode != http.StatusBadRequest || noProject.StatusCode != http.StatusBadRequest {
+		t.Errorf("negative %d, non-numeric %d, no project %d, want all 400", negative.StatusCode, nonNumeric.StatusCode, noProject.StatusCode)
+	}
+	if len(c.budgets) != 0 {
+		t.Errorf("a rejected budget reached the controller: %v", c.budgets)
+	}
+}
+
+func TestBudgetPassesTheValueThrough(t *testing.T) {
+	c := &stubController{}
+	base := startControlServer(t, c, Options{})
+
+	resp, body := do(t, "POST", base+"/api/budget", "", `{"project":"shop","usd":18.5}`, false, nil)
+
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "budget set") {
+		t.Errorf("status %d body %q", resp.StatusCode, body)
+	}
+	if len(c.budgets) != 1 || c.budgets[0] != "shop|18.5|Owner" {
+		t.Errorf("controller got %v, want shop|18.5|Owner", c.budgets)
 	}
 }
