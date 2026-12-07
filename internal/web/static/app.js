@@ -10,6 +10,7 @@ import { render as renderFeed } from "./views/feed.js";
 import { render as renderNeeds } from "./views/needs.js";
 import { render as renderComposer } from "./views/composer.js";
 import { render as renderDiff } from "./views/diff.js";
+import { render as renderReplay } from "./views/replay.js";
 import { render as renderSwarm } from "./views/swarm.js";
 import { render as renderSpend, renderSettings } from "./views/spend.js";
 import { render as renderLogin } from "./views/login.js";
@@ -174,6 +175,11 @@ function main() {
 }
 
 function inspector() {
+  const view = store.state.inspector;
+  if (view && view.kind === "replay") {
+    renderReplay(els.inspector, ctx());
+    return;
+  }
   renderDiff(els.inspector, ctx());
 }
 

@@ -1,0 +1,311 @@
+/* The replay inspector: a goal's build on a clock.
+   Colours come from tokens.css only, and the kind of a frame is always said in
+   a symbol and a word as well as a colour. Nothing here animates: the clock
+   moves only while Play is on, so prefers-reduced-motion needs no exception. */
+
+.replay {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  height: 100%;
+  min-height: 0;
+}
+
+.replay__head {
+  flex: none;
+  min-width: 0;
+}
+
+.replay__title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.replay__meta {
+  margin: 2px 0 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.replay__project {
+  color: var(--muted);
+}
+
+.replay__state {
+  color: var(--dim);
+}
+
+.replay__dot {
+  color: var(--dim);
+}
+
+/* ---- the player -------------------------------------------------------- */
+
+.replay__player {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+
+.replay__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* A fixed width keeps the row still when the label changes Play <-> Pause. */
+.replay__play {
+  min-width: 84px;
+}
+
+.replay__speeds {
+  display: inline-flex;
+  gap: var(--space-1);
+}
+
+/* Speed chips are their own small control, not the full .btn: three of them
+   plus Play would not fit an inspector otherwise. */
+.replay__speed {
+  min-height: 28px;
+  padding: 2px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.replay__speed:hover {
+  color: var(--text);
+  border-color: var(--muted);
+}
+
+.replay__speed[aria-pressed="true"] {
+  color: var(--amber);
+  border-color: var(--amber);
+  background: var(--panel);
+}
+
+.replay__clock {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.replay__bar {
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--hairline);
+  overflow: hidden;
+}
+
+.replay__fill {
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: var(--amber);
+}
+
+@media (pointer: coarse) {
+  .replay__speed {
+    min-height: 44px;
+  }
+}
+
+/* ---- the timeline ------------------------------------------------------ */
+
+/* The list is the one part that grows, so it is the one part that scrolls. */
+.replay__frames {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0 var(--space-1) 0 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.replay-frame {
+  flex: none;
+}
+
+/* A class rule would otherwise beat the browser's [hidden] default. */
+.replay-frame[hidden] {
+  display: none;
+}
+
+.replay-frame__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  padding: 4px 6px;
+  border-left: 2px solid var(--hairline);
+  border-radius: var(--radius-chip);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* The edge is decoration; the mark and the word carry the meaning. */
+.replay-frame--plan .replay-frame__line {
+  border-left-color: var(--amber);
+}
+
+.replay-frame--agent .replay-frame__line,
+.replay-frame--test .replay-frame__line {
+  border-left-color: var(--cyan);
+}
+
+.replay-frame--file .replay-frame__line {
+  border-left-color: var(--muted);
+}
+
+.replay-frame--good .replay-frame__line {
+  border-left-color: var(--emerald);
+}
+
+.replay-frame--bad .replay-frame__line {
+  border-left-color: var(--crimson);
+}
+
+.replay-frame__time {
+  flex: none;
+  min-width: 34px;
+  color: var(--dim);
+  font-size: 12px;
+}
+
+.replay-frame__kind {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  flex: none;
+  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.replay-frame--plan .replay-frame__kind {
+  color: var(--amber);
+}
+
+.replay-frame--agent .replay-frame__kind,
+.replay-frame--test .replay-frame__kind {
+  color: var(--cyan);
+}
+
+.replay-frame--good .replay-frame__kind {
+  color: var(--emerald);
+}
+
+.replay-frame--bad .replay-frame__kind {
+  color: var(--crimson);
+}
+
+.replay-frame__mark {
+  font-family: var(--mono);
+}
+
+.replay-frame__who {
+  color: var(--text);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.replay-frame__meta {
+  color: var(--dim);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.replay-frame__path {
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.replay-frame__count {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.replay-frame__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.replay-frame__add {
+  color: var(--amber);
+}
+
+.replay-frame__del {
+  color: var(--crimson);
+}
+
+/* Details is inline with the line while closed, and takes the next line once
+   it is open so the output is never squeezed into the row. */
+.replay-frame__details {
+  flex: none;
+}
+
+.replay-frame__details[open] {
+  flex: 1 1 100%;
+}
+
+.replay-frame__summary {
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.replay-frame__summary:hover {
+  color: var(--text);
+}
+
+.replay-frame__tail {
+  margin: var(--space-1) 0 0;
+  padding: var(--space-2);
+  max-height: 200px;
+  overflow: auto;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-chip);
+  background: var(--obsidian);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ---- plain sentences --------------------------------------------------- */
+
+.replay__note {
+  margin: 0;
+  font-size: 14px;
+}
+
+.replay__error {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-left: 2px solid var(--crimson);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
