@@ -73,6 +73,16 @@ function connectionPill() {
   }
 }
 
+// peoplePill is who else has the dashboard open. It says nothing until the
+// first heartbeat answers, and counts you too (the daemon marks which is you).
+function peoplePill() {
+  const people = store.state.people || [];
+  if (!people.length) return null;
+  const names = people.map((p) => p.name + (p.you ? " (you)" : "")).join(", ");
+  const label = people.length === 1 ? "1 here" : `${people.length} here`;
+  return h("span", { class: "pill pill--live", title: names }, "⇄ " + label);
+}
+
 // projectSlot holds the project switcher. It is only rebuilt when the list of
 // projects changes, so an open dropdown is never closed by a stream frame.
 let projectKey = "";
@@ -95,11 +105,24 @@ function buildHeader() {
     brand(),
     h("span", { id: "tabs-slot" }),
     h("span", { class: "header__spacer" }),
+    // On a narrow screen the rail and the inspector are sheets, opened here.
+    h("button", { class: "btn sheet-toggle", type: "button", "aria-label": "Show goals", onclick: () => toggleSheet("app--rail") }, "Goals"),
+    h("button", { class: "btn sheet-toggle", type: "button", "aria-label": "Show details", onclick: () => toggleSheet("app--inspector") }, "Details"),
     h("span", { id: "project-slot" }),
     h("span", { id: "conn-slot" }),
+    h("span", { id: "people-slot" }),
     h("span", { id: "spend-slot", class: "num muted", title: "Spent today, of the daily limit" }),
+    h("button", { id: "signout-slot", class: "btn", type: "button", onclick: () => actions.logout() }, "Sign out"),
   );
   mount(document.getElementById("tabs-slot"), tabs());
+}
+
+// toggleSheet opens one of the two narrow-screen sheets and closes the other.
+function toggleSheet(which) {
+  const app = document.getElementById("app");
+  const other = which === "app--rail" ? "app--inspector" : "app--rail";
+  app.classList.remove(other);
+  app.classList.toggle(which);
 }
 
 function updateHeader() {
@@ -107,6 +130,8 @@ function updateHeader() {
   const budget = status.budget || {};
   const projects = status.projects || [];
   mount(document.getElementById("conn-slot"), connectionPill());
+  mount(document.getElementById("people-slot"), peoplePill());
+  document.getElementById("signout-slot").hidden = store.state.auth.loginOff;
   document.getElementById("spend-slot").textContent = `${money(budget.spent_today_usd)} of ${money(budget.daily_budget_usd)}`;
   const key = projects.map((p) => p.name).join("\u0000");
   if (key !== projectKey) {
@@ -200,6 +225,8 @@ const actions = {
   },
 
   answer: (goal, choice) => reply(api.answer(goal, choice)),
+  ship: (goal) => reply(api.ship(goal)),
+  rollback: (goal) => reply(api.rollback(goal)),
   steer: (goal, action, task) => reply(api.steer(goal, action, task)),
   recover: (goal, choice) => reply(api.recover(goal, choice)),
   setBudget: (project, usd) => reply(api.setBudget(project, usd)),
@@ -217,8 +244,13 @@ const actions = {
   },
 
   logout: async () => {
-    await api.logout();
-    store.set({ auth: { role: "", canSubmit: false, loginRequired: !store.state.auth.loginOff, loginOff: store.state.auth.loginOff } });
+    try {
+      await api.logout();
+      const me = await api.get("api/me");
+      store.set({ auth: { role: me.role || "", canSubmit: !!me.can_submit, loginRequired: !!me.login_required, loginOff: !!me.login_off } });
+    } catch (err) {
+      store.set({ toast: err.message });
+    }
   },
 };
 
@@ -284,3 +316,30 @@ api
 
 buildHeader();
 store.subscribe(render);
+
+// Presence: say who is here and which goal they are looking at, every 15 s
+// (the daemon forgets a person after 20), and at once when the focus changes.
+let lastFocus = null;
+let beatTimer = null;
+
+async function beat() {
+  try {
+    const view = await api.presence(store.state.selectedGoal);
+    store.set({ people: (view && view.people) || [] });
+  } catch {
+    // Presence is a nicety: a dashboard that cannot say who is here still works.
+  }
+}
+
+function keepPresence() {
+  const focus = store.state.selectedGoal;
+  if (focus !== lastFocus) {
+    lastFocus = focus;
+    beat();
+  }
+  if (beatTimer === null) {
+    beatTimer = setInterval(beat, 15000);
+  }
+}
+
+store.subscribe(keepPresence);

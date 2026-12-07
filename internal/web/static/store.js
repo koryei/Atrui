@@ -26,6 +26,8 @@ const state = {
   auth: { role: "", canSubmit: false, loginRequired: false, loginOff: true },
   // One plain sentence about the last request, or null.
   toast: null,
+  // Who has this dashboard open right now: [{ id, name, role, focus, you }].
+  people: [],
 };
 
 export const store = {

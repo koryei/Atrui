@@ -93,6 +93,21 @@ export function submitGoal(text) {
   return post("api/goals", { text });
 }
 
+// ship and rollback are the two deliberate controls on a finished goal. Both
+// take two taps in the view; the daemon checks the rest.
+export function ship(goal) {
+  return post(`api/goals/${encodeURIComponent(goal)}/ship`, {});
+}
+
+export function rollback(goal) {
+  return post(`api/goals/${encodeURIComponent(goal)}/rollback`, {});
+}
+
+// presence says "I am here, looking at this goal" and answers who else is.
+export function presence(focus) {
+  return post("api/presence", { focus: focus || "" });
+}
+
 // diff returns the change a commit made as plain text.
 export async function diff(sha) {
   const response = await fetch("api/diff?sha=" + encodeURIComponent(sha));

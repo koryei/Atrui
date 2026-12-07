@@ -282,8 +282,18 @@
   color: var(--muted);
 }
 
-/* Below 900px the rail and the inspector become sheets, so the feed and the
-   composer are what stays on screen. */
+/* Below 900px the rail and the inspector become sheets over the feed, so the
+   feed and the composer are what stays on screen. */
+.sheet-toggle {
+  display: none;
+}
+
+/* The sign-in screen has nothing behind the door yet, so the three regions
+   beside it are hidden and the main column takes the whole width. */
+.app__body--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 @media (max-width: 900px) {
   .app__body {
     grid-template-columns: minmax(0, 1fr);
@@ -291,6 +301,66 @@
 
   .rail,
   .inspector {
+    position: fixed;
+    top: 49px;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 20;
+    display: none;
+    background: var(--obsidian);
+  }
+
+  .rail {
+    border-right: 0;
+  }
+
+  .inspector {
+    border-left: 0;
+    border-top: 1px solid var(--hairline);
+  }
+
+  .app--rail .rail {
+    display: flex;
+  }
+
+  .app--inspector .inspector {
+    display: block;
+  }
+
+  .sheet-toggle {
+    display: inline-flex;
+  }
+}
+
+/* Narrower still: the header keeps the brand, the tabs and the state, and
+   drops the numbers that can wait for the workspace. */
+@media (max-width: 700px) {
+  #spend-slot {
+    display: none;
+  }
+
+  .project-select {
+    max-width: 120px;
+  }
+}
+
+@media (max-width: 520px) {
+  .app__header {
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .tabs {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .tab {
+    white-space: nowrap;
+  }
+
+  .brand span {
     display: none;
   }
 }
