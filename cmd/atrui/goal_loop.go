@@ -332,7 +332,10 @@ func (o *orchestrator) stallGoal(rec goalRecord, why string) {
 	o.publish(eventGoalStalled, "", "Stopped: "+why, map[string]any{"thread": rec.ID})
 	ctx, cancel := context.WithTimeout(context.Background(), alertTimeout)
 	defer cancel()
-	message := fmt.Sprintf("The goal %q stopped after %s: %s. Look at what was built, then send a smaller goal for what is left.", rec.Title, plural(max(rec.Wave, 1), "wave"), why)
+	// The alert names the same three choices the terminal offers, so a person
+	// reading it on a phone knows what to do when they get back to the machine
+	// rather than being told to go and look at something.
+	message := fmt.Sprintf("The goal %q stopped after %s: %s.\n\nIn the terminal, press 1 to retry the stuck task, 2 to skip it and let the goal carry on, or 3 to cancel the goal.", rec.Title, plural(max(rec.Wave, 1), "wave"), why)
 	if _, err := o.notifier.AlertHuman(ctx, notify.Alert{Kind: notify.KindTicketFailed, Message: message}); err != nil {
 		o.logf("could not send the alert about goal %s: %v", rec.ID, err)
 	}
