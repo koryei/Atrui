@@ -81,29 +81,50 @@ func (m model) needsGoal() *web.ThreadView {
 func needsKey(t web.ThreadView) string { return t.ID + "\x00" + t.NeedsYou }
 
 // needsView draws the card, or nothing when no goal is waiting.
-func (m model) needsView(width int) string {
+//
+// room is how many lines it may use. The card gives up its detail before it
+// gives up itself: the reason shrinks first, then the checks, and only when
+// there is no room left for the choices does it stop being drawn at all. A
+// question with no way to answer it is worse than no question.
+func (m model) needsView(width, room int) string {
 	t := m.needsGoal()
 	if t == nil {
 		return ""
 	}
+	// The heading, the choices, the hint and the two borders are the part that
+	// cannot go, so a card with less room than that is not drawn.
+	const fixed = 5
+	if room < fixed {
+		return ""
+	}
+	detail := room - fixed
 	inner := max(width-4, 8)
 	rows := []string{
 		crimsonStyle.Render("◈ Needs you") + mutedStyle.Render(" · ") + boldStyle.Render(clip(t.Title, max(inner-14, 8))),
 	}
+	// The checks are the part of a goal no agent can finish, so they are named
+	// here rather than left in the feed where they were buried. They are kept
+	// ahead of the reason when there is only room for one of the two, because
+	// they are the thing only the person can act on.
+	checks := t.Checks
+	if len(checks) > needsCheckLines {
+		checks = checks[:needsCheckLines]
+	}
+	if len(checks) > 0 && detail > 0 {
+		for _, check := range checks {
+			rows = append(rows, mutedStyle.Render("Only you can check: ")+inkStyle.Render(clip(check, max(inner-20, 8))))
+			detail--
+		}
+	}
 	for i, line := range wrapLines(t.NeedsYou, inner) {
-		if i == needsReasonLines {
-			rows = append(rows, mutedStyle.Render("…"))
+		if i == needsReasonLines || detail <= 0 {
+			if i > 0 {
+				rows = append(rows, mutedStyle.Render("…"))
+			}
 			break
 		}
 		rows = append(rows, inkStyle.Render(line))
-	}
-	// The checks are the part of a goal no agent can finish, so they are named
-	// here rather than left in the feed where they were buried.
-	for i, check := range t.Checks {
-		if i == needsCheckLines {
-			break
-		}
-		rows = append(rows, mutedStyle.Render("Only you can check: ")+inkStyle.Render(clip(check, max(inner-20, 8))))
+		detail--
 	}
 	var keys []string
 	for _, c := range needsChoices {

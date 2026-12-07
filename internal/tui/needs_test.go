@@ -31,7 +31,7 @@ func waiting() web.Status {
 // three things that can be done about it.
 func TestTheCardSaysWhatAWaitingGoalNeeds(t *testing.T) {
 	m := loaded(t, &fakeSource{status: waiting()}).(model)
-	view := m.needsView(100)
+	view := m.needsView(100, 20)
 	for _, want := range []string{
 		"Needs you",
 		"Fix the existing failing unit tests",
@@ -50,7 +50,7 @@ func TestTheCardSaysWhatAWaitingGoalNeeds(t *testing.T) {
 // A goal that is merely working is not asking anything, so no card is drawn.
 func TestNoCardWhenNothingIsWaiting(t *testing.T) {
 	m := loaded(t, &fakeSource{status: sample()}).(model)
-	if view := m.needsView(100); view != "" {
+	if view := m.needsView(100, 20); view != "" {
 		t.Fatalf("a card was drawn with nothing waiting:\n%s", view)
 	}
 }
@@ -62,7 +62,7 @@ func TestNoCardWhenTheReasonIsMissing(t *testing.T) {
 	st := waiting()
 	st.Threads[0].NeedsYou = ""
 	m := loaded(t, &fakeSource{status: st}).(model)
-	if view := m.needsView(100); view != "" {
+	if view := m.needsView(100, 20); view != "" {
 		t.Fatalf("a card was drawn with no reason:\n%s", view)
 	}
 }
@@ -81,8 +81,8 @@ func TestPressingOneRetriesTheGoalTheCardNames(t *testing.T) {
 	if len(src.submitted) != 1 || src.submitted[0] != "answer g7 retry" {
 		t.Fatalf("submitted %v, want the retry for g7", src.submitted)
 	}
-	if got.needsView(100) != "" {
-		t.Errorf("the card stayed up after it was answered:\n%s", got.needsView(100))
+	if got.needsView(100, 20) != "" {
+		t.Errorf("the card stayed up after it was answered:\n%s", got.needsView(100, 20))
 	}
 }
 
@@ -122,12 +122,12 @@ func TestTheCardFollowsTheSelectedGoal(t *testing.T) {
 	st := waiting()
 	st.Threads = append(st.Threads, web.ThreadView{ID: "g8", Title: "Speed up search", Project: "shop", State: "done"})
 	m := loaded(t, &fakeSource{status: st}).(model)
-	if m.needsView(100) == "" {
+	if m.needsView(100, 20) == "" {
 		t.Fatal("the first goal is waiting but no card was drawn")
 	}
 	next, _ := key(m, "down")
-	if got := next.(model); got.needsView(100) != "" {
-		t.Fatalf("the card stayed up on a finished goal:\n%s", got.needsView(100))
+	if got := next.(model); got.needsView(100, 20) != "" {
+		t.Fatalf("the card stayed up on a finished goal:\n%s", got.needsView(100, 20))
 	}
 }
 
@@ -137,7 +137,7 @@ func TestALongReasonIsWrappedNotCut(t *testing.T) {
 	st := waiting()
 	st.Threads[0].NeedsYou = "The same check failed in two tries in a row (exit status 1: login.go:42: undefined: Check), so a third try without a new idea would fail the same way."
 	m := loaded(t, &fakeSource{status: st}).(model)
-	view := m.needsView(80)
+	view := m.needsView(80, 20)
 	if !strings.Contains(view, "The same check failed") {
 		t.Fatalf("the reason is missing:\n%s", view)
 	}

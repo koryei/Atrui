@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/lipgloss"
+
 	"github.com/koryei/atrui/internal/web"
 )
 
@@ -71,7 +73,7 @@ func TestTheAnswerIsWrappedNotCut(t *testing.T) {
 	m.reply = []string{
 		"You're mid-run at $1 of $18. One goal is working; two need you. Wave 3 built nothing because every task got stuck, and two test-fix tasks are blocked: one unit test fails a length assertion, one browser fix needs a real device.",
 	}
-	view := m.replyView(80)
+	view := m.replyView(80, 20)
 	if !strings.Contains(view, "needs a real device") {
 		t.Fatalf("the end of the answer was cut off:\n%s", view)
 	}
@@ -91,7 +93,7 @@ func TestAVeryLongAnswerIsStillCapped(t *testing.T) {
 		lines = append(lines, "This is one line of a very long answer.")
 	}
 	m.reply = lines
-	view := m.replyView(80)
+	view := m.replyView(80, 20)
 	if got := len(strings.Split(view, "\n")); got > maxReplyLines+4 {
 		t.Fatalf("the card grew to %d lines, past its cap", got)
 	}
@@ -143,3 +145,48 @@ func stripANSI(s string) string {
 }
 
 var _ = web.Status{}
+
+// The cards above the prompt never crowd the workspace out. A screen that is
+// all cards and no work is not a workspace, so the body keeps most of the
+// height at every size.
+func TestTheCardsNeverCrowdOutTheWorkspace(t *testing.T) {
+	st := waiting()
+	for _, height := range []int{24, 30, 42, 60} {
+		m := loaded(t, &fakeSource{status: st}).(model)
+		m.width, m.height = 120, height
+		m.reply = []string{"You're mid-run at $1 of $18. One goal is working; two need you."}
+		room := height - lipgloss.Height(m.header()) - lipgloss.Height(m.bottom()) - 1
+		if room < height/3 {
+			t.Errorf("at height %d the workspace got %d lines of %d", height, room, height)
+		}
+	}
+}
+
+// A question with no way to answer it is worse than no question, so the card
+// is dropped rather than drawn without its choices.
+func TestTheQuestionIsDroppedRatherThanDrawnUnanswerable(t *testing.T) {
+	m := loaded(t, &fakeSource{status: waiting()}).(model)
+	m.width, m.height = 120, 24
+	m.reply = []string{"A long answer that takes up most of the room above the prompt, so there is nothing left for the question."}
+	view := m.needsView(m.width, 2)
+	if view != "" {
+		t.Fatalf("the card was drawn with no room for its choices:\n%s", view)
+	}
+}
+
+// The whole screen still fits, and the prompt is still on it, at every size.
+func TestThePromptSurvivesEverySize(t *testing.T) {
+	st := waiting()
+	for _, size := range [][2]int{{40, 24}, {80, 24}, {80, 30}, {120, 40}, {200, 50}} {
+		m := loaded(t, &fakeSource{status: st}).(model)
+		m.width, m.height = size[0], size[1]
+		m.reply = []string{"You're mid-run at $1 of $18. One goal is working; two need you."}
+		view := m.View()
+		if !strings.Contains(view, composerHint) {
+			t.Errorf("at %dx%d the prompt is not on screen:\n%s", size[0], size[1], view)
+		}
+		if got := len(strings.Split(view, "\n")); got > size[1] {
+			t.Errorf("at %dx%d the screen is %d lines tall", size[0], size[1], got)
+		}
+	}
+}

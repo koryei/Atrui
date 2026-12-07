@@ -91,7 +91,7 @@ func collapseCosts(activity []web.ActivityView) []web.ActivityView {
 			continue
 		}
 		out = append(out, web.ActivityView{
-			At: activity[i].At, Kind: "work", CostUSD: total,
+			At: activity[i].At, Kind: "work", CostUSD: total, CostOnly: true,
 			Text: fmt.Sprintf("%s on %s", spentText(total), plural(runs, "run")),
 		})
 		i = j
@@ -112,11 +112,14 @@ func spentText(usd float64) string {
 // while anything is working.
 func (m model) timelineCard(a web.ActivityView, newest bool, width int) []string {
 	glyph := activityGlyph(a.Kind)
-	if newest && m.busy() {
+	// A row that only reports money is not something happening now, so it
+	// never carries the spinner, and its total is already in its own words, so
+	// it never repeats the figure in the cost column.
+	if newest && m.busy() && !a.CostOnly {
 		glyph = m.spinner()
 	}
 	right := mutedStyle.Render(a.At.Local().Format("15:04"))
-	if a.CostUSD > 0 {
+	if a.CostUSD > 0 && !a.CostOnly {
 		right += "  " + costPill(a.CostUSD)
 	}
 	room := max(width-4-lipgloss.Width(right)-1, 8)
