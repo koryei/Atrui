@@ -70,3 +70,29 @@ func writeActionResult(w http.ResponseWriter, message string, err error) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": message})
 	}
 }
+
+// steerActions are the five things a person can do to work in progress.
+var steerActions = map[string]bool{"pause": true, "resume": true, "retry": true, "skip": true, "cancel": true}
+
+// steerGoal carries out POST /api/goals/{id}/steer. Task is optional: without
+// it the daemon picks the task in the person's way.
+func steerGoal(w http.ResponseWriter, r *http.Request, c Controller) {
+	if !guardAction(w, r, c != nil) {
+		return
+	}
+	var body struct {
+		Action string `json:"action"`
+		Task   string `json:"task"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `send {"action": "pause|resume|retry|skip|cancel", "task": "optional"}`})
+		return
+	}
+	action := strings.TrimSpace(body.Action)
+	if !steerActions[action] {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `"` + action + `" is not an action; use pause, resume, retry, skip or cancel`})
+		return
+	}
+	message, err := c.Steer(r.Context(), r.PathValue("id"), action, strings.TrimSpace(body.Task), byLine(r.Context()))
+	writeActionResult(w, message, err)
+}

@@ -156,3 +156,58 @@ func TestAnswerSaysSoWhenTheGoalHasMovedOn(t *testing.T) {
 		t.Errorf("body %q does not say the goal moved on", body)
 	}
 }
+
+func TestSteerAcceptsTheFiveActions(t *testing.T) {
+	c := &stubController{}
+	base := startControlServer(t, c, Options{})
+
+	for _, action := range []string{"pause", "resume", "retry", "skip", "cancel"} {
+		resp, body := do(t, "POST", base+"/api/goals/g-1/steer", "", `{"action":"`+action+`"}`, false, nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("%s: status %d %q, want 200", action, resp.StatusCode, body)
+		}
+	}
+	if len(c.steered) != 5 {
+		t.Errorf("controller saw %d actions, want 5: %v", len(c.steered), c.steered)
+	}
+}
+
+func TestSteerRejectsAnUnknownAction(t *testing.T) {
+	c := &stubController{}
+	base := startControlServer(t, c, Options{})
+
+	resp, _ := do(t, "POST", base+"/api/goals/g-1/steer", "", `{"action":"explode"}`, false, nil)
+
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("status %d, want 400", resp.StatusCode)
+	}
+	if len(c.steered) != 0 {
+		t.Errorf("an unknown action reached the controller: %v", c.steered)
+	}
+}
+
+func TestSteerPassesTheTaskAlong(t *testing.T) {
+	c := &stubController{}
+	base := startControlServer(t, c, Options{})
+
+	do(t, "POST", base+"/api/goals/g-1/steer", "", `{"action":"retry","task":"T-003"}`, false, nil)
+
+	if len(c.steered) != 1 || c.steered[0] != "g-1|retry|T-003|Owner" {
+		t.Errorf("controller got %v, want g-1|retry|T-003|Owner", c.steered)
+	}
+}
+
+func TestSteerRejectsViewerAndCrossOrigin(t *testing.T) {
+	c := &stubController{}
+	base := startControlServer(t, c, Options{Access: tokens{"view-token": "viewer"}})
+
+	viewer, _ := do(t, "POST", base+"/api/goals/g-1/steer", "view-token", `{"action":"pause"}`, true, nil)
+	foreign, _ := do(t, "POST", base+"/api/goals/g-1/steer", "", `{"action":"pause"}`, false, map[string]string{"Origin": "https://evil.example"})
+
+	if viewer.StatusCode != http.StatusForbidden || foreign.StatusCode != http.StatusForbidden {
+		t.Errorf("viewer %d, foreign origin %d, want both 403", viewer.StatusCode, foreign.StatusCode)
+	}
+	if len(c.steered) != 0 {
+		t.Errorf("a refused request reached the controller: %v", c.steered)
+	}
+}
