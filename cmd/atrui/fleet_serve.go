@@ -81,6 +81,16 @@ func serveFleet(ctx context.Context, a *app, dir string, opts fleetOptions, cfg 
 	}
 	dashboard.Swarm = f.swarm
 	dashboard.Safety = f
+	// The app gets the same actions the terminal has, the live stream, and the
+	// passcode gate. A passcode that cannot be opened leaves the gate off
+	// rather than stopping the daemon: a local dashboard still works.
+	dashboard.Controller = f
+	dashboard.Stream = f
+	if passcode, err := web.NewPasscode(filepath.Join(dir, stateDirName)); err != nil {
+		fmt.Fprintf(diag, "The passcode gate is off: %v\n", err)
+	} else {
+		dashboard.Passcode = passcode
+	}
 	f.ownerName = dashboard.OwnerName
 	if f.timeline != nil {
 		dashboard.Replay = f
