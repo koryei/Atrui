@@ -181,3 +181,47 @@ func TestBrandFontsAreServedFromTheBinary(t *testing.T) {
 		t.Errorf("a path outside the font folder answered %d", resp.StatusCode)
 	}
 }
+
+func TestStaticModulesAreServedFromTheBinary(t *testing.T) {
+	srv := startTestServer(t, fakeProvider{})
+
+	resp, body := get(t, "http://"+srv.Addr()+"/static/app.css")
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/css") || body == "" {
+		t.Fatalf("app.css: status %d, type %q, body %.40q", resp.StatusCode, resp.Header.Get("Content-Type"), body)
+	}
+	// The same file is cheap the second time: the ETag matches and nothing is
+	// sent again.
+	req, _ := http.NewRequest("GET", "http://"+srv.Addr()+"/static/app.css", nil)
+	req.Header.Set("If-None-Match", resp.Header.Get("ETag"))
+	again, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.Body.Close()
+	if again.StatusCode != http.StatusNotModified {
+		t.Errorf("second request: %d, want 304", again.StatusCode)
+	}
+}
+
+// A module path may not climb out of the folder the modules live in.
+func TestStaticRefusesPathsOutsideTheFolder(t *testing.T) {
+	srv := startTestServer(t, fakeProvider{})
+
+	resp, _ := get(t, "http://"+srv.Addr()+"/static/..%2F..%2Fetc%2Fpasswd")
+
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("a traversal path answered %d, want 404", resp.StatusCode)
+	}
+}
+
+// The page itself is never cached: it names the modules and changes with every
+// release.
+func TestIndexPageIsNotCached(t *testing.T) {
+	srv := startTestServer(t, fakeProvider{})
+
+	resp, _ := get(t, "http://"+srv.Addr()+"/")
+
+	if got := resp.Header.Get("Cache-Control"); got != "no-cache" {
+		t.Errorf("Cache-Control = %q, want no-cache", got)
+	}
+}

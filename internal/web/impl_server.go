@@ -120,6 +120,7 @@ func newMuxWith(provider StatusProvider, opts Options, stopStreams <-chan struct
 	tries := newAttempts(time.Now)
 	mux.HandleFunc("GET /{$}", serveIndex)
 	mux.HandleFunc("GET /fonts/{file}", serveFont)
+	mux.HandleFunc("GET /static/{path...}", serveStatic)
 	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) {
 		serveStatus(w, r, provider)
 	})
@@ -163,6 +164,7 @@ func newMuxWith(provider StatusProvider, opts Options, stopStreams <-chan struct
 
 func serveIndex(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
 	w.Write(indexHTML)
 }
 
