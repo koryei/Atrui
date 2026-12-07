@@ -1,0 +1,513 @@
+/* The swarm view: the topology map, the agent cards and the handoff feed.
+   Colours come only from tokens.css; state always carries a symbol or a word. */
+
+.swarm {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  gap: var(--space-3);
+  height: 100%;
+  min-height: 0;
+}
+
+.swarm__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.swarm__title {
+  margin: 0;
+}
+
+/* ---- the map ------------------------------------------------------------ */
+
+.swarm__map {
+  padding: var(--space-2);
+  overflow: auto;
+  max-height: 42vh;
+  scrollbar-width: thin;
+  scrollbar-color: var(--hairline) transparent;
+}
+
+.topo {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-width: 280px;
+  font-family: var(--sans);
+}
+
+.topo-group {
+  fill: none;
+  stroke: var(--hairline);
+  stroke-dasharray: 3 5;
+}
+
+.topo-group__label {
+  fill: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.topo-edge {
+  fill: none;
+}
+
+.topo-edge--base {
+  stroke: var(--hairline);
+  stroke-width: 1;
+}
+
+/* A message in flight fades out over its eight seconds of life. With reduced
+   motion the global rule finishes the animation at once, so nothing lingers. */
+.topo-edge--active {
+  stroke: var(--cyan);
+  stroke-width: 1.5;
+  animation: swarm-edge-fade 8s linear forwards;
+}
+
+@keyframes swarm-edge-fade {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.topo-ring {
+  fill: none;
+  stroke: var(--amber);
+  opacity: 0.35;
+}
+
+/* ---- nodes -------------------------------------------------------------- */
+
+.topo-node {
+  cursor: pointer;
+  outline: none;
+}
+
+.topo-node__body {
+  fill: var(--panel);
+  stroke: var(--hairline);
+}
+
+.topo-node:hover .topo-node__body,
+.topo-node:focus-visible .topo-node__body {
+  stroke: var(--text);
+  stroke-width: 1.5;
+}
+
+.topo-node--working .topo-node__body {
+  stroke: var(--amber);
+}
+
+.topo-node--done .topo-node__body {
+  stroke: var(--emerald);
+}
+
+.topo-node--stopped .topo-node__body {
+  stroke: var(--crimson);
+}
+
+.topo-node__dot {
+  fill: var(--muted);
+}
+
+.topo-node--working .topo-node__dot {
+  fill: var(--amber);
+}
+
+.topo-node--done .topo-node__dot {
+  fill: var(--emerald);
+}
+
+.topo-node--stopped .topo-node__dot {
+  fill: var(--crimson);
+}
+
+.topo-node__stripe--dev {
+  fill: var(--text);
+}
+
+.topo-node__stripe--design {
+  fill: var(--muted);
+}
+
+.topo-node__stripe--qa {
+  fill: var(--dim);
+}
+
+.topo-node__stripe--other {
+  fill: var(--hairline);
+}
+
+.topo-node__name {
+  fill: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.topo-node__badge-bg {
+  fill: var(--obsidian);
+  stroke: var(--hairline);
+}
+
+.topo-node__badge {
+  fill: var(--muted);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+.topo-node__file {
+  fill: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.topo-node__sub {
+  fill: var(--dim);
+  font-size: 10.5px;
+}
+
+/* The orchestrator, at the centre of everything. */
+.topo-orch__body {
+  fill: var(--panel);
+  stroke: var(--hairline);
+}
+
+.topo-orch--busy .topo-orch__body {
+  stroke: var(--amber);
+}
+
+.topo-orch__dot {
+  fill: var(--muted);
+}
+
+.topo-orch--busy .topo-orch__dot {
+  fill: var(--amber);
+}
+
+.topo-orch__name {
+  fill: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.topo-orch__sub {
+  fill: var(--muted);
+  font-size: 11px;
+}
+
+/* QA and Stage, the fixed boxes below the workers. */
+.topo-fixed__body {
+  fill: var(--obsidian);
+  stroke: var(--hairline);
+}
+
+.topo-fixed__name {
+  fill: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.topo-fixed__sub {
+  fill: var(--dim);
+  font-size: 10.5px;
+}
+
+/* The floating message labels on lit edges. */
+.topo-label {
+  animation: swarm-edge-fade 8s linear forwards;
+}
+
+.topo-label__bg {
+  fill: var(--panel);
+  stroke: var(--cyan);
+}
+
+.topo-label__text {
+  fill: var(--cyan);
+  font-size: 10px;
+}
+
+.topo-empty {
+  fill: var(--dim);
+  font-size: 12px;
+}
+
+/* ---- the cards and the feed -------------------------------------------- */
+
+.swarm__columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr);
+  gap: var(--space-3);
+  min-height: 0;
+}
+
+.swarm__agents,
+.swarm__collab {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--space-3);
+}
+
+.swarm__section-title {
+  margin: 0 0 var(--space-2);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.swarm__agent-list {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  gap: var(--space-2);
+  align-content: start;
+}
+
+.swarm-agent {
+  padding: var(--space-3);
+}
+
+.swarm-agent:focus {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+.swarm-agent--picked {
+  border-color: var(--amber);
+}
+
+.swarm-agent__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.swarm-agent__name {
+  font-weight: 600;
+}
+
+.swarm-agent__model {
+  margin-left: auto;
+  padding: 0 8px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-pill);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.swarm-agent__title {
+  margin: var(--space-1) 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.swarm-agent__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: var(--space-1) 0;
+  font-size: 12px;
+}
+
+.swarm-agent__sep {
+  color: var(--dim);
+}
+
+.swarm-agent__step {
+  margin: 0 0 var(--space-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.swarm-agent__quiet {
+  margin: 0;
+  font-size: 12px;
+}
+
+.swarm-plus {
+  color: var(--emerald);
+}
+
+.swarm-minus {
+  color: var(--crimson);
+}
+
+/* ---- one agent's stream ------------------------------------------------- */
+
+.swarm-stream {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.swarm-stream__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+}
+
+.swarm-stream__at {
+  flex: none;
+  color: var(--dim);
+}
+
+.swarm-stream__mark {
+  flex: none;
+}
+
+.swarm-stream__line--ok .swarm-stream__mark {
+  color: var(--emerald);
+}
+
+.swarm-stream__line--bad .swarm-stream__mark {
+  color: var(--crimson);
+}
+
+.swarm-stream__line--file .swarm-stream__mark {
+  color: var(--amber);
+}
+
+.swarm-stream__path,
+.swarm-stream__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.swarm-stream__path {
+  color: var(--text);
+}
+
+.swarm-stream__counts {
+  margin-left: auto;
+  flex: none;
+}
+
+.swarm-stream__details {
+  flex-basis: 100%;
+  margin-left: 52px;
+}
+
+.swarm-stream__details summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.swarm-stream__tail {
+  max-height: 120px;
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  border-left: 2px solid var(--hairline);
+  background: var(--obsidian);
+  color: var(--dim);
+  font-size: 11px;
+  white-space: pre-wrap;
+}
+
+/* ---- handoffs ----------------------------------------------------------- */
+
+.swarm-collab__list {
+  flex: 1;
+  min-height: 0;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+  align-content: start;
+}
+
+.swarm-collab__item {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  font-size: 12.5px;
+}
+
+.swarm-collab__time {
+  flex: none;
+  color: var(--dim);
+  font-size: 11px;
+}
+
+.swarm-collab__body {
+  min-width: 0;
+}
+
+/* Cyan is the collaboration colour: the route is the handoff. */
+.swarm-collab__route {
+  margin: 0;
+  color: var(--cyan);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.swarm-collab__arrow {
+  color: var(--cyan);
+}
+
+.swarm-collab__text {
+  margin: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.swarm-collab__project {
+  margin: 0;
+  font-size: 11px;
+}
+
+.swarm-empty {
+  margin: var(--space-2) 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.swarm-empty strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* ---- narrow screens ----------------------------------------------------- */
+
+@media (max-width: 900px) {
+  .swarm {
+    height: auto;
+  }
+
+  .swarm__map {
+    max-height: 46vh;
+  }
+
+  .swarm__columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .swarm__agent-list {
+    max-height: 46vh;
+    overflow: auto;
+  }
+
+  .swarm-collab__list {
+    max-height: 36vh;
+    overflow: auto;
+  }
+}
