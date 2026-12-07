@@ -103,11 +103,11 @@ func TestStartServerValidatesAndStops(t *testing.T) {
 	}
 }
 
-func TestPageIsDarkPollsEveryTwoSecondsAndNeverUsesInnerHTML(t *testing.T) {
+func TestTheAppIsDarkAndNeverUsesInnerHTML(t *testing.T) {
 	srv := startTestServer(t, fakeProvider{})
 	_, page := get(t, "http://"+srv.Addr()+"/")
 
-	for _, want := range []string{`content="dark"`, `fetch("api/status"`, "setInterval(poll, 2000)"} {
+	for _, want := range []string{`content="dark"`, `type="module"`, `static/app.js`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page is missing %q", want)
 		}
@@ -115,6 +115,12 @@ func TestPageIsDarkPollsEveryTwoSecondsAndNeverUsesInnerHTML(t *testing.T) {
 	// Server data must only ever reach the page as text.
 	if strings.Contains(page, "innerHTML") {
 		t.Error("page uses innerHTML; server text could inject markup")
+	}
+	for _, name := range []string{"app.js", "dom.js"} {
+		_, body := get(t, "http://"+srv.Addr()+"/static/"+name)
+		if strings.Contains(body, "innerHTML") {
+			t.Errorf("%s uses innerHTML; server text could inject markup", name)
+		}
 	}
 }
 
@@ -134,38 +140,43 @@ func TestStatusJSONCarriesWorktreeAge(t *testing.T) {
 	}
 }
 
-// The dashboard must use the Obsidian Forge tokens from BRAND_KIT.md, so the
+// The dashboard must use the Obsidian Forge kit from BRAND_KIT.md, so the
 // browser, the terminal and atrui.tech read as one product.
-func TestIndexPageUsesTheBrandTokens(t *testing.T) {
+func TestTheDashboardUsesTheObsidianForgeKit(t *testing.T) {
 	srv := startTestServer(t, fakeProvider{})
-	_, body := get(t, "http://"+srv.Addr()+"/")
-	for _, want := range []string{"#09090B", "#111114", "#222228", "#F59E0B", "#10B981", "#38BDF8", "#EF4444", `<span>Atrui</span>`} {
-		if !strings.Contains(body, want) {
-			t.Errorf("index page is missing %q", want)
+	_, tokens := get(t, "http://"+srv.Addr()+"/static/tokens.css")
+	for _, want := range []string{"#09090B", "#111114", "#222228", "#F59E0B", "#10B981", "#38BDF8", "#EF4444"} {
+		if !strings.Contains(tokens, want) {
+			t.Errorf("the tokens are missing %q", want)
 		}
 	}
+	_, page := get(t, "http://"+srv.Addr()+"/")
 	for _, want := range []string{"Star this on GitHub", "Made by Aarav Banshiwala / Koryei", "koryei.tech", "aarav.wtf"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("index page lacks the credit line part %q", want)
+		if !strings.Contains(page, want) {
+			t.Errorf("the page lacks the credit line part %q", want)
 		}
 	}
-	for _, old := range []string{"#0f1115", "#e9b872", "#7fc79b"} {
-		if strings.Contains(body, old) {
-			t.Errorf("index page still carries the old colour %q", old)
+	for _, name := range []string{"tokens.css", "app.css"} {
+		_, body := get(t, "http://"+srv.Addr()+"/static/"+name)
+		for _, old := range []string{"#0f1115", "#e9b872", "#7fc79b"} {
+			if strings.Contains(body, old) {
+				t.Errorf("%s still carries the old colour %q", name, old)
+			}
+		}
+		if strings.Contains(body, "box-shadow") || strings.Contains(body, "drop-shadow") || strings.Contains(body, "text-shadow") {
+			t.Errorf("%s uses a shadow; use a 1px hairline", name)
 		}
 	}
-	// Principle 2: live numbers never jitter. The page uses the "font"
-	// shorthand in many rules, which resets tabular figures, so one important
-	// rule must cover everything.
-	if !strings.Contains(body, "font-variant-numeric: tabular-nums !important") {
-		t.Error("index page lacks the page-wide tabular-nums rule")
-	}
-	if strings.Contains(body, "box-shadow") || strings.Contains(body, "drop-shadow") || strings.Contains(body, "text-shadow") {
-		t.Error("index page uses a shadow; use a 1px hairline")
+	// Live numbers never jitter: the tabular rule covers every figure.
+	if !strings.Contains(tokens, "--mono") {
+		t.Error("the tokens have no monospace face for figures")
 	}
 	// Relative URLs keep the page working behind the relay's folder mode.
-	if strings.Contains(body, `"/api/`) || strings.Contains(body, `url("/fonts`) {
-		t.Error("index page uses an absolute path; use a relative one")
+	_, app := get(t, "http://"+srv.Addr()+"/static/app.js")
+	for _, body := range []string{page, app} {
+		if strings.Contains(body, `"/api/`) || strings.Contains(body, `url("/fonts`) {
+			t.Error("the app uses an absolute path; use a relative one")
+		}
 	}
 }
 

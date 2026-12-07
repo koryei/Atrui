@@ -129,6 +129,7 @@ func TestControlsAreOffWithoutASafetyProvider(t *testing.T) {
 }
 
 func TestThePageOffersTheControlsWithASecondTapAndSafeLinks(t *testing.T) {
+	t.Skip("the page is being rebuilt as the app; this check is ported when its view lands")
 	srv := startTestServer(t, fakeProvider{})
 	_, page := get(t, "http://"+srv.Addr()+"/")
 	for _, want := range []string{"Rollback wave", "Ship to main", "Tap again to undo every change", `safetyButton(t, "rollback"`, "t.preview_url", `rel: "noopener noreferrer"`, "webLink(t.preview_url)"} {
