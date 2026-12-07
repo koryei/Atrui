@@ -1,0 +1,136 @@
+/* The conversation above the prompt bar, and the small menus the prompt
+   opens. The shell already pads and rules .composer, so nothing here
+   repeats that. Colours are only tokens.css values. */
+
+/* ---- the conversation ---- */
+
+.composer__conversation {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 34dvh;
+  padding-bottom: var(--space-2);
+}
+
+/* Nothing said yet: take no room. */
+.composer__conversation:empty {
+  display: none;
+}
+
+/* One line of the conversation. The person is a raised panel on the right;
+   Atrui is the page itself on the left, marked with the diamond. */
+.conv__turn {
+  max-width: min(680px, 90%);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.conv__turn--you {
+  align-self: flex-end;
+  background: var(--panel);
+}
+
+.conv__turn--atrui {
+  display: flex;
+  gap: var(--space-2);
+  align-self: flex-start;
+  background: var(--obsidian);
+}
+
+.conv__mark {
+  flex: none;
+  color: var(--amber);
+}
+
+.conv__text {
+  margin: 0;
+}
+
+/* A started goal: a quiet line, not a bubble. */
+.conv__goal {
+  margin: 0;
+  padding: 0 var(--space-1);
+  font-size: 13px;
+}
+
+/* ---- the small menus ---- */
+
+.composer__menu {
+  margin-bottom: var(--space-2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.composer__menu[hidden] {
+  display: none;
+}
+
+.menu__note {
+  margin: 0;
+  padding: var(--space-2) var(--space-3) 0;
+  font-size: 12px;
+}
+
+.menu__list {
+  list-style: none;
+  margin: 0;
+  padding: var(--space-1);
+  max-height: 220px;
+  overflow: auto;
+}
+
+.menu__list:empty {
+  display: none;
+}
+
+.menu__row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-chip);
+  cursor: pointer;
+}
+
+.menu__row:hover {
+  background: var(--obsidian);
+}
+
+/* The same amber wash the shell uses for the selected tab. */
+.menu__row--on {
+  background: rgba(245, 158, 11, 0.1);
+}
+
+.menu__name {
+  font-family: var(--mono);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.menu__hint {
+  margin-left: auto;
+  font-size: 12px;
+}
+
+/* ---- the prompt itself ---- */
+
+/* The field takes the room the button leaves, so a long line wraps instead
+   of pushing the button off a phone screen. */
+.composer__row .composer__input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* A fixed width keeps the row still while the label changes to "Thinking…". */
+.composer__send {
+  flex: none;
+  min-width: 96px;
+}
