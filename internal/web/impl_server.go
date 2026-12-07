@@ -116,6 +116,8 @@ func newMux(provider StatusProvider, opts Options) http.Handler {
 // newMuxWith is newMux with a signal that ends live streams.
 func newMuxWith(provider StatusProvider, opts Options, stopStreams <-chan struct{}) http.Handler {
 	mux := http.NewServeMux()
+	// tries limits passcode guesses for the whole server, by address.
+	tries := newAttempts(time.Now)
 	mux.HandleFunc("GET /{$}", serveIndex)
 	mux.HandleFunc("GET /fonts/{file}", serveFont)
 	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) {
@@ -132,7 +134,7 @@ func newMuxWith(provider StatusProvider, opts Options, stopStreams <-chan struct
 			"login_off":      !gated,
 		})
 	})
-	mux.HandleFunc("POST /api/login", func(w http.ResponseWriter, r *http.Request) { serveLogin(w, r, opts.Passcode) })
+	mux.HandleFunc("POST /api/login", func(w http.ResponseWriter, r *http.Request) { serveLogin(w, r, opts.Passcode, tries) })
 	mux.HandleFunc("POST /api/logout", serveLogout)
 	mux.HandleFunc("POST /api/goals", func(w http.ResponseWriter, r *http.Request) { submitGoal(w, r, opts.Actions) })
 	mux.HandleFunc("GET /api/swarm/stream", func(w http.ResponseWriter, r *http.Request) {

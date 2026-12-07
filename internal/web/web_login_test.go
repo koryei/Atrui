@@ -249,3 +249,76 @@ func TestGuardStillRefusesAnInviteViewerForOwnerOnlyActions(t *testing.T) {
 		t.Errorf("a viewer adding a goal: %d, want 403", add.StatusCode)
 	}
 }
+
+func TestFiveWrongCodesLockTheAddress(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	a := newAttempts(func() time.Time { return now })
+
+	for i := 0; i < 5; i++ {
+		if ok, _ := a.Allow("203.0.113.9"); !ok {
+			t.Fatalf("locked after %d failures, want 5", i)
+		}
+		a.Fail("203.0.113.9")
+	}
+	ok, wait := a.Allow("203.0.113.9")
+	if ok {
+		t.Fatal("five wrong codes did not lock the address")
+	}
+	if wait < 55*time.Second || wait > 61*time.Second {
+		t.Errorf("wait = %v, want about a minute", wait)
+	}
+}
+
+func TestACorrectCodeDuringALockIsRefused(t *testing.T) {
+	base, p := startLoginServer(t, Options{})
+	wrong := "000000"
+	if p.Code() == wrong {
+		wrong = "111111"
+	}
+	for i := 0; i < 5; i++ {
+		do(t, "POST", base+"/api/login", "", `{"code":"`+wrong+`"}`, true, nil)
+	}
+
+	// The right code is refused too: checking it first would let a guesser
+	// learn from the timing which digits are right.
+	resp, body := do(t, "POST", base+"/api/login", "", `{"code":"`+p.Code()+`"}`, true, nil)
+	if resp.StatusCode != http.StatusTooManyRequests {
+		t.Errorf("a correct code during a lock: %d %q, want 429", resp.StatusCode, body)
+	}
+	if c := sessionOf(resp); c != nil {
+		t.Error("a locked attempt set a session cookie")
+	}
+}
+
+func TestTheLockClearsAndSaysHowLongIsLeft(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	a := newAttempts(func() time.Time { return now })
+	for i := 0; i < 5; i++ {
+		a.Fail("203.0.113.9")
+	}
+
+	if _, wait := a.Allow("203.0.113.9"); wait <= 0 {
+		t.Fatalf("wait = %v, want a positive time left", wait)
+	}
+	// A sixth failure doubles the lock.
+	a.Fail("203.0.113.9")
+	if _, wait := a.Allow("203.0.113.9"); wait < 110*time.Second {
+		t.Errorf("after a sixth failure wait = %v, want about two minutes", wait)
+	}
+	now = now.Add(2*time.Minute + time.Second)
+	if ok, wait := a.Allow("203.0.113.9"); !ok || wait != 0 {
+		t.Errorf("after the lock expired: ok=%v wait=%v, want allowed", ok, wait)
+	}
+}
+
+func TestOneAddressLockingDoesNotLockAnother(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	a := newAttempts(func() time.Time { return now })
+	for i := 0; i < 5; i++ {
+		a.Fail("203.0.113.9")
+	}
+
+	if ok, _ := a.Allow("198.51.100.4"); !ok {
+		t.Error("a different address was locked out too")
+	}
+}

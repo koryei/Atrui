@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log"
 	"math/big"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -337,13 +338,22 @@ func (p *Passcode) sessionKey() ([]byte, error) {
 
 // serveLogin checks a typed code and, when it is right, sets the session
 // cookie. It is the only mutating route a visitor without a session may reach.
-func serveLogin(w http.ResponseWriter, r *http.Request, p *Passcode) {
+func serveLogin(w http.ResponseWriter, r *http.Request, p *Passcode, tries *attempts) {
 	if p == nil || p.Off() {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "this dashboard has no passcode gate"})
 		return
 	}
 	if !sameOriginJSON(r) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "this request did not come from the dashboard"})
+		return
+	}
+	ip := clientIP(r)
+	if ok, wait := tries.Allow(ip); !ok {
+		seconds := int(wait.Seconds() + 0.999)
+		writeJSON(w, http.StatusTooManyRequests, map[string]any{
+			"error":               fmt.Sprintf("too many wrong codes; try again in %d seconds", seconds),
+			"retry_after_seconds": seconds,
+		})
 		return
 	}
 	var body struct {
@@ -354,9 +364,11 @@ func serveLogin(w http.ResponseWriter, r *http.Request, p *Passcode) {
 		return
 	}
 	if !p.Check(body.Code) {
+		tries.Fail(ip)
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "that code is not right"})
 		return
 	}
+	tries.Clear(ip)
 	token, expiry, err := p.NewSession(time.Now())
 	if err != nil {
 		log.Printf("dashboard login failed: %v", err)
@@ -378,4 +390,89 @@ func serveLogout(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteStrictMode, MaxAge: -1,
 	})
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// Six digits is a million combinations, so the gate is only as strong as the
+// limit on guesses. Five wrong codes from one address lock it for a minute,
+// and every further wrong code doubles that, up to an hour.
+const (
+	attemptsFree    = 5
+	attemptsLock    = 60 * time.Second
+	attemptsMaxLock = time.Hour
+)
+
+// attemptRecord is what is remembered about one address.
+type attemptRecord struct {
+	failures    int
+	lockedUntil time.Time
+}
+
+// attempts limits passcode guesses per address. The clock is supplied so the
+// lock can be tested without waiting a minute.
+type attempts struct {
+	mu   sync.Mutex
+	now  func() time.Time
+	byIP map[string]*attemptRecord
+}
+
+func newAttempts(now func() time.Time) *attempts {
+	return &attempts{now: now, byIP: map[string]*attemptRecord{}}
+}
+
+// Allow says whether this address may try a code now, and if not, how long is
+// left. It is consulted before the code is checked, so a correct code during a
+// lock is still refused.
+func (a *attempts) Allow(ip string) (bool, time.Duration) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	rec := a.byIP[ip]
+	if rec == nil {
+		return true, 0
+	}
+	if left := rec.lockedUntil.Sub(a.now()); left > 0 {
+		return false, left.Round(time.Second)
+	}
+	return true, 0
+}
+
+// Fail records a wrong code, locking the address once there have been too
+// many.
+func (a *attempts) Fail(ip string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	rec := a.byIP[ip]
+	if rec == nil {
+		rec = &attemptRecord{}
+		a.byIP[ip] = rec
+	}
+	rec.failures++
+	if rec.failures < attemptsFree {
+		return
+	}
+	lock := attemptsLock
+	for i := attemptsFree; i < rec.failures && lock < attemptsMaxLock; i++ {
+		lock *= 2
+	}
+	if lock > attemptsMaxLock {
+		lock = attemptsMaxLock
+	}
+	rec.lockedUntil = a.now().Add(lock)
+}
+
+// Clear forgets an address's failures, which is what a right code does.
+func (a *attempts) Clear(ip string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.byIP, ip)
+}
+
+// clientIP is the address a request came from. Forwarding headers are ignored
+// on purpose: they are written by the caller, so trusting them would let a
+// guesser pick a fresh identity for every try.
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
 }
