@@ -277,8 +277,12 @@ func TestTheAppStreamsAndKeepsTheDraft(t *testing.T) {
 	if !strings.Contains(app, "store.set({ status })") {
 		t.Error("the stream callback writes more than the status")
 	}
-	if !strings.Contains(app, "draft: e.target.value") {
+	_, composer := get(t, "http://"+srv.Addr()+"/static/views/composer.js")
+	if !strings.Contains(composer, "draft") {
 		t.Error("the composer does not keep its draft in the store")
+	}
+	if !strings.Contains(composer, "WeakMap") {
+		t.Error("the composer does not keep its field between renders")
 	}
 	if !strings.Contains(st, "draft") {
 		t.Error("the store has no draft")

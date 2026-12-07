@@ -4,10 +4,14 @@
 // ApiError carries the daemon's own sentence and the HTTP status, so a view
 // can tell "that goal moved on" (409) from "the code was wrong" (401).
 export class ApiError extends Error {
-  constructor(message, status) {
+  constructor(message, status, data) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    // data is the daemon's JSON body, when there was one: the login view reads
+    // retry_after_seconds from it while a lockout counts down.
+    this.data = data;
+    this.retryAfterSeconds = (data && (data.retry_after_seconds || data.retryAfter)) || 0;
   }
 }
 
@@ -43,7 +47,7 @@ async function request(method, path, body) {
   }
   if (!response.ok) {
     const message = data && data.error ? data.error : plainError(response.status);
-    throw new ApiError(message, response.status);
+    throw new ApiError(message, response.status, data);
   }
   return data;
 }

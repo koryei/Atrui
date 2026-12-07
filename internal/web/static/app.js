@@ -1,10 +1,18 @@
 // The app shell: a header, three regions that scroll independently, and the
 // prompt bar. It is drawn once; a route change or a live update only updates
-// the parts that changed, and the composer is never re-rendered (it holds what
+// the parts that changed, and the composer is never re-created (it holds what
 // a person is typing).
 import { h, mount, preserveFocus } from "./dom.js";
 import { store, addTurn } from "./store.js";
 import * as api from "./api.js";
+import { render as renderGoals } from "./views/goals.js";
+import { render as renderFeed } from "./views/feed.js";
+import { render as renderNeeds } from "./views/needs.js";
+import { render as renderComposer } from "./views/composer.js";
+import { render as renderDiff } from "./views/diff.js";
+import { render as renderSwarm } from "./views/swarm.js";
+import { render as renderSpend, renderSettings } from "./views/spend.js";
+import { render as renderLogin } from "./views/login.js";
 
 const els = {
   header: document.getElementById("header"),
@@ -99,8 +107,7 @@ function updateHeader() {
   const budget = status.budget || {};
   const projects = status.projects || [];
   mount(document.getElementById("conn-slot"), connectionPill());
-  const spend = document.getElementById("spend-slot");
-  if (spend) spend.textContent = `${money(budget.spent_today_usd)} of ${money(budget.daily_budget_usd)}`;
+  document.getElementById("spend-slot").textContent = `${money(budget.spent_today_usd)} of ${money(budget.daily_budget_usd)}`;
   const key = projects.map((p) => p.name).join("\u0000");
   if (key !== projectKey) {
     projectKey = key;
@@ -111,113 +118,154 @@ function updateHeader() {
 // ---- regions ------------------------------------------------------------
 
 function rail() {
-  mount(els.rail, h("p", { class: "empty dim" }, "No goals yet. Type what you want built below."));
+  renderGoals(els.rail, ctx());
 }
 
-function loginPanel() {
-  return h(
-    "div",
-    { class: "panel signin" },
-    h("h1", { class: "view__title" }, "Sign in"),
-    h("p", { class: "muted" }, "Enter the six-digit code from `atrui passcode` on the machine running Atrui."),
-  );
-}
-
-function view() {
-  const current = route();
-  if (current === "/") {
-    return [h("h1", { class: "view__title" }, "Workspace"), h("p", { class: "muted" }, "The live feed appears here.")];
-  }
-  return [h("h1", { class: "view__title" }, routes[current]), h("p", { class: "muted" }, "This view is on its way.")];
-}
-
+// main draws the workspace, or the view the address names.
+//
+// The workspace is two regions inside the main column: the card that says what
+// needs a person, above the live feed. They are separate slots so the card can
+// re-render without touching the feed's open details.
 function main() {
-  if (store.state.auth.loginRequired) {
-    mount(els.main, loginPanel());
+  const auth = store.state.auth;
+  if (auth.loginRequired) {
+    renderLogin(els.main, ctx());
     return;
   }
-  mount(els.main, h("section", { class: "view" }, view()));
+  switch (route()) {
+    case "/swarm":
+      renderSwarm(els.main, ctx());
+      return;
+    case "/spend":
+      renderSpend(els.main, ctx());
+      return;
+    case "/settings":
+      renderSettings(els.main, ctx());
+      return;
+  }
+  mount(els.main, h("div", { id: "needs-slot" }), h("div", { id: "feed-slot", class: "main__feed scroll" }));
+  renderNeeds(document.getElementById("needs-slot"), ctx());
+  renderFeed(document.getElementById("feed-slot"), ctx());
 }
 
 function inspector() {
-  mount(els.inspector, h("p", { class: "dim" }, "Nothing is selected."));
+  renderDiff(els.inspector, ctx());
 }
 
-// ---- composer -----------------------------------------------------------
+// applyLogin takes the rail, the inspector and the composer away while a
+// stranger is at the sign-in screen: there is nothing behind the door yet.
+function applyLogin() {
+  const behind = !!store.state.auth.loginRequired;
+  for (const el of [els.rail, els.inspector, els.composer]) el.hidden = behind;
+  els.rail.parentElement.classList.toggle("app__body--single", behind);
+}
 
-let input = null;
-let sendButton = null;
-let toastSlot = null;
+// ctx is what every view gets: the picture to read and the actions to ask for
+// a change. Views never call the store or the daemon to change anything.
+function ctx() {
+  return { state: store.state, actions };
+}
 
-async function send() {
-  const text = store.state.draft.trim();
-  if (!text || !sendButton) return;
-  sendButton.disabled = true;
+// reply carries out an action that answers with a plain sentence, and shows
+// that sentence as the orchestrator's next turn.
+async function reply(promise) {
   try {
-    const result = await api.say(text, store.state.selectedProject);
-    addTurn("you", text);
-    addTurn("atrui", result.answer || "Done.");
-    store.set({ draft: "", toast: null });
-    input.value = "";
-    if (result.goal_id) store.set({ selectedGoal: result.goal_id });
+    const result = await promise;
+    if (result && result.message) addTurn("atrui", result.message);
+    store.set({ toast: null });
   } catch (err) {
     store.set({ toast: err.message });
-  } finally {
-    sendButton.disabled = false;
   }
 }
 
-function composer() {
-  input = h("textarea", {
-    class: "field composer__input",
-    rows: 1,
-    placeholder: "Ask anything, or say what to build",
-    "aria-label": "Ask anything, or say what to build",
-    oninput: (e) => store.set({ draft: e.target.value }),
-    onkeydown: (e) => {
-      if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault();
-        send();
-      }
-    },
-  });
-  sendButton = h("button", { class: "btn btn--primary", type: "button", onclick: send }, "Send");
-  toastSlot = h("p", { class: "composer__toast", role: "status", hidden: true });
-  mount(
-    els.composer,
-    toastSlot,
-    h("div", { class: "composer__row" }, input, sendButton),
-    h("p", { class: "composer__hint dim" }, "Enter sends · Shift+Enter adds a line · / commands · @ files"),
-  );
-}
+// The actions. Each one is a single promise. A failure is put in the toast,
+// except say and login, whose callers show the failure where the person is
+// looking (the composer keeps the draft; the login screen shows the countdown).
+const actions = {
+  // say sends one line to the orchestrator and turns the reply into a turn.
+  // It rejects on failure so the composer keeps the typed line.
+  say: async (text) => {
+    const line = (text || store.state.draft || "").trim();
+    if (!line) return null;
+    try {
+      const result = await api.say(line, store.state.selectedProject);
+      addTurn("you", line);
+      addTurn("atrui", result.answer || "Done.");
+      store.set({ toast: null });
+      return result;
+    } catch (err) {
+      store.set({ toast: err.message });
+      throw err;
+    }
+  },
 
-function updateToast() {
-  if (!toastSlot) return;
-  const message = store.state.toast;
-  toastSlot.hidden = !message;
-  toastSlot.textContent = message || "";
-  toastSlot.className = message ? "composer__toast pill pill--bad" : "composer__toast";
-}
+  answer: (goal, choice) => reply(api.answer(goal, choice)),
+  steer: (goal, action, task) => reply(api.steer(goal, action, task)),
+  recover: (goal, choice) => reply(api.recover(goal, choice)),
+  setBudget: (project, usd) => reply(api.setBudget(project, usd)),
+
+  selectGoal: (goal) => store.set({ selectedGoal: goal }),
+  selectProject: (name) => store.set({ selectedProject: name }),
+  openInspector: (view) => store.set({ inspector: view }),
+
+  // login signs in and re-reads who this browser is. Its error is left to the
+  // login view, which shows the server's sentence and counts the lock down.
+  login: async (code) => {
+    await api.login(code);
+    const me = await api.get("api/me");
+    store.set({ auth: { role: me.role || "", canSubmit: !!me.can_submit, loginRequired: !!me.login_required, loginOff: !!me.login_off } });
+  },
+
+  logout: async () => {
+    await api.logout();
+    store.set({ auth: { role: "", canSubmit: false, loginRequired: !store.state.auth.loginOff, loginOff: store.state.auth.loginOff } });
+  },
+};
 
 // ---- wiring -------------------------------------------------------------
 
+// last is a snapshot of the values a region was last drawn from. It must copy
+// them, not keep the store's object: the store mutates that object in place, so
+// comparing against it would always say "nothing changed".
+let last = { status: undefined, auth: undefined, inspector: undefined, project: undefined, goal: undefined };
+let lastRoute = "";
+
 function render() {
+  const s = store.state;
+  const statusChanged = s.status !== last.status;
+  const authChanged = s.auth !== last.auth;
+  const inspectorChanged = s.inspector !== last.inspector;
+  const selectionChanged = s.selectedProject !== last.project || s.selectedGoal !== last.goal;
+  const routeChanged = route() !== lastRoute;
+  last = { status: s.status, auth: s.auth, inspector: s.inspector, project: s.selectedProject, goal: s.selectedGoal };
+  lastRoute = route();
+
   preserveFocus(() => {
     updateHeader();
-    rail();
-    main();
-    inspector();
+    applyLogin();
+    if (statusChanged || selectionChanged) rail();
+    if (statusChanged || authChanged || routeChanged) main();
+    if (inspectorChanged || statusChanged) inspector();
+    // The composer never re-creates its field, so it is safe to update it on
+    // every change; it is what notices a new conversation turn.
+    renderComposer(els.composer, ctx());
     updateToast();
   });
+}
+
+function updateToast() {
+  const slot = document.getElementById("toast-slot");
+  if (!slot) return;
+  const message = store.state.toast;
+  slot.hidden = !message;
+  slot.textContent = message || "";
+  slot.className = message ? "composer__toast pill pill--bad" : "composer__toast";
 }
 
 window.addEventListener("hashchange", () => {
   mount(document.getElementById("tabs-slot"), tabs());
   render();
 });
-
-composer();
-buildHeader();
 
 // The stream writes the picture and nothing else: the draft is the composer's.
 api.stream(
@@ -234,4 +282,5 @@ api
   )
   .catch(() => store.set({ auth: { role: "", canSubmit: false, loginRequired: false, loginOff: true } }));
 
+buildHeader();
 store.subscribe(render);
