@@ -1,10 +1,14 @@
 package web
 
 import (
+	"context"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
+	"time"
 )
 
 // sixDigits is what a passcode always looks like: exactly six digits.
@@ -115,5 +119,133 @@ func TestPasscodeRejectsNonSixDigitCodesAndKeepsTheFilePrivate(t *testing.T) {
 	}
 	if mode := info.Mode().Perm(); mode != 0o600 {
 		t.Errorf("passcode file mode = %o, want 600", mode)
+	}
+}
+
+// startLoginServer runs a dashboard guarded by a passcode, with an optional
+// invite book, and returns its address and the passcode.
+func startLoginServer(t *testing.T, extra Options) (string, *Passcode) {
+	t.Helper()
+	p, err := NewPasscode(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra.Passcode = p
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	srv, err := StartServerWith(ctx, "127.0.0.1:0", fakeProvider{}, extra)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "http://" + srv.Addr(), p
+}
+
+// sessionOf returns the session cookie set by a response, if any.
+func sessionOf(resp *http.Response) *http.Cookie {
+	for _, c := range resp.Cookies() {
+		if c.Name == sessionCookie {
+			return c
+		}
+	}
+	return nil
+}
+
+func TestLoginSetsAnHttpOnlyStrictCookieAndGrantsOwner(t *testing.T) {
+	base, p := startLoginServer(t, Options{})
+
+	resp, _ := do(t, "POST", base+"/api/login", "", `{"code":"`+p.Code()+`"}`, true, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("login: status %d, want 200", resp.StatusCode)
+	}
+	session := sessionOf(resp)
+	if session == nil || !session.HttpOnly || session.SameSite != http.SameSiteStrictMode || session.Path != "/" {
+		t.Fatalf("session cookie = %+v, want HttpOnly, SameSite=Strict, Path=/", session)
+	}
+
+	me, body := do(t, "GET", base+"/api/me", "", "", true, map[string]string{"Cookie": sessionCookie + "=" + session.Value})
+	if me.StatusCode != http.StatusOK || !strings.Contains(body, `"owner"`) {
+		t.Errorf("after login: %d %q, want the owner role", me.StatusCode, body)
+	}
+}
+
+func TestLoginWithTheWrongCodeSetsNoCookie(t *testing.T) {
+	base, p := startLoginServer(t, Options{})
+
+	wrong := "000000"
+	if p.Code() == wrong {
+		wrong = "111111"
+	}
+	resp, _ := do(t, "POST", base+"/api/login", "", `{"code":"`+wrong+`"}`, true, nil)
+
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("status %d, want 401", resp.StatusCode)
+	}
+	if c := sessionOf(resp); c != nil {
+		t.Errorf("a wrong code set a session cookie: %+v", c)
+	}
+}
+
+func TestSessionSurvivesANewPasscodeValueButNotExpiry(t *testing.T) {
+	p, err := NewPasscode(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	token, expiry, err := p.NewSession(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.Session(token, now) {
+		t.Fatal("a fresh session is not valid")
+	}
+	if _, err := p.Rotate(); err != nil {
+		t.Fatal(err)
+	}
+	if !p.Session(token, now) {
+		t.Error("rotating the code signed the person out; sessions are signed with the key, not the code")
+	}
+	if p.Session(token, expiry.Add(time.Second)) {
+		t.Error("an expired session was accepted")
+	}
+	if p.Session(token+"x", now) {
+		t.Error("a tampered session was accepted")
+	}
+}
+
+func TestGuardTreatsAValidSessionAsOwnerEvenWhenProxied(t *testing.T) {
+	base, p := startLoginServer(t, Options{})
+	token, _, err := p.NewSession(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	with, _ := do(t, "GET", base+"/api/status", "", "", true, map[string]string{"Cookie": sessionCookie + "=" + token})
+	without, _ := do(t, "GET", base+"/api/status", "", "", true, nil)
+	// The shell must load without a session, or the login screen could never
+	// appear.
+	shell, _ := do(t, "GET", base+"/", "", "", true, nil)
+
+	if with.StatusCode != http.StatusOK {
+		t.Errorf("with a session: %d, want 200", with.StatusCode)
+	}
+	if without.StatusCode != http.StatusUnauthorized {
+		t.Errorf("without a session: %d, want 401", without.StatusCode)
+	}
+	if shell.StatusCode != http.StatusOK {
+		t.Errorf("the login screen itself: %d, want 200", shell.StatusCode)
+	}
+}
+
+func TestGuardStillRefusesAnInviteViewerForOwnerOnlyActions(t *testing.T) {
+	base, _ := startLoginServer(t, Options{Access: tokens{"view-token": "viewer"}, Actions: &recorder{}})
+
+	me, body := do(t, "GET", base+"/api/me", "view-token", "", true, nil)
+	add, _ := do(t, "POST", base+"/api/goals", "view-token", `{"text":"x"}`, true, nil)
+
+	if me.StatusCode != http.StatusOK || !strings.Contains(body, `"viewer"`) {
+		t.Errorf("a viewer's /api/me: %d %q", me.StatusCode, body)
+	}
+	if add.StatusCode != http.StatusForbidden {
+		t.Errorf("a viewer adding a goal: %d, want 403", add.StatusCode)
 	}
 }

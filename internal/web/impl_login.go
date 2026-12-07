@@ -1,15 +1,24 @@
 package web
 
 import (
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math/big"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // A dashboard reached from another computer needs a door. The passcode is that
@@ -35,6 +44,8 @@ type Passcode struct {
 	mu   sync.Mutex
 	code string
 	off  bool
+	// key signs session cookies. It is read from disk on first use.
+	key []byte
 }
 
 // NewPasscode opens (or creates) the passcode stored in dir. On first open a
@@ -213,4 +224,158 @@ func (p *Passcode) Check(code string) bool {
 		return false
 	}
 	return subtle.ConstantTimeCompare([]byte(want), []byte(stored)) == 1
+}
+
+// A session is what a signed-in browser carries: a random token, the moment it
+// expires, and a signature over both. It is stateless on purpose, so a daemon
+// restart does not sign everybody out. The signature key is separate from the
+// passcode, so rotating the code does not invalidate sessions already in use.
+
+const (
+	// sessionCookie is the cookie a signed-in browser sends back.
+	sessionCookie = "atrui_session"
+	// sessionKeyFile holds the signature key, next to the passcode.
+	sessionKeyFile = "session.key"
+	// sessionDuration is how long a sign-in lasts.
+	sessionDuration = 30 * 24 * time.Hour
+)
+
+// NewSession makes a signed session for now and returns its cookie value and
+// expiry. The value is self-contained: whoever holds it needs no server state
+// to be checked.
+func (p *Passcode) NewSession(now time.Time) (token string, expiry time.Time, err error) {
+	key, err := p.sessionKey()
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", time.Time{}, fmt.Errorf("cannot make a session: %w", err)
+	}
+	expiry = now.Add(sessionDuration)
+	return signSession(key, base64.RawURLEncoding.EncodeToString(raw), expiry), expiry, nil
+}
+
+// Session reports whether a cookie value is a session this dashboard signed,
+// and whether it is still valid at now. The expiry is read from the signed
+// payload, never from the cookie's own attributes, which a browser could edit.
+func (p *Passcode) Session(token string, now time.Time) bool {
+	key, err := p.sessionKey()
+	if err != nil {
+		return false
+	}
+	return checkSession(key, token, now)
+}
+
+// signSession binds a token to its expiry. The payload is readable (the expiry
+// has to be), but only the holder of the key can make a new valid one.
+func signSession(key []byte, token string, expiry time.Time) string {
+	stamp := strconv.FormatInt(expiry.Unix(), 10)
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(token + "|" + stamp))
+	return token + "." + stamp + "." + hex.EncodeToString(mac.Sum(nil))
+}
+
+// checkSession verifies a signed session and its expiry.
+func checkSession(key []byte, value string, now time.Time) bool {
+	parts := strings.Split(value, ".")
+	if len(parts) != 3 || parts[0] == "" {
+		return false
+	}
+	unix, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil || !time.Unix(unix, 0).After(now) {
+		return false
+	}
+	want := signSession(key, parts[0], time.Unix(unix, 0))
+	return hmac.Equal([]byte(want), []byte(value))
+}
+
+// sessionKey loads the signature key, making one on first use. It is cached
+// after the first read.
+func (p *Passcode) sessionKey() ([]byte, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.key != nil {
+		return p.key, nil
+	}
+	dir := filepath.Dir(p.path)
+	path := filepath.Join(dir, sessionKeyFile)
+	raw, err := os.ReadFile(path)
+	switch {
+	case err == nil:
+		key, decErr := hex.DecodeString(strings.TrimSpace(string(raw)))
+		if decErr != nil || len(key) < 16 {
+			return nil, fmt.Errorf("%s does not hold a session key; delete it to sign everyone in again", path)
+		}
+		p.key = key
+		return key, nil
+	case !errors.Is(err, os.ErrNotExist):
+		return nil, fmt.Errorf("cannot read %s: %w", path, err)
+	}
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return nil, fmt.Errorf("cannot make a session key: %w", err)
+	}
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("cannot write %s: %w", path, err)
+	}
+	if err := file.Chmod(0o600); err != nil {
+		file.Close()
+		return nil, err
+	}
+	if _, err := file.WriteString(hex.EncodeToString(key) + "\n"); err != nil {
+		file.Close()
+		return nil, err
+	}
+	if err := file.Close(); err != nil {
+		return nil, err
+	}
+	p.key = key
+	return key, nil
+}
+
+// serveLogin checks a typed code and, when it is right, sets the session
+// cookie. It is the only mutating route a visitor without a session may reach.
+func serveLogin(w http.ResponseWriter, r *http.Request, p *Passcode) {
+	if p == nil || p.Off() {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "this dashboard has no passcode gate"})
+		return
+	}
+	if !sameOriginJSON(r) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "this request did not come from the dashboard"})
+		return
+	}
+	var body struct {
+		Code string `json:"code"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "send {\"code\": \"123456\"}"})
+		return
+	}
+	if !p.Check(body.Code) {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "that code is not right"})
+		return
+	}
+	token, expiry, err := p.NewSession(time.Now())
+	if err != nil {
+		log.Printf("dashboard login failed: %v", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "the sign-in could not be saved"})
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: sessionCookie, Value: token, Path: "/", HttpOnly: true,
+		SameSite: http.SameSiteStrictMode, Expires: expiry, MaxAge: int(sessionDuration.Seconds()),
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role": string(roleOwner)})
+}
+
+// serveLogout forgets the session cookie. The session itself stays valid until
+// it expires (it is stateless), so the cookie is what is cleared.
+func serveLogout(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{
+		Name: sessionCookie, Value: "", Path: "/", HttpOnly: true,
+		SameSite: http.SameSiteStrictMode, MaxAge: -1,
+	})
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

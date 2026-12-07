@@ -123,10 +123,17 @@ func newMuxWith(provider StatusProvider, opts Options, stopStreams <-chan struct
 	})
 	mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
 		role := roleOf(r.Context())
+		gated := opts.Passcode != nil && !opts.Passcode.Off()
 		writeJSON(w, http.StatusOK, map[string]any{
 			"role": string(role), "can_submit": role.canSubmit() && opts.Actions != nil,
+			// login_required tells the app to show the code screen instead of
+			// the invite message: there is a door, and the visitor is outside it.
+			"login_required": gated && role == roleNone,
+			"login_off":      !gated,
 		})
 	})
+	mux.HandleFunc("POST /api/login", func(w http.ResponseWriter, r *http.Request) { serveLogin(w, r, opts.Passcode) })
+	mux.HandleFunc("POST /api/logout", serveLogout)
 	mux.HandleFunc("POST /api/goals", func(w http.ResponseWriter, r *http.Request) { submitGoal(w, r, opts.Actions) })
 	mux.HandleFunc("GET /api/swarm/stream", func(w http.ResponseWriter, r *http.Request) {
 		serveSwarm(w, r, opts.Swarm, stopStreams)
@@ -141,7 +148,7 @@ func newMuxWith(provider StatusProvider, opts Options, stopStreams <-chan struct
 	mux.HandleFunc("POST /api/v1/remy/dispatch", func(w http.ResponseWriter, r *http.Request) { serveRemyDispatch(w, r, opts.Actions, seen) })
 	mux.HandleFunc("GET /api/v1/remy/digest", func(w http.ResponseWriter, r *http.Request) { serveRemyDigest(w, r, provider) })
 	mux.HandleFunc("GET /api/goals/{id}/replay", func(w http.ResponseWriter, r *http.Request) { serveReplay(w, r, opts.Replay) })
-	return guard(mux, opts.Access, opts.OwnerName)
+	return guard(mux, opts)
 }
 
 func serveIndex(w http.ResponseWriter, _ *http.Request) {

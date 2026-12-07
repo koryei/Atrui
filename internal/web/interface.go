@@ -615,6 +615,10 @@ type Options struct {
 	// OwnerName is how the person running Atrui is shown to others ("Owner"
 	// when empty).
 	OwnerName string
+	// Passcode, when set and not off, puts a six-digit code in front of the
+	// dashboard: a remote visitor signs in with it, and the session cookie it
+	// sets carries owner rights. The person at the machine never needs it.
+	Passcode *Passcode
 }
 
 // Safety is what the one-tap controls ask of the program that runs the work.
