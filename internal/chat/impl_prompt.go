@@ -103,7 +103,7 @@ func question(line string, snap Snapshot) string {
 	}
 
 	if snap.Recovery != nil {
-		b.WriteString("\nWaiting for a choice: " + recoverySentence(*snap.Recovery) + "\n")
+		b.WriteString("\nWaiting for a choice. " + recoverySentence(*snap.Recovery) + "\n")
 	}
 
 	b.WriteString("\n# What the person typed\n")
