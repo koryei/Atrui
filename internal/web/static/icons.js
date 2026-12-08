@@ -53,6 +53,11 @@ const SHAPES = {
     ["path", { d: "M3 12h5.5M15.5 12H21" }],
   ],
   cross: [["path", { d: "M6.5 6.5l11 11M17.5 6.5l-11 11" }]],
+  search: [
+    ["circle", { cx: 11, cy: 11, r: 6.5 }],
+    ["path", { d: "M16 16l4.5 4.5" }],
+  ],
+  close: [["path", { d: "M6.5 6.5l11 11M17.5 6.5l-11 11" }]],
 };
 
 // icon builds one icon. size is in pixels; the colour is the text's.

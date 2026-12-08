@@ -1,5 +1,5 @@
-// The app shell: a header, three regions that scroll independently, and the
-// prompt bar. It is drawn once; a route change or a live update only updates
+// The app shell: a sidebar, a header, the page (the one region that scrolls),
+// a drawer on the right for whatever is opened, and the prompt bar. It is drawn once; a route change or a live update only updates
 // the parts that changed, and the composer is never re-created (it holds what
 // a person is typing).
 import { h, mount, preserveFocus } from "./dom.js";
@@ -7,10 +7,9 @@ import { icon } from "./icons.js";
 import { enter, glideTabs, roll } from "./motion.js";
 import { store, addTurn } from "./store.js";
 import * as api from "./api.js";
-import { render as renderGoals } from "./views/goals.js";
-import { render as renderPulse } from "./views/pulse.js";
-import { render as renderFeed } from "./views/feed.js";
-import { render as renderNeeds, newestNeeding } from "./views/needs.js";
+import { renderGoal } from "./views/goals.js";
+import { render as renderOverview } from "./views/overview.js";
+import { newestNeeding } from "./views/needs.js";
 import { render as renderComposer } from "./views/composer.js";
 import { render as renderDiff } from "./views/diff.js";
 import { render as renderReplay } from "./views/replay.js";
@@ -27,7 +26,14 @@ const els = {
 };
 
 // The four views. The hash is the address, so a view can be linked to.
-const routes = { "/": "Workspace", "/swarm": "Swarm", "/spend": "Spend", "/settings": "Settings" };
+const routes = { "/": "Overview", "/swarm": "Swarm", "/spend": "Spend", "/settings": "Settings" };
+
+// The sidebar's groups. The first has no heading: it is where everyone starts.
+const routeGroups = [
+  { label: "", paths: ["/", "/swarm"] },
+  { label: "Money", paths: ["/spend"] },
+  { label: "Manage", paths: ["/settings"] },
+];
 
 // One icon per view, so the tabs read at a glance as well as by name.
 const routeIcons = { "/": "workspace", "/swarm": "swarm", "/spend": "spend", "/settings": "settings" };
@@ -46,7 +52,7 @@ function money(usd) {
 function brand() {
   return h(
     "a",
-    { class: "brand", href: "#/", "aria-label": "Atrui, back to the workspace" },
+    { class: "brand", href: "#/", "aria-label": "Atrui, back to the overview" },
     h("img", { src: "static/logo.svg", alt: "", width: 20, height: 20 }),
     h("span", {}, "Atrui"),
   );
@@ -71,7 +77,7 @@ function tabs() {
 // ---- the sidebar ------------------------------------------------------------
 
 // routeCount is the small number beside a view in the sidebar: what in it
-// wants attention. Workspace counts goals waiting on a person, Swarm the
+// wants attention. Overview counts goals waiting on a person, Swarm the
 // agents at work. The others have nothing to count.
 function routeCount(path) {
   const status = store.state.status || {};
@@ -85,23 +91,24 @@ function routeCount(path) {
 // count.
 function sideNav() {
   const current = route();
+  const item = (path) => {
+    const count = routeCount(path);
+    return h(
+      "a",
+      {
+        class: "side-nav__item" + (path === current ? " tab--on" : ""),
+        href: "#" + path,
+        "aria-current": path === current ? "page" : null,
+      },
+      icon(routeIcons[path] || "dot"),
+      h("span", { class: "side-nav__name" }, routes[path]),
+      count ? h("span", { class: "side-nav__count num", "aria-label": `${count} waiting` }, String(count)) : null,
+    );
+  };
   return h(
     "nav",
     { class: "side-nav", "aria-label": "Views" },
-    Object.entries(routes).map(([path, name]) => {
-      const count = routeCount(path);
-      return h(
-        "a",
-        {
-          class: "side-nav__item" + (path === current ? " tab--on" : ""),
-          href: "#" + path,
-          "aria-current": path === current ? "page" : null,
-        },
-        icon(routeIcons[path] || "dot"),
-        h("span", { class: "side-nav__name" }, name),
-        count ? h("span", { class: "side-nav__count num", "aria-label": `${count} waiting` }, String(count)) : null,
-      );
-    }),
+    routeGroups.flatMap((group) => [group.label ? h("p", { class: "side-nav__label" }, group.label) : null, ...group.paths.map(item)]),
   );
 }
 
@@ -143,18 +150,16 @@ function budgetCard() {
   );
 }
 
-// buildSidebar lays out the rail once: the brand, the views, the goals (their
-// own slot, which the goals view redraws) and the budget card.
+// buildSidebar lays out the sidebar once: the brand, the views and, at the
+// foot, today's budget.
 function buildSidebar() {
   mount(
     els.rail,
     h("div", { class: "side__brand" }, brand()),
     h("div", { id: "side-nav-slot" }),
-    h("h2", { class: "side__label" }, "Goals"),
-    h("div", { id: "goals-slot", class: "side__goals scroll" }),
+    h("div", { class: "side__spacer" }),
     h("div", { id: "budget-slot" }),
   );
-  els.goals = document.getElementById("goals-slot");
 }
 
 // updateSidebar redraws the parts of the sidebar that follow the status.
@@ -233,9 +238,6 @@ function buildHeader() {
     h("span", { id: "tabs-slot" }),
     h("span", { id: "title-slot" }),
     h("span", { class: "header__spacer" }),
-    // On a narrow screen the rail and the inspector are sheets, opened here.
-    h("button", { class: "btn sheet-toggle", type: "button", "aria-label": "Show goals", "aria-controls": "rail", "aria-expanded": "false", onclick: () => toggleSheet("app--rail") }, "Goals"),
-    h("button", { class: "btn sheet-toggle", type: "button", "aria-label": "Show details", "aria-controls": "inspector", "aria-expanded": "false", onclick: () => toggleSheet("app--inspector") }, "Details"),
     h("span", { id: "project-slot" }),
     h("span", { id: "conn-slot" }),
     h("span", { id: "people-slot" }),
@@ -254,46 +256,14 @@ function mountTabs() {
   mount(document.getElementById("title-slot"), pageTitle());
 }
 
-// toggleSheet opens one of the two narrow-screen sheets and closes the other.
-function toggleSheet(which) {
-  const app = document.getElementById("app");
-  const other = which === "app--rail" ? "app--inspector" : "app--rail";
-  app.classList.remove(other);
-  const opening = !app.classList.contains(which);
-  app.classList.toggle(which);
-  syncSheetToggles();
-  // Opening moves the keyboard into the sheet (its container, which survives
-  // the rail's re-renders), so the next Tab reaches its controls rather than
-  // the rest of the header.
-  if (opening) {
-    const sheet = document.getElementById(which === "app--rail" ? "rail" : "inspector");
-    if (sheet) sheet.focus();
-  }
-}
-
-// syncSheetToggles keeps each toggle's aria-expanded honest.
-function syncSheetToggles() {
-  const app = document.getElementById("app");
-  for (const [label, which] of [["Goals", "app--rail"], ["Details", "app--inspector"]]) {
-    const toggle = Array.from(document.querySelectorAll(".sheet-toggle")).find((b) => b.textContent === label);
-    if (toggle) toggle.setAttribute("aria-expanded", String(app.classList.contains(which)));
-  }
-}
-
-// Escape closes an open sheet and puts the keyboard back on its toggle: a
-// sheet covers the page on a phone, so there must be a way out without a
-// mouse. A view that already handled the key (the composer's menus) says so
-// with preventDefault, and is left alone.
+// Escape closes the drawer and puts the keyboard back on what opened it. A
+// view that already handled the key (the composer's menus) says so with
+// preventDefault, and is left alone.
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape" || event.defaultPrevented) return;
-  const app = document.getElementById("app");
-  const open = app.classList.contains("app--rail") ? "app--rail" : app.classList.contains("app--inspector") ? "app--inspector" : "";
-  if (!open) return;
-  app.classList.remove(open);
-  syncSheetToggles();
-  const label = open === "app--rail" ? "Goals" : "Details";
-  const toggle = Array.from(document.querySelectorAll(".sheet-toggle")).find((b) => b.textContent === label);
-  if (toggle) toggle.focus();
+  if (!drawerOpen()) return;
+  event.preventDefault();
+  actions.closeDrawer();
 });
 
 function updateHeader() {
@@ -314,15 +284,7 @@ function updateHeader() {
 
 // ---- regions ------------------------------------------------------------
 
-function rail() {
-  renderGoals(els.goals, ctx());
-}
-
-// main draws the workspace, or the view the address names.
-//
-// The workspace is two regions inside the main column: the card that says what
-// needs a person, above the live feed. They are separate slots so the card can
-// re-render without touching the feed's open details.
+// main draws the view the address names.
 function main() {
   const auth = store.state.auth;
   if (auth.loginRequired) {
@@ -340,30 +302,83 @@ function main() {
       renderSettings(els.main, ctx());
       return;
   }
-  mount(els.main, h("div", { id: "needs-slot" }), h("div", { id: "feed-slot", class: "main__feed scroll" }));
-  renderNeeds(document.getElementById("needs-slot"), ctx());
-  renderFeed(document.getElementById("feed-slot"), ctx());
+  renderOverview(els.main, ctx());
 }
 
-function inspector() {
+// ---- the drawer -------------------------------------------------------------------
+
+// What the drawer shows: a change (diff), a replay, or an open goal. Nothing
+// open means no drawer: the page keeps the whole width.
+function openGoal() {
+  const id = store.state.selectedGoal;
+  if (!id) return null;
+  return ((store.state.status || {}).threads || []).find((t) => t.id === id) || null;
+}
+
+function drawerOpen() {
+  return !!store.state.inspector || !!openGoal();
+}
+
+function drawerTitle() {
   const view = store.state.inspector;
-  if (view && view.kind === "replay") {
-    renderReplay(els.inspector, ctx());
+  if (view && view.kind === "replay") return "Replay";
+  if (view) return "Change";
+  return "Goal";
+}
+
+// The drawer's frame is built once: a bar with its name and a close button,
+// and the body the views draw into.
+const drawerName = h("h2", { class: "drawer__name", id: "drawer-name" });
+const drawerBody = h("div", { class: "drawer__body" });
+function buildDrawer() {
+  els.inspector.setAttribute("aria-labelledby", "drawer-name");
+  els.inspector.removeAttribute("aria-label");
+  mount(
+    els.inspector,
+    h(
+      "div",
+      { class: "drawer__bar" },
+      drawerName,
+      h(
+        "button",
+        { class: "btn drawer__close", type: "button", "aria-label": "Close", "aria-keyshortcuts": "Escape", onclick: () => actions.closeDrawer() },
+        icon("close", 14),
+        h("kbd", { class: "key" }, "Esc"),
+      ),
+    ),
+    drawerBody,
+  );
+}
+
+let wasOpen = false;
+function inspector() {
+  const open = drawerOpen();
+  document.getElementById("app").classList.toggle("app--drawer", open);
+  els.inspector.hidden = !open;
+  if (!open) {
+    mount(drawerBody);
+    wasOpen = false;
     return;
   }
-  // With nothing open the inspector is the swarm's pulse, not an empty panel.
-  if (!view) {
-    renderPulse(els.inspector, ctx());
-    return;
+  drawerName.textContent = drawerTitle();
+  const view = store.state.inspector;
+  if (view && view.kind === "replay") renderReplay(drawerBody, ctx());
+  else if (view) renderDiff(drawerBody, ctx());
+  else renderGoal(drawerBody, ctx(), openGoal());
+  // Opening moves the keyboard into the drawer, so the next Tab reaches its
+  // controls rather than the rest of the page.
+  if (!wasOpen) {
+    wasOpen = true;
+    els.inspector.focus();
   }
-  renderDiff(els.inspector, ctx());
 }
 
 // applyLogin takes the rail, the inspector and the composer away while a
 // stranger is at the sign-in screen: there is nothing behind the door yet.
 function applyLogin() {
   const behind = !!store.state.auth.loginRequired;
-  for (const el of [els.rail, els.inspector, els.composer]) el.hidden = behind;
+  for (const el of [els.rail, els.composer]) el.hidden = behind;
+  if (behind) els.inspector.hidden = true;
   els.rail.parentElement.classList.toggle("app__body--single", behind);
   document.getElementById("app").classList.toggle("app--login", behind);
 }
@@ -422,7 +437,16 @@ const actions = {
       return result;
     }),
 
-  selectGoal: (goal) => store.set({ selectedGoal: goal }),
+  // Opening a goal closes a change or replay that was open: the drawer shows
+  // one thing at a time.
+  selectGoal: (goal) => store.set({ selectedGoal: goal, inspector: null }),
+  // closeDrawer puts the keyboard back on the row or line that opened it.
+  closeDrawer: () => {
+    const goal = store.state.selectedGoal;
+    store.set({ selectedGoal: "", inspector: null });
+    const back = goal ? els.main.querySelector(`[data-goal="${CSS.escape(goal)}"]`) : null;
+    (back || els.main).focus();
+  },
   selectProject: (name) => store.set({ selectedProject: name }),
   openInspector: (view) => store.set({ inspector: view }),
 
@@ -578,18 +602,14 @@ function render() {
     updateHeader();
     if (statusChanged || routeChanged) updateSidebar();
     applyLogin();
-    if (statusChanged || selectionChanged) rail();
-    if (statusChanged || authChanged || routeChanged) keepFocus(els.main, main);
-    if (inspectorChanged || statusChanged) keepFocus(els.inspector, inspector);
+    // The overview's table follows the open goal and the chosen project.
+    if (statusChanged || authChanged || routeChanged || selectionChanged) keepFocus(els.main, main);
+    if (inspectorChanged || statusChanged || selectionChanged) keepFocus(els.inspector, inspector);
     // A view comes in part by part when it is first shown: on a route change,
     // and once when the daemon's first picture arrives. Stream frames do not.
     const firstPicture = statusChanged && !hadPicture && !!s.status;
     if (firstPicture) hadPicture = true;
     if (routeChanged || firstPicture) enter(viewParts(els.main));
-    if (firstPicture) {
-      enter(viewParts(els.inspector));
-      enter(els.goals.querySelectorAll(".goal"));
-    }
     // The composer never re-creates its field, so it is safe to update it on
     // every change; it is what notices a new conversation turn.
     renderComposer(els.composer, ctx());
@@ -651,6 +671,7 @@ window.addEventListener("hashchange", () => {
 
 buildHeader();
 buildSidebar();
+buildDrawer();
 store.subscribe(render);
 
 // The narrow-screen sheets are pinned below the header, and the header wraps
@@ -685,8 +706,7 @@ const shortcutRows = [
   ["← →", "Choose an answer on a card that needs you"],
   ["Enter", "Send the highlighted answer"],
   ["← → on the switch", "Talk or Build in the prompt"],
-  ["↑ ↓", "Move through the goals"],
-  ["Esc", "Close a sheet or a menu"],
+  ["Esc", "Close the drawer or a menu"],
   ["?", "This list"],
 ];
 

@@ -1,144 +1,87 @@
-/* The goals rail: a list of goals, each a disclosure button, with the open
-   goal's tasks underneath. Colours come from tokens.css. */
+/* A goal in the drawer (views/goals.js) and the dot bar the goals table
+   draws for each goal. Colours come from tokens.css. */
 
-/* The filter above the list. It stretches to the rail's width, and is never
-   part of the list it filters. */
-.rail__search {
-  flex: none;
-  /* The field's own width is 100%, so margins on top of that overflowed the
-     rail by their sum. An input with width: auto takes its own intrinsic
-     size rather than stretching, so the width is the rail less the margins. */
-  box-sizing: border-box;
-  width: calc(100% - 2 * var(--space-2));
-  margin: var(--space-2) var(--space-2) 0;
+/* ---- the open goal ---- */
+
+.drawer-goal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
 }
 
-.rail__goals {
+.drawer-goal__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
   margin: 0;
-  padding: var(--space-2) 0;
-  list-style: none;
 }
 
-.goals__group-list {
+.drawer-goal__project {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.drawer-goal__title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.drawer-goal__progress {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.drawer-goal__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.drawer-goal__needs {
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  border-radius: var(--radius);
+  background: rgba(239, 68, 68, 0.06);
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.drawer-goal__label {
+  margin: var(--space-2) 0 0;
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.goal__task-list {
+  display: grid;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-/* A project's name above its goals, only when several projects are shown.
-   A micro-label, not a heading: it names a group, it does not compete with
-   the goal titles under it. */
-.goals__group-title {
-  margin: var(--space-3) var(--space-3) var(--space-1);
-  font: 500 12px/1.4 var(--mono);
-  color: var(--muted);
-}
-
-.goals__empty {
-  padding: var(--space-2) var(--space-3);
-  font-size: 13px;
-}
-
-/* One goal. The whole row is the button, so the target is as big as the row. */
-.goal__button {
-  display: grid;
-  gap: 2px;
-  width: 100%;
-  padding: var(--space-2) var(--space-3);
-  border: 0;
-  border-left: 2px solid transparent;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.goal__button:hover {
-  background: var(--panel);
-}
-
-.goal__button--selected {
-  border-left-color: var(--amber);
-  background: var(--panel);
-}
-
-.goal__top {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-}
-
-.goal__state {
-  font-size: 12px;
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.goal__state--planning {
-  color: var(--dim);
-}
-
-.goal__state--working {
-  color: var(--amber);
-}
-
-.goal__state--done {
-  color: var(--emerald);
-}
-
-.goal__state--needs-you {
-  color: var(--crimson);
-}
-
-.goal__title {
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-
-.goal__button--selected .goal__title {
-  color: var(--amber);
-}
-
-/* The daemon's progress sentence: two lines at most, never three. */
-.goal__progress {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  max-height: calc(2 * 1.4em);
-  overflow: hidden;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-
-/* The tasks of the open goal. */
-.goal__tasks {
-  padding: 0 var(--space-3) var(--space-2) var(--space-4);
-}
-
-.goal__tasks[hidden] {
-  display: none;
-}
-
-.goal__task-list {
-  display: grid;
-  gap: var(--space-2);
-  margin: 0;
-  padding: var(--space-1) 0 var(--space-1) var(--space-3);
-  border-left: 1px solid var(--hairline);
-  list-style: none;
+.goal__task-list > li {
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--hairline);
 }
 
 .goal__tasks-empty {
   margin: 0;
-  padding: var(--space-1) 0 var(--space-1) var(--space-3);
-  border-left: 1px solid var(--hairline);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .task__row {
@@ -150,7 +93,9 @@
 
 .task__state {
   flex: none;
-  font-size: 11px;
+  min-width: 72px;
+  font-family: var(--mono);
+  font-size: 12px;
   color: var(--muted);
   white-space: nowrap;
 }
@@ -173,7 +118,7 @@
 
 .task__title {
   min-width: 0;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text);
   overflow-wrap: anywhere;
 }
@@ -197,17 +142,12 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1) var(--space-2);
-  margin-top: var(--space-2);
-  padding: var(--space-1) 0 var(--space-1) var(--space-3);
-  border-left: 1px solid var(--hairline);
+  gap: var(--space-2);
 }
 
 .goal__action {
   max-width: 100%;
-  min-height: 30px;
-  padding: 3px 10px;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.3;
   text-align: left;
   white-space: normal;
@@ -231,49 +171,51 @@
 
 .goal__link {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
 }
 
-.goal__link:hover {
-  color: var(--amber);
+@media (hover: hover) {
+  .goal__link:hover {
+    color: var(--amber);
+  }
 }
 
 /* Touch screens get real hit targets. */
 @media (pointer: coarse) {
-  .goal__button {
-    min-height: 44px;
-  }
-
   .goal__action {
     min-height: 44px;
   }
 }
 
-/* One segment per task under each goal: emerald merged, amber working,
-   crimson stuck, hairline still waiting. */
-.goal__bar {
-  display: flex;
-  gap: 3px;
-  margin-top: 6px;
-  max-width: 100%;
+/* ---- the dot bar ----
+
+   One small cell per share of the goal's tasks: emerald done, amber working,
+   crimson stuck, dark still waiting. The "3 of 7" beside it says the same in
+   words. */
+.goal-bar {
+  display: inline-flex;
+  flex: 1 1 auto;
+  gap: 2px;
+  min-width: 0;
+  max-width: 220px;
 }
 
-.goal__seg {
+.goal-bar__seg {
   flex: 1 1 0;
-  max-width: 28px;
-  height: 4px;
+  min-width: 2px;
+  height: 14px;
   border-radius: 1px;
-  background: #2E2E36;
+  background: #1C1C22;
 }
 
-.goal__seg--done {
+.goal-bar__seg--done {
   background: var(--emerald);
 }
 
-.goal__seg--working {
+.goal-bar__seg--working {
   background: var(--amber);
 }
 
-.goal__seg--stuck {
+.goal-bar__seg--stuck {
   background: var(--crimson);
 }

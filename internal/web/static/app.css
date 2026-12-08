@@ -275,15 +275,12 @@
   color: var(--dim);
 }
 
-/* The goals column. It scrolls itself: a long list must never push the
-   composer or the credit line off the page. */
+/* The sidebar: the brand, the views and today's budget. */
 .rail {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  overflow: auto;
   border-right: 1px solid var(--hairline);
-  background: var(--obsidian);
 }
 
 /* A region that scrolls inside itself, never the page. */
@@ -358,19 +355,89 @@
 
 .app__body {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr) 420px;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
 }
 
 .main {
   min-width: 0;
-  padding: var(--space-4);
+  padding: var(--space-5);
 }
 
-.inspector {
-  padding: var(--space-4);
+.main:focus {
+  outline: none;
+}
+
+/* ---- the drawer ----------------------------------------------------------
+
+   Whatever is opened (a goal, a change, a replay) slides over the right of
+   the page rather than taking a column of its own, so the page keeps its
+   whole width until something is asked for. Escape or the close button puts
+   it away. */
+.drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  width: min(520px, 100vw);
   border-left: 1px solid var(--hairline);
+  background: var(--panel);
+}
+
+.drawer:focus {
+  outline: none;
+}
+
+.drawer[hidden] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .drawer {
+    animation: drawer-in 220ms cubic-bezier(0.2, 0, 0, 1);
+  }
+}
+
+@keyframes drawer-in {
+  from {
+    translate: 24px 0;
+    opacity: 0;
+  }
+}
+
+.drawer__bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 56px;
+  padding: 0 var(--space-4) 0 var(--space-5);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.drawer__name {
+  margin: 0;
+  font-family: var(--pixel);
+  font-size: 18px;
+  font-weight: 400;
+}
+
+.drawer__close {
+  gap: var(--space-2);
+}
+
+.drawer__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: var(--space-5);
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--hairline) transparent;
 }
 
 .brand {
@@ -519,27 +586,22 @@
   color: var(--muted);
 }
 
-/* Below 900px the rail and the inspector become sheets over the feed, so the
-   feed and the composer are what stays on screen. */
-.sheet-toggle {
-  display: none;
-}
-
-/* The sign-in screen has nothing behind the door yet, so the three regions
-   beside it are hidden and the main column takes the whole width. */
+/* The sign-in screen has nothing behind the door yet, so the main column
+   takes the whole width. */
 .app__body--single {
   grid-template-columns: minmax(0, 1fr);
 }
 
 @media (max-width: 900px) {
-  .app__body {
-    grid-template-columns: minmax(0, 1fr);
+  /* The views move into the header's tabs, so there is no sidebar. */
+  .rail {
+    display: none;
   }
 
-  /* The header holds the brand, the tabs, both sheet buttons, the project,
-     the connection state, the spend and sign-out. Between a phone and a
-     tablet that is wider than the window, so it wraps (as it already did
-     under 520px) rather than pushing the page sideways. */
+  /* The header holds the brand, the tabs, the project, the connection
+     state, the spend and sign-out. Between a phone and a tablet that is
+     wider than the window, so it wraps rather than pushing the page
+     sideways. */
   .app__header {
     flex-wrap: wrap;
   }
@@ -557,50 +619,8 @@
     white-space: nowrap;
   }
 
-  .rail,
-  .inspector {
-    position: fixed;
-    /* Below the header, which wraps on a narrow screen: app.js measures it. */
-    top: var(--header-h, 49px);
-    right: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 20;
-    display: none;
-    background: var(--obsidian);
-  }
-
-  .rail {
-    border-right: 0;
-    /* The sheet is fixed to the window, so its own list must scroll inside
-       it; otherwise a long goal list runs off the bottom of the screen. */
-    overflow: auto;
-  }
-
-  .inspector {
-    border-left: 0;
-    border-top: 1px solid var(--hairline);
-  }
-
-  .app--rail .rail {
-    display: flex;
-  }
-
-  .app--inspector .inspector {
-    display: block;
-  }
-
-  .sheet-toggle {
-    display: inline-flex;
-  }
-}
-
-/* Between a tablet and a laptop the rail and the inspector together leave the
-   middle column barely wider than a phone. They give up their full width
-   first, so every view keeps a usable main column. */
-@media (min-width: 901px) and (max-width: 1200px) {
-  .app__body:not(.app__body--single) {
-    grid-template-columns: 240px minmax(0, 1fr) 320px;
+  .main {
+    padding: var(--space-3);
   }
 }
 
@@ -635,11 +655,9 @@
   }
 }
 
-/* A region marked hidden stays hidden: the rail is a flex column by default
-   and a sheet is opened by a class, and either would otherwise beat the
-   browser's own [hidden] rule (the sign-in screen hides both). */
-.rail[hidden],
-.inspector[hidden] {
+/* A region marked hidden stays hidden: the rail is a flex column by default,
+   which would otherwise beat the browser's own [hidden] rule. */
+.rail[hidden] {
   display: none;
 }
 
@@ -687,8 +705,7 @@
 .app--login #people-slot,
 .app--login #project-slot,
 .app--login #signout-slot,
-.app--login .tabs,
-.app--login .sheet-toggle {
+.app--login .tabs {
   display: none;
 }
 
@@ -745,22 +762,21 @@
   border: 0;
 }
 
-/* ---- the terminal shell (desktop) ----------------------------------------
+/* ---- the desktop shell ------------------------------------------------------
 
    From 901px the sidebar runs the full height on the left: the brand, the
-   views, the goals and today's budget. The header, the work and the prompt
-   sit to its right. .app__body steps out of the way (display: contents) so
-   its three regions join the page's own grid. Below 901px nothing here
-   applies and the phone layout (header tabs, sheets) is unchanged. */
+   views and today's budget. The header, the page and the prompt sit to its
+   right. .app__body steps out of the way (display: contents) so its regions
+   join the page's own grid. Below 901px the views are the header's tabs. */
 @media (min-width: 901px) {
   .app {
-    grid-template-columns: 264px minmax(0, 1fr) 400px;
+    grid-template-columns: 248px minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto auto;
     grid-template-areas:
-      "side header header"
-      "side main inspector"
-      "side composer composer"
-      "side credit credit";
+      "side header"
+      "side main"
+      "side composer"
+      "side credit";
   }
 
   .app__body {
@@ -779,10 +795,6 @@
 
   .main {
     grid-area: main;
-  }
-
-  .inspector {
-    grid-area: inspector;
   }
 
   .composer {
@@ -830,18 +842,9 @@
   }
 }
 
-@media (min-width: 901px) and (max-width: 1200px) {
-  .app {
-    grid-template-columns: 232px minmax(0, 1fr) 320px;
-  }
-}
-
-/* Below 901px the title gives way to the tabs, and the sidebar's own views
-   are not repeated inside the Goals sheet. */
+/* Below 901px the title gives way to the tabs. */
 @media (max-width: 900px) {
-  #title-slot,
-  .side__brand,
-  #side-nav-slot {
+  #title-slot {
     display: none;
   }
 }
@@ -925,18 +928,17 @@
   background: #17171B;
 }
 
-.side__label {
-  margin: var(--space-2) var(--space-4) var(--space-1);
-  font-family: var(--mono);
+/* A group's name in the sidebar: small, quiet, above its views. */
+.side-nav__label {
+  margin: var(--space-4) var(--space-3) var(--space-1);
   font-size: 12px;
   font-weight: 500;
   color: var(--dim);
 }
 
-.side__goals {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
+/* Pushes the budget card to the foot of the sidebar. */
+.side__spacer {
+  flex: 1 1 auto;
 }
 
 /* ---- today's budget, at the foot of the sidebar ---- */

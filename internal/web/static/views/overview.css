@@ -1,0 +1,236 @@
+/* The overview (views/overview.js): the key numbers, what needs a person,
+   two charts, the goals table and the recent activity, in one column that
+   the page scrolls. Every panel shares one inset and one gap. */
+
+.overview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-width: 1600px;
+  margin-inline: auto;
+}
+
+/* A panel with a name gets the same inset everywhere. */
+.chart,
+.table-panel,
+.activity-panel {
+  padding: var(--space-4) var(--space-5);
+}
+
+#needs-slot:empty {
+  display: none;
+}
+
+/* ---- the two charts ---- */
+
+.overview__charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+  gap: var(--space-4);
+}
+
+/* ---- the goals table ---- */
+
+.table-panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.panel__count {
+  margin-left: var(--space-2);
+  color: var(--dim);
+}
+
+.table-search__wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: min(260px, 100%);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--obsidian);
+  color: var(--dim);
+}
+
+.table-search__wrap:focus-within {
+  border-color: var(--muted);
+}
+
+.table-search {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 7px 0;
+  border: 0;
+  background: transparent;
+  font-size: 14px;
+}
+
+.table-search:focus-visible {
+  outline: none;
+}
+
+/* The columns, shared by the head and every row, so they line up. */
+.goals-table__head,
+.goals-table__row {
+  display: grid;
+  grid-template-columns: minmax(0, 2.4fr) minmax(0, 0.9fr) 132px minmax(0, 1.6fr) 96px 20px;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.goals-table__head {
+  padding: 0 var(--space-3) var(--space-2);
+  border-bottom: 1px solid var(--hairline);
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--dim);
+}
+
+.goals-table__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.goals-table__rows > li + li {
+  border-top: 1px solid var(--hairline);
+}
+
+/* A row is one button: the whole line is the target. */
+.goals-table__row {
+  width: 100%;
+  min-height: 52px;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-chip);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition-property: background-color;
+  transition-duration: 150ms;
+}
+
+@media (hover: hover) {
+  .goals-table__row:hover {
+    background: #17171B;
+  }
+}
+
+.goals-table__row--open {
+  background: #17171B;
+}
+
+.goals-table__goal {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.goals-table__project,
+.goals-table__when {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.goals-table__progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.goals-table__count {
+  flex: none;
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.goals-table__open {
+  color: var(--dim);
+  font-size: 18px;
+  text-align: right;
+}
+
+.goals-table__row--open .goals-table__open {
+  color: var(--amber);
+}
+
+.table-empty {
+  margin: 0;
+  padding: var(--space-4) 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* On a narrow page a row becomes two lines: the goal and its state, then
+   its bar and when it started. The project rides on the second line. */
+@media (max-width: 860px) {
+  .goals-table__head {
+    display: none;
+  }
+
+  .goals-table__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "goal state"
+      "progress when";
+    gap: var(--space-2) var(--space-3);
+    padding-block: var(--space-3);
+  }
+
+  .goals-table__goal {
+    grid-area: goal;
+    white-space: normal;
+  }
+
+  .goals-table__state {
+    grid-area: state;
+  }
+
+  .goals-table__progress {
+    grid-area: progress;
+  }
+
+  .goals-table__when {
+    grid-area: when;
+  }
+
+  .goals-table__project,
+  .goals-table__open {
+    display: none;
+  }
+}
+
+/* ---- recent activity ---- */
+
+.activity-panel .feed__rows {
+  margin-top: var(--space-2);
+}
+
+.feed__more {
+  margin-top: var(--space-3);
+}
+
+/* On a phone what needs a person comes right under the page name, above the
+   numbers, so its answers are on the first screen. */
+@media (max-width: 900px) {
+  .overview > .view__title {
+    order: -2;
+  }
+  #needs-slot {
+    order: -1;
+  }
+}
