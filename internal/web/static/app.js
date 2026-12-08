@@ -370,11 +370,20 @@ function focusKey(el) {
   };
 }
 
-function findFocusTarget(root, key) {
+function findFocusTarget(root, key, active) {
   let target = key.id ? document.getElementById(key.id) : null;
   if (target && !root.contains(target)) target = null;
   if (!target && key.need) target = root.querySelector(`[data-need-choice="${key.need}"]`);
   if (!target && key.action && key.goal) target = root.querySelector(`[data-action="${key.action}"][data-goal="${key.goal}"]`);
+  // Last resort: the same kind of element saying the same thing. Views that
+  // rebuild a list give their controls no id, but their words are stable.
+  if (!target && active) {
+    const text = (active.textContent || "").trim();
+    if (text) {
+      const tag = active.tagName.toLowerCase();
+      target = Array.from(root.querySelectorAll(tag)).find((e) => (e.textContent || "").trim() === text) || null;
+    }
+  }
   return target;
 }
 
@@ -389,7 +398,7 @@ function keepFocus(root, update) {
   const end = inside && "selectionEnd" in active ? active.selectionEnd : null;
   update();
   if (!key) return;
-  const target = findFocusTarget(root, key);
+  const target = findFocusTarget(root, key, active);
   if (!target) return;
   target.focus();
   if (start !== null && end !== null && "setSelectionRange" in target) target.setSelectionRange(start, end);
