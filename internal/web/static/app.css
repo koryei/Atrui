@@ -132,10 +132,14 @@
   font-weight: 600;
 }
 
-/* A lighter amber for hover, mixed from the tokens rather than a new hex. */
-.btn--primary:hover {
-  background: color-mix(in srgb, var(--amber) 85%, var(--text));
-  border-color: color-mix(in srgb, var(--amber) 85%, var(--text));
+/* A lighter amber for hover, mixed from the tokens rather than a new hex.
+   Hover only where there is a pointer that hovers: on a touch screen a
+   hover style sticks after the tap and reads as a pressed state. */
+@media (hover: hover) {
+  .btn--primary:not(:disabled):hover {
+    background: color-mix(in srgb, var(--amber) 85%, var(--text));
+    border-color: color-mix(in srgb, var(--amber) 85%, var(--text));
+  }
 }
 
 .btn--danger {
@@ -143,9 +147,117 @@
   border-color: rgba(239, 68, 68, 0.5);
 }
 
-.btn--danger:hover {
-  border-color: var(--crimson);
+@media (hover: hover) {
+  .btn--danger:not(:disabled):hover {
+    border-color: var(--crimson);
+  }
 }
+
+/* A key cap, for the keys the page names in a hint ("← → choose"). */
+.key {
+  display: inline-block;
+  min-width: 18px;
+  margin-right: 2px;
+  padding: 0 4px;
+  border: 1px solid var(--hairline);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* ---- a row of answers (views/choices.js) ---------------------------------
+
+   It reads like a terminal menu: every answer is drawn as an outline, and
+   the highlighted one, the one Enter sends, is filled. The fill follows the
+   arrow keys, so there is only ever one filled answer in the row. A cancel
+   fills crimson rather than amber, so the eye catches what Enter would do. */
+.choices .choice {
+  position: relative;
+  background: var(--panel);
+  border-color: var(--hairline);
+  color: var(--text);
+  font-weight: 500;
+  transition-property: scale, border-color, background-color, color;
+}
+
+.choices .choice.btn--danger {
+  color: var(--crimson);
+  border-color: rgba(239, 68, 68, 0.5);
+}
+
+.choices .choice--on:not(:disabled) {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--obsidian);
+  font-weight: 600;
+}
+
+.choices .choice--on.btn--danger:not(:disabled) {
+  background: var(--crimson);
+  border-color: var(--crimson);
+  color: var(--obsidian);
+}
+
+@media (hover: hover) {
+  .choices .choice:not(.choice--on):not(:disabled):hover {
+    border-color: var(--muted);
+    background: var(--panel);
+  }
+
+  .choices .choice--on:not(:disabled):hover {
+    background: color-mix(in srgb, var(--amber) 85%, var(--text));
+    border-color: color-mix(in srgb, var(--amber) 85%, var(--text));
+  }
+
+  .choices .choice--on.btn--danger:not(:disabled):hover {
+    background: color-mix(in srgb, var(--crimson) 85%, var(--text));
+    border-color: color-mix(in srgb, var(--crimson) 85%, var(--text));
+  }
+}
+
+/* The Enter cap rides on the highlighted answer only. Every answer keeps
+   room for it (visibility, not display), so a label never shifts when the
+   highlight arrives and never runs under the cap on a narrow card. */
+.choice__enter {
+  flex: none;
+  visibility: hidden;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 16px;
+  opacity: 0.7;
+}
+
+.choice--on:not(:disabled) .choice__enter {
+  visibility: visible;
+}
+
+/* A label that is longer than its answer wraps beside the cap. */
+.choice__label {
+  min-width: 0;
+}
+
+/* On a narrow card the cap gives its room back to the label. */
+@container (max-width: 480px) {
+  .choice__enter {
+    display: none;
+  }
+}
+
+/* Keyboard focus on a filled answer: the ring sits outside the fill. */
+.choices .choice:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
 
 /* Inputs. */
 .field {
@@ -397,6 +509,7 @@
   font-size: 12px;
 }
 
+
 .credit {
   display: flex;
   gap: var(--space-2);
@@ -498,8 +611,9 @@
     display: none;
   }
 
+  /* Wide enough for "All projects"; a longer project name ellipsizes. */
   .project-select {
-    max-width: 120px;
+    max-width: 150px;
   }
 }
 
@@ -702,6 +816,18 @@
   .app--login #title-slot {
     display: none;
   }
+
+  /* The bracketed title in the header names the view on desktop, so the
+     view's own heading stays for screen readers only. */
+  .view__title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
 }
 
 @media (min-width: 901px) and (max-width: 1200px) {
@@ -872,4 +998,14 @@
   font-weight: 400;
   letter-spacing: 0.02em;
   color: var(--text);
+}
+
+/* Last in the file so it wins over .credit's own display. On a phone the key hints (there is no keyboard to press them on) and the
+   credit line give their room to the work above. */
+@media (max-width: 520px) {
+  .composer__hint,
+  .needs__keys,
+  .credit {
+    display: none;
+  }
 }
