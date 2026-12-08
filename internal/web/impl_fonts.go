@@ -5,11 +5,12 @@ import (
 	"net/http"
 )
 
-// The two brand typefaces travel inside the binary, so the dashboard looks the
-// same on a laptop with no internet as it does on atrui.tech. Both are open
-// fonts (see fonts/LICENSE.txt).
+// The brand typefaces travel inside the binary, so the dashboard looks the same
+// on a laptop with no internet as it does on atrui.tech. All three are open
+// fonts (see fonts/LICENSE.txt). Departure Mono is the pixel face for large
+// figures and page titles only.
 //
-//go:embed fonts/inter-latin.woff2 fonts/jetbrains-mono-latin.woff2 fonts/LICENSE.txt
+//go:embed fonts/inter-latin.woff2 fonts/jetbrains-mono-latin.woff2 fonts/departure-mono.woff2 fonts/LICENSE.txt
 var brandFonts embed.FS
 
 // serveFont answers GET /fonts/{file} for the embedded files only.
