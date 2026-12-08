@@ -221,11 +221,19 @@ function isCurrent(inspector, el) {
   );
 }
 
+// owns says whether what is in the inspector is still this view's. Another
+// view (a replay, for one) can take it without this one being called, so the
+// remembered inspector alone is not proof.
+function owns(el) {
+  return Boolean(el && el.querySelector('[data-view="diff"]'));
+}
+
 // stillShowing says whether a slow answer is still the one wanted: the
-// inspector may have moved to another change while it was on its way.
+// inspector may have moved to another change, or another view, while it was
+// on its way.
 function stillShowing(sha) {
   const current = shown.inspector;
-  return Boolean(current && current.kind === "diff" && current.sha === sha);
+  return Boolean(current && current.kind === "diff" && current.sha === sha && owns(shown.el));
 }
 
 function remember(sha, text) {
@@ -240,7 +248,7 @@ function titleOf(sha) {
 }
 
 function mountNothing(el) {
-  mount(el, h("p", { class: "diff__empty dim" }, "Nothing is selected."));
+  mount(el, h("p", { class: "diff__empty dim", "data-view": "diff" }, "Nothing is selected."));
 }
 
 function mountDetails(el, inspector) {
@@ -248,7 +256,7 @@ function mountDetails(el, inspector) {
     el,
     h(
       "section",
-      { class: "diff diff--details", "aria-label": "Details" },
+      { class: "diff diff--details", "aria-label": "Details", "data-view": "diff" },
       h("h2", { class: "diff__title" }, inspector.title || "Details"),
       h("pre", { class: "diff__details" }, inspector.text || ""),
     ),
@@ -306,7 +314,7 @@ function mountDiff(el, sha, text) {
       el,
       h(
         "section",
-        { class: "diff", "aria-label": "Change " + sha },
+        { class: "diff", "aria-label": "Change " + sha, "data-view": "diff" },
         titleOf(sha),
         text.trim()
           ? h("pre", { class: "diff__details" }, text)
@@ -322,7 +330,7 @@ function mountDiff(el, sha, text) {
     el,
     h(
       "section",
-      { class: "diff", "aria-label": "Change " + sha },
+      { class: "diff", "aria-label": "Change " + sha, "data-view": "diff" },
       titleOf(sha),
       h("div", { class: "diff__files" }, drawn.map((file, index) => fileBlock(sha, index, file))),
       hidden > 0
@@ -348,7 +356,7 @@ function mountError(el, sha, err) {
     el,
     h(
       "section",
-      { class: "diff", "aria-label": "Change " + sha },
+      { class: "diff", "aria-label": "Change " + sha, "data-view": "diff" },
       titleOf(sha),
       h("p", { class: "diff__error", role: "alert" }, sentence),
       h("button", { class: "btn", type: "button", onclick: () => loadDiff(el, sha) }, "Try again"),
@@ -363,7 +371,7 @@ function loadDiff(el, sha) {
     return;
   }
 
-  mount(el, h("p", { class: "diff__note dim", role: "status" }, "Reading the change…"));
+  mount(el, h("p", { class: "diff__note dim", role: "status", "data-view": "diff" }, "Reading the change…"));
   api
     .diff(sha)
     .then((text) => {
@@ -381,7 +389,7 @@ function loadDiff(el, sha) {
 // store change, so it does nothing when the selection has not moved.
 export function render(el, ctx) {
   const inspector = ctx.state.inspector || null;
-  if (isCurrent(inspector, el) && el.firstChild) return;
+  if (isCurrent(inspector, el) && el.firstChild && owns(el)) return;
   shown = { inspector, el };
 
   if (!inspector) {
