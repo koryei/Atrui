@@ -42,7 +42,7 @@
 
 .pill--bad {
   color: var(--crimson);
-  background: rgba(239, 68, 68, 0.12);
+  background: rgba(239, 68, 68, 0.08);
   border-color: rgba(239, 68, 68, 0.5);
 }
 

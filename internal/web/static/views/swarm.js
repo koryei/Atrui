@@ -6,6 +6,7 @@
 // (projects side by side, workers grouped under them, the orchestrator at the
 // centre, QA and Stage below), rebuilt from nodes instead of an HTML string.
 
+import { arrive, roll } from "../motion.js";
 import { h, mount } from "../dom.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -218,7 +219,7 @@ function activeEdges(collab, layout) {
     const to = find(message.to, message.project);
     if (!from || !to || from === to) continue;
     seen.add(key);
-    edges.push({ key, a: from, b: to, text: message.text, from: message.from, to: message.to });
+    edges.push({ key, a: from, b: to, text: message.text, from: message.from, to: message.to, at: message.at });
     if (edges.length === 6) break;
   }
   return edges;
@@ -236,6 +237,10 @@ function svg(tag, attrs, ...children) {
   for (const child of children) if (child != null) node.append(child);
   return node;
 }
+
+// How long a dot takes to ride a handoff line, and a work sweep to cross a card.
+const PACKET_S = 1.8;
+const SWEEP_S = 1.6;
 
 function workerNode(node, pick) {
   const agent = node.a;
@@ -277,6 +282,23 @@ function workerNode(node, pick) {
     svg("text", { class: "topo-node__file", x: node.x + 14, y: node.y + 46, text: file }),
     svg("text", { class: "topo-node__sub num", x: node.x + 14, y: node.y + 65, text: sub }),
   );
+  // A running worker carries a short amber line that sweeps along its foot,
+  // the "still at it" sign. Its phase comes from the clock, like the dots.
+  if (running) {
+    const travel = Math.max(0, node.w - 56);
+    group.append(
+      svg("rect", {
+        class: "topo-node__sweep",
+        x: node.x + 14,
+        y: node.y + node.h - 3,
+        width: 28,
+        height: 2,
+        rx: 1,
+        "aria-hidden": "true",
+        style: `--travel:${travel}px;animation-delay:-${((Date.now() / 1000) % (SWEEP_S * 2)).toFixed(2)}s`,
+      }),
+    );
+  }
   group.addEventListener("click", () => pick(agent.id));
   group.addEventListener("keydown", (event) => {
     if (event.key === "Enter" || event.key === " ") {
@@ -340,7 +362,28 @@ function topology(agents, collab, orchestrator, width, pick) {
   // Faint lines show who answers to whom; lit ones are messages in flight.
   for (const id in layout.nodes) parts.push(svg("path", { class: "topo-edge topo-edge--base", d: curve(layout.orch, layout.nodes[id]).d }));
   parts.push(svg("path", { class: "topo-edge topo-edge--base", d: curve(layout.qa, layout.stage).d }));
-  for (const edge of edges) parts.push(svg("path", { class: "topo-edge topo-edge--active", d: curve(edge.a, edge.b).d }));
+  // The map is rebuilt on every stream frame, so each animation's place in its
+  // cycle is worked out from the clock (a negative delay), not from when this
+  // drawing was made. Otherwise a line would restart its fade every frame and
+  // a dot would jump back to the start of its path.
+  const now = Date.now();
+  for (const edge of edges) {
+    const d = curve(edge.a, edge.b).d;
+    const age = Math.max(0, (now - new Date(edge.at).getTime()) / 1000);
+    parts.push(svg("path", { class: "topo-edge topo-edge--active", d, style: `animation-delay:-${age.toFixed(2)}s` }));
+    // Two dots ride each live line, half a lap apart: the message on its way.
+    for (const lag of [0, PACKET_S / 2]) {
+      const phase = ((now / 1000 + lag) % PACKET_S).toFixed(2);
+      parts.push(
+        svg("circle", {
+          class: "topo-packet",
+          r: 3,
+          "aria-hidden": "true",
+          style: `offset-path:path('${d}');animation-delay:-${phase}s,-${age.toFixed(2)}s`,
+        }),
+      );
+    }
+  }
 
   if (orchestrator.busy) {
     parts.push(
@@ -460,7 +503,7 @@ function agentCard(agent) {
   if (agent.role) meta.push(h("span", null, agent.role));
   const ran = elapsed(agent);
   if (ran) meta.push(h("time", { class: "swarm-agent__time num", datetime: agent.started, title: "Started " + exact(agent.started) }, ran));
-  meta.push(h("span", { class: "swarm-agent__money num", title: "What this run has cost so far" }, money(agent.cost_usd)));
+  meta.push(roll(money(agent.cost_usd), "agent-cost-" + agent.id, { class: "swarm-agent__money num", title: "What this run has cost so far" }));
   meta.push(
     h(
       "span",
@@ -579,11 +622,14 @@ export function render(el, ctx) {
   const map = h("div", { class: "swarm__map panel" }, topology(agents, collab, orchestrator, width, pick));
 
   const several = (swarm.projects || []).length > 1;
+  const collabItems = collab
+    .slice(0, 60)
+    .map((message) => ({ key: [message.at, message.from, message.to, message.text].join("\u0000"), el: collabItem(message, !selected && several) }));
   const collabList = collab.length
     ? h(
         "ol",
         { class: "scroll swarm-collab__list" },
-        collab.slice(0, 60).map((message) => collabItem(message, !selected && several)),
+        collabItems.map((item) => item.el),
       )
     : h(
         "p",
@@ -624,4 +670,6 @@ export function render(el, ctx) {
 
   mount(el, root);
   keepSized(el, ctx, root);
+  // A handoff that was not there a moment ago eases in at the top.
+  arrive("swarm-collab", collabItems);
 }

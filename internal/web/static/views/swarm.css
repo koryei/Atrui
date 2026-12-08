@@ -69,6 +69,47 @@
   animation: swarm-edge-fade 8s linear forwards;
 }
 
+/* A message on its way: a dot that rides the lit line, fading with it. */
+.topo-packet {
+  fill: var(--cyan);
+  offset-rotate: 0deg;
+  animation:
+    topo-packet-ride 1.8s cubic-bezier(0.45, 0, 0.55, 1) infinite,
+    swarm-edge-fade 8s linear forwards;
+}
+
+@keyframes topo-packet-ride {
+  from {
+    offset-distance: 0%;
+  }
+  to {
+    offset-distance: 100%;
+  }
+}
+
+/* A running worker's sweep: back and forth along the card's foot. */
+.topo-node__sweep {
+  fill: var(--amber);
+  animation: topo-sweep 1.6s ease-in-out infinite alternate;
+}
+
+@keyframes topo-sweep {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(var(--travel));
+  }
+}
+
+/* Without motion there are no dots (the lit line says the same), and the
+   sweep rests as a still amber mark on a working card. */
+@media (prefers-reduced-motion: reduce) {
+  .topo-packet {
+    display: none;
+  }
+}
+
 @keyframes swarm-edge-fade {
   from {
     opacity: 1;
