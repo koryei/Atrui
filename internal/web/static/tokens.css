@@ -54,15 +54,6 @@
   /* The words that sit on a filled accent (a primary button). */
   --on-accent: #0B120D;
 
-  /* Old names, kept for one commit so nothing breaks while the views move
-     over. They are removed once nothing uses them. */
-  --obsidian: var(--ground);
-  --hairline: var(--line);
-  --amber: var(--accent);
-  --emerald: var(--accent);
-  --cyan: var(--muted);
-  --crimson: var(--alert);
-
   --sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
   /* The pixel face: large figures and page titles, nothing you read at length. */
@@ -88,10 +79,10 @@
 
 /* Every scrollbar is the brand's: thin, hairline, on the page's own ground.
    The browser's default light bar is the one thing on screen that is not
-   Obsidian Forge. */
+   the Atrui kit. */
 * {
   scrollbar-width: thin;
-  scrollbar-color: var(--hairline) transparent;
+  scrollbar-color: var(--line) transparent;
 }
 
 html,

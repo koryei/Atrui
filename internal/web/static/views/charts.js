@@ -95,6 +95,25 @@ export function kpiPanel(label, tiles) {
 const ROWS = 16;
 const SUB = 3;
 
+// A 4x4 ordered-dither threshold (Bayer). Used to thin the dots out as they go
+// deeper under the line, so the area reads as a fading texture instead of a
+// solid block.
+const BAYER = [
+  [0, 8, 2, 10],
+  [12, 4, 14, 6],
+  [3, 11, 1, 9],
+  [15, 7, 13, 5],
+];
+
+// dithered says whether the dot at this depth under the column's top is drawn.
+// The top row always is; the chance falls off with depth through the Bayer
+// threshold, which is what gives the ragged, printed look.
+function dithered(depth, height, row, col) {
+  if (height <= 2) return true;
+  const ratio = depth / (height - 1);
+  return (1 - ratio) * 16 > BAYER[row % 4][col % 4];
+}
+
 // hourLabel is a clock hour in the viewer's own time, "14:00".
 export function hourLabel(start) {
   const at = new Date(start);
@@ -103,8 +122,8 @@ export function hourLabel(start) {
 
 // dotChart draws one figure of the last 24 hours as a field of dots, one
 // column per hour, lit up to the hour's share of the busiest one, with an
-// outline over the lit tops. tone picks the dot colour ("ok" emerald, "warn"
-// amber).
+// outline over the lit tops. tone is kept as a name for what the chart shows
+// ("ok" or "warn"); both draw in the one accent.
 //
 //   title     the panel's name
 //   figure    the big number under it (text)
@@ -134,7 +153,8 @@ export function dotChart({ title, figure, aside, hours, valueOf, format, tone, d
     const hour = hours[Math.min(hours.length - 1, Math.round(j / SUB))];
     const col = h("span", { class: "dots__col", title: describe(hour) });
     for (let r = 0; r < ROWS; r++) {
-      col.appendChild(h("span", { class: r < lit[j] ? `dots__dot dots__dot--${tone}` : "dots__dot" }));
+      const on = r < lit[j] && dithered(lit[j] - 1 - r, lit[j], r, j);
+      col.appendChild(h("span", { class: on ? `dots__dot dots__dot--${tone}` : "dots__dot" }));
     }
     field.appendChild(col);
   }

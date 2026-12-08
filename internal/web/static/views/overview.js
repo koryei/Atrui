@@ -43,7 +43,7 @@ function keyNumbers(status) {
     {
       name: "Agents working",
       iconName: "swarm",
-      tone: "cyan",
+      tone: "neutral",
       value: String(atWork(status)),
       note: `of ${slots} ${slots === 1 ? "slot" : "slots"} · ${queued} queued`,
       change: null,

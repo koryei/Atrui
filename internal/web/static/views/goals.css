@@ -50,9 +50,9 @@
 .drawer-goal__needs {
   margin: 0;
   padding: var(--space-3);
-  border: 1px solid rgba(239, 68, 68, 0.4);
+  border: 1px solid color-mix(in srgb, var(--alert) 40%, transparent);
   border-radius: var(--radius);
-  background: rgba(239, 68, 68, 0.06);
+  background: var(--alert-soft);
   font-size: 14px;
   line-height: 1.5;
   white-space: pre-wrap;
@@ -76,7 +76,7 @@
 
 .goal__task-list > li {
   padding: var(--space-2) 0;
-  border-top: 1px solid var(--hairline);
+  border-top: 1px solid var(--line);
 }
 
 .goal__tasks-empty {
@@ -105,15 +105,15 @@
 }
 
 .task__state--working {
-  color: var(--amber);
+  color: var(--accent);
 }
 
 .task__state--done {
-  color: var(--emerald);
+  color: var(--accent);
 }
 
 .task__state--stuck {
-  color: var(--crimson);
+  color: var(--alert);
 }
 
 .task__title {
@@ -127,7 +127,7 @@
 .task__note {
   margin: var(--space-1) 0 0;
   padding-left: var(--space-2);
-  border-left: 2px solid var(--crimson);
+  border-left: 2px solid var(--alert);
   color: var(--muted);
   font-size: 12px;
   line-height: 1.45;
@@ -158,9 +158,9 @@
    the second tap will do, so it never relies on colour alone. */
 .goal__action--armed,
 .goal__action--armed:hover {
-  border-color: var(--crimson);
-  background: var(--crimson);
-  color: var(--obsidian);
+  border-color: var(--alert);
+  background: var(--alert);
+  color: var(--on-accent);
   font-weight: 600;
 }
 
@@ -176,7 +176,7 @@
 
 @media (hover: hover) {
   .goal__link:hover {
-    color: var(--amber);
+    color: var(--accent);
   }
 }
 
@@ -189,8 +189,8 @@
 
 /* ---- the dot bar ----
 
-   One small cell per share of the goal's tasks: emerald done, amber working,
-   crimson stuck, dark still waiting. The "3 of 7" beside it says the same in
+   One small cell per share of the goal's tasks: green done, green working,
+   crimson stuck, grey still waiting. The "3 of 7" beside it says the same in
    words. */
 .goal-bar {
   display: inline-flex;
@@ -205,17 +205,17 @@
   min-width: 2px;
   height: 14px;
   border-radius: 1px;
-  background: #1C1C22;
+  background: var(--line-soft);
 }
 
 .goal-bar__seg--done {
-  background: var(--emerald);
+  background: var(--accent);
 }
 
 .goal-bar__seg--working {
-  background: var(--amber);
+  background: var(--accent);
 }
 
 .goal-bar__seg--stuck {
-  background: var(--crimson);
+  background: var(--alert);
 }

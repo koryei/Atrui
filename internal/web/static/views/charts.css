@@ -32,7 +32,7 @@
 }
 
 .kpi + .kpi {
-  border-left: 1px solid var(--hairline);
+  border-left: 1px solid var(--line);
 }
 
 /* Wrapped onto a row of its own, a tile has no neighbour on its left. */
@@ -54,7 +54,7 @@
 
   .kpi + .kpi {
     border-left: 0;
-    border-top: 1px solid var(--hairline);
+    border-top: 1px solid var(--line);
   }
 }
 
@@ -74,33 +74,33 @@
   place-items: center;
   width: 28px;
   height: 28px;
-  border: 1px solid var(--hairline);
+  border: 1px solid var(--line);
   border-radius: 7px;
-  background: var(--obsidian);
+  background: var(--ground);
 }
 
 .kpi__chip--ok {
-  color: var(--emerald);
-  border-color: rgba(16, 185, 129, 0.35);
-  background: rgba(16, 185, 129, 0.08);
+  color: var(--accent);
+  border-color: var(--accent-soft);
+  background: var(--accent-dim);
 }
 
 .kpi__chip--warn {
-  color: var(--amber);
-  border-color: rgba(245, 158, 11, 0.35);
-  background: rgba(245, 158, 11, 0.08);
+  color: var(--accent);
+  border-color: var(--accent-soft);
+  background: var(--accent-dim);
 }
 
-.kpi__chip--cyan {
-  color: var(--cyan);
-  border-color: rgba(56, 189, 248, 0.35);
-  background: rgba(56, 189, 248, 0.08);
+.kpi__chip--neutral {
+  color: var(--muted);
+  border-color: var(--line);
+  background: var(--panel-2);
 }
 
 .kpi__chip--bad {
-  color: var(--crimson);
-  border-color: rgba(239, 68, 68, 0.35);
-  background: rgba(239, 68, 68, 0.08);
+  color: var(--alert);
+  border-color: color-mix(in srgb, var(--alert) 40%, transparent);
+  background: var(--alert-soft);
 }
 
 .kpi__value {
@@ -133,11 +133,11 @@
 }
 
 .kpi__delta--good {
-  color: var(--emerald);
+  color: var(--accent);
 }
 
 .kpi__delta--bad {
-  color: var(--crimson);
+  color: var(--alert);
 }
 
 /* ---- the dot-matrix chart ---------------------------------------------------------- */
@@ -223,15 +223,14 @@
   width: 4px;
   height: 4px;
   border-radius: 1px;
-  background: #18181D;
+  background: var(--line-soft);
 }
 
-.dots__dot--ok {
-  background: var(--emerald);
-}
-
+/* One accent for every chart: spending included. The tone classes stay so a
+   view can still say what it is drawing, but they share one colour. */
+.dots__dot--ok,
 .dots__dot--warn {
-  background: var(--amber);
+  background: var(--accent);
 }
 
 /* The outline over the lit tops. It never takes the pointer, so every
@@ -253,11 +252,11 @@
 }
 
 .dots__line--ok polyline {
-  stroke: var(--emerald);
+  stroke: var(--accent);
 }
 
 .dots__line--warn polyline {
-  stroke: var(--amber);
+  stroke: var(--accent);
 }
 
 .chart__axis {

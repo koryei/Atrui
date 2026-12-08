@@ -50,7 +50,7 @@
 .diff__error {
   margin: 0 0 var(--space-3);
   padding: var(--space-2) var(--space-3);
-  border-left: 2px solid var(--crimson);
+  border-left: 2px solid var(--alert);
   background: var(--panel);
   color: var(--text);
   font-size: 14px;
@@ -73,7 +73,7 @@
 .diff__details {
   margin: 0;
   padding: var(--space-3);
-  border: 1px solid var(--hairline);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--panel);
   color: var(--text);
@@ -88,9 +88,9 @@
    header and the code is never cut off. */
 .diff-file {
   min-width: 0;
-  border: 1px solid var(--hairline);
+  border: 1px solid var(--line);
   border-radius: var(--radius-chip);
-  background: var(--obsidian);
+  background: var(--ground);
 }
 
 .diff-file__head {
@@ -112,13 +112,13 @@
 }
 
 .diff-file__head[aria-expanded="true"] {
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--line);
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
 }
 
 .diff-file__head:hover .diff-file__path {
-  color: var(--amber);
+  color: var(--accent);
 }
 
 .diff-file__count {
@@ -127,11 +127,11 @@
 }
 
 .diff-file__count--add {
-  color: var(--amber);
+  color: var(--accent);
 }
 
 .diff-file__count--del {
-  color: var(--crimson);
+  color: var(--alert);
 }
 
 .diff-file__path {
@@ -169,7 +169,7 @@
   line-height: 1.55;
   tab-size: 4;
   scrollbar-width: thin;
-  scrollbar-color: var(--hairline) transparent;
+  scrollbar-color: var(--line) transparent;
 }
 
 .diff-line {
@@ -181,13 +181,13 @@
 }
 
 .diff-line--add {
-  color: var(--amber);
+  color: var(--accent);
 }
 
-/* Removed lines are crimson at full strength: crimson on obsidian is 5.3:1,
-   and the 85% opacity this used to have brought it under 4.5:1. */
+/* Removed lines are the alert colour at full strength (5.4:1 on the panel);
+   at 85% opacity it fell under the 4.5:1 floor. */
 .diff-line--del {
-  color: var(--crimson);
+  color: var(--alert);
 }
 
 .diff-line--hunk {

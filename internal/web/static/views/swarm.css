@@ -38,7 +38,7 @@
 
 .topo-group {
   fill: none;
-  stroke: var(--hairline);
+  stroke: var(--line);
   stroke-dasharray: 3 5;
 }
 
@@ -53,21 +53,21 @@
 }
 
 .topo-edge--base {
-  stroke: var(--hairline);
+  stroke: var(--line);
   stroke-width: 1;
 }
 
 /* A message in flight fades out over its eight seconds of life. With reduced
    motion the global rule finishes the animation at once, so nothing lingers. */
 .topo-edge--active {
-  stroke: var(--cyan);
+  stroke: var(--muted);
   stroke-width: 1.5;
   animation: swarm-edge-fade 8s linear forwards;
 }
 
 /* A message on its way: a dot that rides the lit line, fading with it. */
 .topo-packet {
-  fill: var(--cyan);
+  fill: var(--muted);
   offset-rotate: 0deg;
   animation:
     topo-packet-ride 1.8s cubic-bezier(0.45, 0, 0.55, 1) infinite,
@@ -85,7 +85,7 @@
 
 /* A running worker's sweep: back and forth along the card's foot. */
 .topo-node__sweep {
-  fill: var(--amber);
+  fill: var(--accent);
   animation: topo-sweep 1.6s ease-in-out infinite alternate;
 }
 
@@ -117,7 +117,7 @@
 
 .topo-ring {
   fill: none;
-  stroke: var(--amber);
+  stroke: var(--accent);
   opacity: 0.35;
 }
 
@@ -129,7 +129,7 @@
 
 .topo-node__body {
   fill: var(--panel);
-  stroke: var(--hairline);
+  stroke: var(--line);
 }
 
 .topo-node:hover .topo-node__body {
@@ -140,20 +140,20 @@
 /* Keyboard focus gets the app's amber ring, not a recoloured body: a focus
    indicator that is only a hue change is easy to miss. */
 .topo-node:focus-visible {
-  outline: 2px solid var(--amber);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
 .topo-node--working .topo-node__body {
-  stroke: var(--amber);
+  stroke: var(--accent);
 }
 
 .topo-node--done .topo-node__body {
-  stroke: var(--emerald);
+  stroke: var(--accent);
 }
 
 .topo-node--stopped .topo-node__body {
-  stroke: var(--crimson);
+  stroke: var(--alert);
 }
 
 .topo-node__dot {
@@ -161,15 +161,15 @@
 }
 
 .topo-node--working .topo-node__dot {
-  fill: var(--amber);
+  fill: var(--accent);
 }
 
 .topo-node--done .topo-node__dot {
-  fill: var(--emerald);
+  fill: var(--accent);
 }
 
 .topo-node--stopped .topo-node__dot {
-  fill: var(--crimson);
+  fill: var(--alert);
 }
 
 .topo-node__stripe--dev {
@@ -185,7 +185,7 @@
 }
 
 .topo-node__stripe--other {
-  fill: var(--hairline);
+  fill: var(--line);
 }
 
 .topo-node__name {
@@ -195,8 +195,8 @@
 }
 
 .topo-node__badge-bg {
-  fill: var(--obsidian);
-  stroke: var(--hairline);
+  fill: var(--ground);
+  stroke: var(--line);
 }
 
 .topo-node__badge {
@@ -219,11 +219,11 @@
 /* The orchestrator, at the centre of everything. */
 .topo-orch__body {
   fill: var(--panel);
-  stroke: var(--hairline);
+  stroke: var(--line);
 }
 
 .topo-orch--busy .topo-orch__body {
-  stroke: var(--amber);
+  stroke: var(--accent);
 }
 
 .topo-orch__dot {
@@ -231,7 +231,7 @@
 }
 
 .topo-orch--busy .topo-orch__dot {
-  fill: var(--amber);
+  fill: var(--accent);
 }
 
 .topo-orch__name {
@@ -247,8 +247,8 @@
 
 /* QA and Stage, the fixed boxes below the workers. */
 .topo-fixed__body {
-  fill: var(--obsidian);
-  stroke: var(--hairline);
+  fill: var(--ground);
+  stroke: var(--line);
 }
 
 .topo-fixed__name {
@@ -269,11 +269,11 @@
 
 .topo-label__bg {
   fill: var(--panel);
-  stroke: var(--cyan);
+  stroke: var(--muted);
 }
 
 .topo-label__text {
-  fill: var(--cyan);
+  fill: var(--muted);
   font-size: 10px;
 }
 
@@ -319,12 +319,12 @@
 }
 
 .swarm-agent:focus {
-  outline: 2px solid var(--amber);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
 .swarm-agent--picked {
-  border-color: var(--amber);
+  border-color: var(--accent);
 }
 
 .swarm-agent__head {
@@ -341,7 +341,7 @@
 .swarm-agent__model {
   margin-left: auto;
   padding: 0 8px;
-  border: 1px solid var(--hairline);
+  border: 1px solid var(--line);
   border-radius: var(--radius-pill);
   color: var(--muted);
   font-family: var(--mono);
@@ -380,11 +380,11 @@
 }
 
 .swarm-plus {
-  color: var(--emerald);
+  color: var(--accent);
 }
 
 .swarm-minus {
-  color: var(--crimson);
+  color: var(--alert);
 }
 
 /* ---- one agent's stream ------------------------------------------------- */
@@ -418,15 +418,15 @@
 }
 
 .swarm-stream__line--ok .swarm-stream__mark {
-  color: var(--emerald);
+  color: var(--accent);
 }
 
 .swarm-stream__line--bad .swarm-stream__mark {
-  color: var(--crimson);
+  color: var(--alert);
 }
 
 .swarm-stream__line--file .swarm-stream__mark {
-  color: var(--amber);
+  color: var(--accent);
 }
 
 .swarm-stream__path,
@@ -460,8 +460,8 @@
   overflow: auto;
   margin: 4px 0 0;
   padding: 6px 8px;
-  border-left: 2px solid var(--hairline);
-  background: var(--obsidian);
+  border-left: 2px solid var(--line);
+  background: var(--ground);
   color: var(--dim);
   font-size: 11px;
   white-space: pre-wrap;
@@ -501,13 +501,13 @@
 /* Cyan is the collaboration colour: the route is the handoff. */
 .swarm-collab__route {
   margin: 0;
-  color: var(--cyan);
+  color: var(--muted);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
 .swarm-collab__arrow {
-  color: var(--cyan);
+  color: var(--muted);
 }
 
 .swarm-collab__text {

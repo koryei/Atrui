@@ -51,9 +51,9 @@
   gap: var(--space-2);
   width: min(260px, 100%);
   padding: 0 var(--space-3);
-  border: 1px solid var(--hairline);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: var(--obsidian);
+  background: var(--ground);
   color: var(--dim);
 }
 
@@ -85,7 +85,7 @@
 
 .goals-table__head {
   padding: 0 var(--space-3) var(--space-2);
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--line);
   font-family: var(--mono);
   font-size: 13px;
   color: var(--dim);
@@ -98,7 +98,7 @@
 }
 
 .goals-table__rows > li + li {
-  border-top: 1px solid var(--hairline);
+  border-top: 1px solid var(--line);
 }
 
 /* A row is one button: the whole line is the target. */
@@ -119,12 +119,12 @@
 
 @media (hover: hover) {
   .goals-table__row:hover {
-    background: #17171B;
+    background: var(--panel-2);
   }
 }
 
 .goals-table__row--open {
-  background: #17171B;
+  background: var(--panel-2);
 }
 
 .goals-table__goal {
@@ -165,7 +165,7 @@
 }
 
 .goals-table__row--open .goals-table__open {
-  color: var(--amber);
+  color: var(--accent);
 }
 
 .table-empty {
