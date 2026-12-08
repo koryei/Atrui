@@ -12,9 +12,21 @@ const CODE_LENGTH = 6;
 // cleared only by a successful sign-in.
 let typedCode = "";
 
-// The lockout countdown, when one is running. A re-render clears it, because
-// the new render owns the new message line.
+// What is happening to the sign-in lives outside one render, because a stream
+// frame or a hash change re-renders this view at any moment: a code being
+// checked, and a lockout with the moment it ends, must not be forgotten by a
+// repaint (which used to allow a second submit and wipe the countdown).
+let waiting = false;
+let locked = false;
+let lockUntil = 0;
+let lockSentence = "";
+let errorText = "";
 let countdownTimer = null;
+
+// ui is the live nodes of the current render. Work that finishes later (a
+// sign-in answer, a countdown tick) must talk to these, not to the nodes of
+// the render that started it, which may have been replaced since.
+let ui = null;
 
 // cleanCode mirrors the server's normalizePasscode: a leading "code:" label
 // and anything that is not a digit are dropped, so a pasted "code: 123456"
@@ -50,9 +62,6 @@ export function render(el, ctx) {
     clearInterval(countdownTimer);
     countdownTimer = null;
   }
-
-  let waiting = false;
-  let locked = false;
 
   // Focus the code field on a first render or after a re-render of this view,
   // but never steal it from something else on the page (the header, a sheet).
@@ -102,8 +111,16 @@ export function render(el, ctx) {
 
   mount(el, h("div", { class: "login" }, form));
 
+  ui = { input, button, message, paintCells, syncButton };
   paintCells();
   syncButton();
+  // A re-render while something is happening must show it, not a fresh form.
+  if (waiting) button.textContent = "Signing in…";
+  if (locked) runCountdown();
+  else if (errorText) {
+    message.className = "login__message login__message--bad";
+    message.textContent = errorText;
+  }
   if (hadFocus) input.focus();
 
   // The cells show the code left to right; the next empty cell is marked so
@@ -127,6 +144,7 @@ export function render(el, ctx) {
   // pasting; a lockout message stays put until its countdown is over.
   function afterCodeChange() {
     input.removeAttribute("aria-invalid");
+    errorText = "";
     if (!locked && !waiting && message.textContent) {
       message.className = "login__message";
       message.textContent = "";
@@ -174,8 +192,10 @@ export function render(el, ctx) {
       showError(err);
     } finally {
       waiting = false;
-      button.textContent = "Sign in";
-      syncButton();
+      if (ui) {
+        ui.button.textContent = "Sign in";
+        ui.syncButton();
+      }
     }
   }
 
@@ -185,36 +205,46 @@ export function render(el, ctx) {
       startCountdown(retryAfter(err), sentence);
       return;
     }
-    message.className = "login__message login__message--bad";
-    message.textContent = sentence;
+    if (!ui) return;
+    errorText = sentence;
+    ui.message.className = "login__message login__message--bad";
+    ui.message.textContent = sentence;
     if (err && err.status === 401) {
       // The code is kept so a typo can be fixed rather than retyped.
-      input.setAttribute("aria-invalid", "true");
-      input.focus();
+      ui.input.setAttribute("aria-invalid", "true");
+      ui.input.focus();
     }
   }
 
   function startCountdown(seconds, sentence) {
     locked = true;
-    let left = Math.max(1, Math.ceil(seconds));
+    lockUntil = Date.now() + Math.max(1, Math.ceil(seconds)) * 1000;
+    lockSentence = sentence;
+    runCountdown();
+  }
+
+  // runCountdown paints the time left and keeps painting it. It works from the
+  // end time, so a re-render resumes the same countdown instead of restarting
+  // or losing it.
+  function runCountdown() {
+    if (countdownTimer !== null) clearInterval(countdownTimer);
     const paint = () => {
-      message.className = "login__message login__message--warn";
-      message.textContent = countdownText(sentence, left);
-      syncButton();
-    };
-    paint();
-    countdownTimer = setInterval(() => {
-      left -= 1;
+      if (!ui) return;
+      const left = Math.max(0, Math.ceil((lockUntil - Date.now()) / 1000));
       if (left <= 0) {
         clearInterval(countdownTimer);
         countdownTimer = null;
         locked = false;
-        message.className = "login__message";
-        message.textContent = "";
-        syncButton();
+        ui.message.className = "login__message";
+        ui.message.textContent = "";
+        ui.syncButton();
         return;
       }
-      paint();
-    }, 1000);
+      ui.message.className = "login__message login__message--warn";
+      ui.message.textContent = countdownText(lockSentence, left);
+      ui.syncButton();
+    };
+    paint();
+    countdownTimer = setInterval(paint, 250);
   }
 }
