@@ -28,6 +28,9 @@ const (
 	demoCommit = "9f2c1a7d4b8e0f3a6c5d2e1b0a9f8e7d6c5b4a39"
 	// demoNewGoalID is the goal a build request in the prompt bar says it started.
 	demoNewGoalID = "g-8f31"
+	// demoDoneGoalID is the finished goal, the one that offers Ship, Rollback
+	// and the replay player.
+	demoDoneGoalID = "g-9a02"
 	// demoFeedEvery is how often the fixed picture is pushed again. It never
 	// changes, but the streams must keep sending so a reconnect and the
 	// elapsed-time refresh behave exactly as they do against the daemon.
@@ -70,6 +73,8 @@ func serveDemoWith(ctx context.Context, addr string, stdout io.Writer, login boo
 	opts := web.Options{
 		Actions:    demo,
 		Controller: demo,
+		Safety:     demo,
+		Replay:     demo,
 		Swarm:      demo,
 		Stream:     demo,
 		OwnerName:  "Aarav",
@@ -106,6 +111,8 @@ var (
 	_ web.StatusProvider = (*demoSite)(nil)
 	_ web.Actions        = (*demoSite)(nil)
 	_ web.Controller     = (*demoSite)(nil)
+	_ web.Safety         = (*demoSite)(nil)
+	_ web.ReplayFeed     = (*demoSite)(nil)
 	_ web.SwarmFeed      = (*demoSite)(nil)
 	_ web.StatusFeed     = (*demoSite)(nil)
 )
@@ -275,9 +282,61 @@ func (d *demoSite) Diff(_ context.Context, sha string) (string, error) {
 	return demoDiff, nil
 }
 
+// goal finds one sample goal by id.
+func (d *demoSite) goal(goalID string) (web.ThreadView, bool) {
+	for _, thread := range d.status.Threads {
+		if thread.ID == goalID {
+			return thread, true
+		}
+	}
+	return web.ThreadView{}, false
+}
+
+// ShipGoal and RollbackGoal are the two one-tap controls on a finished goal.
+// The demo changes nothing, so each says what a real dashboard would have done.
+func (d *demoSite) ShipGoal(_ context.Context, goalID, by string) (string, error) {
+	if _, ok := d.goal(goalID); !ok {
+		return "", web.ErrNotFound
+	}
+	return "Nothing was sent in the demo: on a real dashboard this opens a pull request with " + goalID + "'s commits to main.", nil
+}
+
+func (d *demoSite) RollbackGoal(_ context.Context, goalID, by string) (string, error) {
+	if _, ok := d.goal(goalID); !ok {
+		return "", web.ErrNotFound
+	}
+	return "Nothing was undone in the demo: on a real dashboard this undoes every commit of " + goalID + " in one new commit.", nil
+}
+
+// Replay is the saved build of a goal, for the replay player. The frames are
+// fixed and short, but they are one of every kind the player draws, so the
+// player can be looked at without a real build behind it.
+func (d *demoSite) Replay(_ context.Context, goalID string) (web.ReplayView, error) {
+	thread, ok := d.goal(goalID)
+	if !ok {
+		return web.ReplayView{}, web.ErrNotFound
+	}
+	frames := []web.ReplayFrame{
+		{AtMS: 0, Kind: "plan", Project: thread.Project, Text: "Planned 4 tasks for " + thread.Title},
+		{AtMS: 600, Kind: "spawn", Project: thread.Project, Ticket: "T-050", Agent: "worker-1", Role: "builder", Model: "particle-1"},
+		{AtMS: 2400, Kind: "file", Ticket: "T-050", Path: "internal/web/static/tokens.css", Added: 18, Removed: 2},
+		{AtMS: 4800, Kind: "test_start", Ticket: "T-050", Text: "go test ./internal/web"},
+		{AtMS: 8600, Kind: "test", Ticket: "T-050", OK: true, Tail: "ok  github.com/koryei/atrui/internal/web"},
+		{AtMS: 9400, Kind: "merged", Ticket: "T-050", Text: "T-050 merged to stage"},
+		{AtMS: 10000, Kind: "completed", Project: thread.Project, Text: "Every task merged; the final check passed"},
+	}
+	return web.ReplayView{
+		Goal:       web.ReplayGoal{ID: thread.ID, Title: thread.Title, Project: thread.Project, State: thread.State},
+		Tasks:      thread.Tasks,
+		DurationMS: 10000,
+		Frames:     frames,
+	}, nil
+}
+
 // demoStatus builds the fixed web.Status. It is one bad day: two providers near
-// their cap, one goal waiting for a person, one wave that failed its audit and
-// one task stuck on a database lock.
+// their cap, one goal waiting for a person, one wave that failed its audit, one
+// task stuck on a database lock, and one goal finished so the ship, rollback
+// and replay controls can be seen too.
 func demoStatus(now time.Time, swarm web.SwarmView) web.Status {
 	accounts, budget := demoAccounts()
 	return web.Status{
@@ -380,9 +439,10 @@ func demoAccounts() ([]web.AccountView, web.BudgetView) {
 	return accounts, budget
 }
 
-// demoThreads is the three goals: one waiting for a person, one whose wave
-// failed its audit, and one being built right now. Between them the tasks are
-// in every state a task can be in.
+// demoThreads is the four goals: one waiting for a person, one whose wave
+// failed its audit, one being built right now, and one that is finished and
+// can be shipped, rolled back or replayed. Between them the tasks are in
+// every state a task can be in, and every control a goal can offer is shown.
 func demoThreads(now time.Time) []web.ThreadView {
 	return []web.ThreadView{
 		{
@@ -421,6 +481,20 @@ func demoThreads(now time.Time) []web.ThreadView {
 				{ID: "T-040", Title: "Add retry with backoff", State: "done", Commit: demoCommit[:7]},
 				{ID: "T-041", Title: "Test the third try", State: "working"},
 				{ID: "T-042", Title: "Document the retry limit", State: "waiting"},
+			},
+		},
+		{
+			ID: demoDoneGoalID, Title: "Dark mode for the docs site", Project: "Atrui",
+			State: "done", Created: now.Add(-26 * time.Hour), Author: "Aarav",
+			Wave: 1, Progress: "Wave 1 · 4 of 4 tasks merged · Final check passed",
+			CanShip: true, CanRollback: true, Frames: 7,
+			ShipURL:    "https://github.com/koryei/atrui/pull/79",
+			PreviewURL: "https://atrui.tech",
+			Tasks: []web.TaskView{
+				{ID: "T-050", Title: "Add the dark tokens", State: "done", Commit: "c1a2b3d"},
+				{ID: "T-051", Title: "Switch the docs pages", State: "done", Commit: "f9e8d7c"},
+				{ID: "T-052", Title: "Remember the choice", State: "done", Commit: "a4b5c6d"},
+				{ID: "T-053", Title: "Test both themes", State: "done", Commit: "e7f8a9b"},
 			},
 		},
 	}
