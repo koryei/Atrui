@@ -36,9 +36,12 @@ function safely(run) {
 // The marker is one block behind the current tab that glides to the next one
 // on a route change, so the eye follows where it went. Its last place is kept
 // here because the tab row is rebuilt on every route change.
-let lastTab = null;
+// One remembered place per marker: the header tabs and the sidebar each have
+// their own, keyed by the name the caller gives.
+const lastPlace = new Map();
 
-export function glideTabs(nav) {
+export function glideTabs(nav, key = "tabs") {
+  const lastTab = lastPlace.get(key) || null;
   const current = nav.querySelector(".tab--on");
   let marker = nav.querySelector(".tabs__marker");
   if (!marker) {
@@ -68,7 +71,7 @@ export function glideTabs(nav) {
       ),
     );
   }
-  lastTab = place;
+  lastPlace.set(key, place);
 }
 
 // ---- rolling digits ---------------------------------------------------------
