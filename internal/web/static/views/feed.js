@@ -270,6 +270,9 @@ function rowNode(row, ctx) {
   );
 }
 
+// showAll is set once a person asks for the whole feed; it lasts the visit.
+let showAll = false;
+
 // render draws the feed into el. The whole list is replaced on every frame;
 // what a person unfolded is kept in openDetails, not in the DOM.
 export function render(el, ctx) {
@@ -283,17 +286,37 @@ export function render(el, ctx) {
     mount(el, h("p", { class: "feed__empty muted" }, "Quiet for now."));
     return;
   }
-  const rows = collapseActivity(activity).map((row) => ({ key: rowKey(row), el: rowNode(row, ctx) }));
+  const all = collapseActivity(activity);
+  // A page that shows the feed as one panel among others asks for only the
+  // newest lines; the rest are one click away, never silently dropped.
+  const limit = ctx.feedLimit && !showAll ? ctx.feedLimit : Infinity;
+  const rows = all.slice(0, limit).map((row) => ({ key: rowKey(row), el: rowNode(row, ctx) }));
+  const more =
+    all.length > limit
+      ? h(
+          "button",
+          {
+            type: "button",
+            class: "btn feed__more",
+            onclick: () => {
+              showAll = true;
+              render(el, ctx);
+            },
+          },
+          `Show all ${all.length}`
+        )
+      : null;
   mount(
     el,
     h(
       "section",
-      { class: "feed scroll", "aria-label": "Live feed, newest first" },
+      { class: "feed", "aria-label": "Recent activity, newest first" },
       h(
         "ol",
         { class: "feed__rows" },
         rows.map((row) => row.el)
-      )
+      ),
+      more
     )
   );
   // A line that was not there a moment ago eases in; the rest stay still.
