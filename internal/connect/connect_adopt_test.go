@@ -99,6 +99,34 @@ func TestAdoptingTwiceAddsNothingTheSecondTime(t *testing.T) {
 	}
 }
 
+func TestASubqKeyInDotEnvIsRecognised(t *testing.T) {
+	dir := t.TempDir()
+	writeEnvFile(t, dir, "SUBQ_API_KEY=sq-test\n")
+
+	found := Detect(dir)
+	if len(found) != 1 || found[0].Name != "Subq" {
+		t.Fatalf("detected %v, want one Subq key", found)
+	}
+	if _, err := Adopt(dir, found[0]); err != nil {
+		t.Fatal(err)
+	}
+
+	byID := map[string]pool.Account{}
+	for _, a := range loadRoster(t, dir).ListAccounts() {
+		byID[a.ID] = a
+	}
+	s, ok := byID["subq_1"]
+	if !ok {
+		t.Fatalf("no subq_1 account among %v", byID)
+	}
+	if s.BaseURL != "https://api.subq.ai/v1" || s.APIKeyEnv != "SUBQ_API_KEY" || s.ProviderType != pool.ProviderOpenAICompatible {
+		t.Errorf("subq account is %q / %q / %q", s.BaseURL, s.APIKeyEnv, s.ProviderType)
+	}
+	if s.Tiers[pool.TierVolume].Model != "subq-savant-1.4" {
+		t.Errorf("subq model is %q", s.Tiers[pool.TierVolume].Model)
+	}
+}
+
 func TestAMistralKeyInDotEnvIsRecognisedAndAddedBesideAgentRun(t *testing.T) {
 	dir := t.TempDir()
 	writeEnvFile(t, dir, "AGENTRUN_KEY_1=ar_live_a\nMISTRAL_API_KEY=mk-test\n")
