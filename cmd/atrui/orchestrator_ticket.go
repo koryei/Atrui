@@ -101,7 +101,7 @@ func (r *ticketRun) execute(ctx context.Context) {
 		r.requeue("its files are in use by another ticket; will retry")
 		return
 	default:
-		r.fail(fmt.Errorf("could not prepare a workspace: %w", err))
+		r.fail(ctx, fmt.Errorf("could not prepare a workspace: %w", err))
 		return
 	}
 
@@ -141,13 +141,13 @@ func (r *ticketRun) runAgent(ctx context.Context) bool {
 			r.requeue("interrupted by shutdown")
 			return false
 		case err != nil:
-			r.fail(fmt.Errorf("the agent could not run: %w", err))
+			r.fail(ctx, fmt.Errorf("the agent could not run: %w", err))
 			return false
 		case res.Success:
 			r.failedCheck = res.FailedCheck
 			return true
 		case !res.RateLimited:
-			r.fail(errors.New(res.Summary + tailOf(res.Output, 800)))
+			r.fail(ctx, errors.New(res.Summary+tailOf(res.Output, 800)))
 			return false
 		}
 
@@ -170,7 +170,7 @@ func (r *ticketRun) runAgent(ctx context.Context) bool {
 			r.requeue("rate limited and no other seat is free; waiting for one")
 			return false
 		default:
-			r.fail(fmt.Errorf("could not switch seats: %w", err))
+			r.fail(ctx, fmt.Errorf("could not switch seats: %w", err))
 			return false
 		}
 	}
@@ -221,6 +221,14 @@ func (r *ticketRun) merge(ctx context.Context) {
 	endGate()
 	if err != nil {
 		if ctx.Err() != nil {
+			// The merge's last step is a git ref move, so it may have landed
+			// just as the shutdown was noticed. Ask git, rather than run (and
+			// pay for) the same work again.
+			if sha, ok := o.landedCommit(r.env.Branch); ok {
+				o.logf("ticket %s: the merge landed before the shutdown; keeping it", t.ID)
+				r.finishMerged(ctx, sha)
+				return
+			}
 			r.requeue("interrupted by shutdown")
 			return
 		}
@@ -233,14 +241,49 @@ func (r *ticketRun) merge(ctx context.Context) {
 		if errors.Is(err, blackboard.ErrNothingToCommit) && r.agentNote != "" {
 			err = fmt.Errorf("%w. The agent run reported: %s", err, shorten(r.agentNote, 700))
 		}
-		r.fail(err)
+		r.fail(ctx, err)
 		return
 	}
 
-	sha := merged.CommitSHA[:min(7, len(merged.CommitSHA))]
-	if err := o.board.MarkStatus(t.ID, blackboard.StatusDone, "merged as "+sha); err != nil {
-		o.logf("ticket %s: merged as %s but could not be marked done: %v", t.ID, sha, err)
-		return
+	r.finishMerged(ctx, merged.CommitSHA)
+}
+
+// landedCommit says whether a branch's work is already in the target branch,
+// which is what a merge interrupted at its last step leaves behind.
+func (o *orchestrator) landedCommit(branch string) (string, bool) {
+	if branch == "" {
+		return "", false
+	}
+	target := ifEmptyString(o.cfg.Stage, "main")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := o.run(ctx, "git", "merge-base", "--is-ancestor", branch, target); err != nil {
+		return "", false
+	}
+	out, err := o.run(ctx, "git", "rev-parse", branch)
+	if err != nil {
+		return "", false
+	}
+	return strings.TrimSpace(out), true
+}
+
+// finishMerged is the bookkeeping after a ticket's work is on the target
+// branch. Marking it done is retried: a ticket left in progress has no worker,
+// and the daemon would never think it had drained.
+func (r *ticketRun) finishMerged(ctx context.Context, commit string) {
+	o, t := r.o, r.ticket
+	sha := commit[:min(7, len(commit))]
+	for try := 0; ; try++ {
+		err := o.board.MarkStatus(t.ID, blackboard.StatusDone, "merged as "+sha)
+		if err == nil {
+			break
+		}
+		if try == 2 {
+			o.logf("ticket %s: merged as %s but could not be marked done: %v", t.ID, sha, err)
+			break
+		}
+		o.logf("ticket %s: could not be marked done (try %d): %v", t.ID, try+1, err)
+		time.Sleep(time.Duration(try+1) * 250 * time.Millisecond)
 	}
 	o.learnFromRecovery(t.ID, o.attemptsOf(t.ID)) // before the failure is forgotten
 	o.failures.forget(t.ID)
@@ -248,7 +291,7 @@ func (r *ticketRun) merge(ctx context.Context) {
 	o.noteResult(t, "")
 	o.logf("ticket %s: done, merged as %s", t.ID, sha)
 	r.outcome = outcomeMerged
-	o.publishMerged(ctx, r, merged.CommitSHA)
+	o.publishMerged(ctx, r, commit)
 	o.afterStageMerge(r.cleanup)
 	o.checkGoal(ctx, t)
 	o.checkMilestone()
@@ -319,7 +362,7 @@ func (r *ticketRun) requeue(note string) {
 // fail records a failed attempt. The ticket goes back on the queue until it has
 // failed blackboard.MaxAttempts times in a row; then it is blocked and a human
 // is asked for help.
-func (r *ticketRun) fail(reason error) {
+func (r *ticketRun) fail(ctx context.Context, reason error) {
 	o, t := r.o, r.ticket
 	attempts := o.attemptsOf(t.ID)
 	failure := blackboard.ClassifyFailure(reason, r.agentNote, o.previousSignature(t, attempts))
@@ -327,7 +370,7 @@ func (r *ticketRun) fail(reason error) {
 	r.learn(failure, reason)
 	if failure.Kind.Stops() {
 		// Another try cannot change the answer: say so and stop spending.
-		r.stopRetrying(failure.Kind, explainStop(failure.Kind, reason, r.agentNote))
+		r.stopRetrying(ctx, failure.Kind, explainStop(failure.Kind, reason, r.agentNote))
 		o.noteResult(t, failureWay(failure))
 		return
 	}

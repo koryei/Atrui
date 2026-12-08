@@ -2,8 +2,10 @@ package bus
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func openMemory(t *testing.T) Bus {
@@ -170,5 +172,18 @@ func TestLongMessageIsCut(t *testing.T) {
 	ev, _ := b.Publish(Event{Type: EventNote, Message: string(long)})
 	if len(ev.Message) > maxMessageBytes+3 {
 		t.Fatalf("message kept %d bytes", len(ev.Message))
+	}
+}
+
+func TestTruncateStaysWithinTheLimit(t *testing.T) {
+	long := strings.Repeat("é", 500) // two bytes each, so a blind cut splits one
+	for _, max := range []int{0, 1, 3, 4, 10, 101} {
+		got := truncate(long, max)
+		if len(got) > max {
+			t.Errorf("truncate(%d) is %d bytes (%q), over the limit", max, len(got), got)
+		}
+		if !utf8.ValidString(got) {
+			t.Errorf("truncate(%d) split a character: %q", max, got)
+		}
 	}
 }

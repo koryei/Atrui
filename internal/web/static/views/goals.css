@@ -1,6 +1,13 @@
 /* The goals rail: a list of goals, each a disclosure button, with the open
    goal's tasks underneath. Colours come from tokens.css. */
 
+/* The filter above the list. It stretches to the rail's width, and is never
+   part of the list it filters. */
+.rail__search {
+  flex: none;
+  margin: var(--space-2) var(--space-2) 0;
+}
+
 .rail__goals {
   margin: 0;
   padding: var(--space-2) 0;

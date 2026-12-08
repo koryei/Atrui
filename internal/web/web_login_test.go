@@ -322,3 +322,67 @@ func TestOneAddressLockingDoesNotLockAnother(t *testing.T) {
 		t.Error("a different address was locked out too")
 	}
 }
+
+func TestABurstCannotGetMoreGuessesThanTheLimit(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	a := newAttempts(func() time.Time { return now })
+	allowed := 0
+	for i := 0; i < 20; i++ {
+		if ok, _ := a.Allow("203.0.113.9"); ok {
+			allowed++
+		}
+	}
+	if allowed != attemptsFree {
+		t.Errorf("%d tries allowed at once, want %d: a burst must not get more guesses than the limit", allowed, attemptsFree)
+	}
+}
+
+func TestAReleasedTryIsGivenBack(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	a := newAttempts(func() time.Time { return now })
+	for i := 0; i < attemptsFree*3; i++ {
+		if ok, _ := a.Allow("203.0.113.9"); !ok {
+			t.Fatalf("try %d was refused after released tries", i)
+		}
+		a.Release("203.0.113.9")
+	}
+}
+
+func TestTheCountStartsAgainAfterALock(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	a := newAttempts(func() time.Time { return now })
+	for i := 0; i < 5; i++ {
+		a.Allow("203.0.113.9")
+		a.Fail("203.0.113.9")
+	}
+	now = now.Add(time.Hour + time.Second)
+	// The lock is over: the address gets its free tries back, or one more
+	// wrong code would keep it locked for an hour at a time for good.
+	for i := 0; i < 4; i++ {
+		if ok, _ := a.Allow("203.0.113.9"); !ok {
+			t.Fatalf("try %d after the lock was refused", i)
+		}
+		a.Fail("203.0.113.9")
+	}
+	if ok, _ := a.Allow("203.0.113.9"); !ok {
+		t.Error("the count did not start again after the lock")
+	}
+}
+
+func TestOneIPv6HostIsOneAddress(t *testing.T) {
+	key := func(addr string) string {
+		return clientKey(&http.Request{RemoteAddr: addr})
+	}
+	one := key("[2001:db8:1:2::1]:1234")
+	two := key("[2001:db8:1:2:aaaa::9]:1234")
+	other := key("[2001:db8:1:3::1]:1234")
+	if one != two {
+		t.Errorf("two addresses of one host are counted apart: %q and %q", one, two)
+	}
+	if one == other {
+		t.Errorf("different /64s share one record: %q", one)
+	}
+	if got := key("203.0.113.9:1234"); got != "203.0.113.9" {
+		t.Errorf("an IPv4 address became %q", got)
+	}
+}

@@ -404,9 +404,43 @@ function onKeyDown(event, ctx) {
   if (next) ctx.actions.selectGoal(next.dataset.goal);
 }
 
+// filter is what the rail's search field holds. It lives outside the DOM
+// because a stream frame rebuilds the rail, and a filter that forgot itself
+// would put every goal back a few seconds after someone typed.
+let filter = "";
+let redrawRail = () => {};
+
+// The search field is built once and moved back in on every render, so what
+// was typed (and the caret) survives a frame.
+const searchField = h("input", {
+  type: "search",
+  id: "rail-search",
+  class: "field rail__search",
+  "aria-label": "Filter goals",
+  placeholder: "Filter goals",
+  autocomplete: "off",
+  oninput: () => {
+    filter = searchField.value;
+    redrawRail();
+  },
+  onkeydown: (event) => {
+    // Escape clears the filter; the field keeps the keyboard either way.
+    if (event.key === "Escape" && filter) {
+      event.preventDefault();
+      filter = "";
+      searchField.value = "";
+      redrawRail();
+    }
+  },
+});
+
 export function render(el, ctx) {
   const active = document.activeElement;
   const hadFocus = active !== el && el.contains(active);
+  // The filter field is restored on its own, with its caret; the goal-button
+  // restore below must not pull the keyboard out of it.
+  const searchHadFocus = active === searchField;
+  const caret = searchHadFocus ? searchField.selectionStart : null;
   const focusedGoal = hadFocus && active.dataset ? active.dataset.goal || "" : "";
   // A control under an open goal is focused by id, so a stream frame that
   // rebuilds the rail does not pull the keyboard out of it.
@@ -419,14 +453,18 @@ export function render(el, ctx) {
   const selected = ctx.state.selectedGoal || "";
   // Arming belongs to one goal: opening another (or closing this one) lets it go.
   if (armed.goal && armed.goal !== selected) disarm();
-  const threads = visibleThreads();
+  const needle = filter.trim().toLowerCase();
+  const threads = visibleThreads().filter(
+    (goal) => !needle || ((goal.title || "") + " " + (goal.project || "")).toLowerCase().includes(needle)
+  );
   // A heading per project is only useful when goals of several projects are
   // on screen at once.
   const grouped = !ctx.state.selectedProject && countProjects(threads) > 1;
 
   const items = [];
   if (!threads.length) {
-    items.push(h("li", { class: "goals__empty empty muted" }, emptyLine(ctx)));
+    const line = needle ? `No goal matches "${filter.trim()}".` : emptyLine(ctx);
+    items.push(h("li", { class: "goals__empty empty muted" }, line));
   } else if (grouped) {
     for (const group of byProject(threads)) {
       items.push(
@@ -446,12 +484,18 @@ export function render(el, ctx) {
     for (const goal of threads) items.push(goalRow(ctx, goal, goal.id === selected));
   }
 
+  if (searchField.value !== filter) searchField.value = filter;
   mount(
     el,
+    searchField,
     h("ol", { class: "rail__goals", onkeydown: (event) => onKeyDown(event, ctx) }, items)
   );
+  redrawRail = () => render(el, ctx);
 
-  if (hadFocus) {
+  if (searchHadFocus) {
+    searchField.focus();
+    searchField.setSelectionRange(caret, caret);
+  } else if (hadFocus) {
     const buttons = Array.from(el.querySelectorAll(".goal__button"));
     const actionTarget = focusedAction
       ? document.getElementById(actionId(focusedAction.goal, focusedAction.action))

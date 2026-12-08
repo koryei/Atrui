@@ -189,7 +189,9 @@ func serveFiles(w http.ResponseWriter, r *http.Request, actions Actions) {
 	}
 	files, err := lister.ProjectFiles(r.Context(), r.URL.Query().Get("project"))
 	if err != nil {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": err.Error()})
+		// A look-only visitor may list, so the detail stays in the log.
+		log.Printf("dashboard file listing failed: %v", err)
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": "the project's files could not be listed"})
 		return
 	}
 	if files == nil {

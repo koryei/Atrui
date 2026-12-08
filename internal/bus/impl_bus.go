@@ -239,14 +239,25 @@ func (b *eventBus) Close() error {
 	return b.db.Close()
 }
 
-// truncate cuts text to at most max bytes without splitting a character.
+// truncate cuts text to at most max bytes without splitting a character. The
+// ellipsis is inside the limit, not on top of it.
 func truncate(text string, max int) string {
 	if len(text) <= max {
 		return text
 	}
-	cut := text[:max]
+	const dots = "..."
+	room := max - len(dots)
+	if room <= 0 {
+		// Too short for an ellipsis: a whole-character cut is all that fits.
+		cut := text[:max]
+		for len(cut) > 0 && !utf8.ValidString(cut) {
+			cut = cut[:len(cut)-1]
+		}
+		return cut
+	}
+	cut := text[:room]
 	for len(cut) > 0 && !utf8.ValidString(cut) {
 		cut = cut[:len(cut)-1]
 	}
-	return cut + "..."
+	return cut + dots
 }

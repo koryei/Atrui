@@ -168,13 +168,25 @@ func (s *socketServer) serveConn(ctx context.Context, conn net.Conn) {
 	// short deadline only covers reading the request.
 	conn.SetDeadline(time.Time{})
 	start := time.Now()
-	out, err := h(ctx, req)
+	out, err := safeHandle(ctx, h, req)
 	reply := Reply{OK: err == nil, Output: out, TookMicros: time.Since(start).Microseconds()}
 	if err != nil {
 		reply.Error = err.Error()
 	}
 	conn.SetWriteDeadline(time.Now().Add(ioDeadline))
 	writeReply(conn, reply)
+}
+
+// safeHandle runs one handler, turning a panic into an error: one malformed
+// request must not take the whole daemon down with every project and worker in
+// it (net/http gives its handlers the same protection).
+func safeHandle(ctx context.Context, h Handler, req Request) (out string, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("the %q command failed: %v", req.Op, p)
+		}
+	}()
+	return h(ctx, req)
 }
 
 func writeReply(conn net.Conn, r Reply) {

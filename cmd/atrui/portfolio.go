@@ -24,7 +24,11 @@ func (f *fleet) writePortfoliosOnMilestone(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case ev := <-events:
+		case ev, ok := <-events:
+			if !ok {
+				// The bus closed the subscription; nothing more will come.
+				return
+			}
 			r, err := f.runByName(ev.Project)
 			if err != nil {
 				continue

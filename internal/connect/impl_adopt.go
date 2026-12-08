@@ -21,6 +21,7 @@ var singleKeys = []struct {
 	{"OPENROUTER_API_KEY", "OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4.1", Gateway},
 	{"DEEPSEEK_API_KEY", "DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat", Gateway},
 	{"MISTRAL_API_KEY", "Mistral", "https://api.mistral.ai/v1", "mistral-large-latest", Gateway},
+	{"SUBQ_API_KEY", "Subq", "https://api.subq.ai/v1", "subq-savant-1.4", Gateway},
 }
 
 var agentRunVar = regexp.MustCompile(`^AGENTRUN_KEY_(\d+)$`)

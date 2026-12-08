@@ -60,21 +60,22 @@ func (s *goalLoopState) rest(thread string, until time.Time) {
 	s.retryAt[thread] = until
 }
 
-// goalSettled says a wave is over: nothing of the goal is waiting or running,
-// nothing is held back for a person, and something was built.
-func goalSettled(tickets []blackboard.Ticket) bool {
-	done := 0
+// waveState says whether a wave is over (nothing of the goal is waiting or
+// running, and nothing is held back for a person), and how many of its tasks
+// merged. A wave that is over with nothing merged still counts as over: the
+// caller must stall it, not wait on it forever.
+func waveState(tickets []blackboard.Ticket) (settled bool, merged int) {
 	for _, t := range tickets {
 		switch {
 		case t.Status == blackboard.StatusTodo || t.Status == blackboard.StatusInProgress:
-			return false
+			return false, merged
 		case t.Status == blackboard.StatusBlocked && strings.HasPrefix(t.Note, pausedNote):
-			return false // held back by the breaker until a person replies
+			return false, merged // held back by the breaker until a person replies
 		case t.Status == blackboard.StatusDone:
-			done++
+			merged++
 		}
 	}
-	return done > 0
+	return true, merged
 }
 
 func (o *orchestrator) threadTickets(thread string) []blackboard.Ticket {
@@ -132,7 +133,14 @@ func (o *orchestrator) advanceGoal(ctx context.Context, thread string) {
 		return
 	}
 	tickets := o.threadTickets(thread)
-	if !goalSettled(tickets) || o.hold.holding() != "" {
+	settled, merged := waveState(tickets)
+	if !settled || o.hold.holding() != "" {
+		return
+	}
+	if merged == 0 {
+		// Every task got stuck: auditing an unchanged project would either
+		// loop or (worse) call an untouched goal complete.
+		o.stallGoal(rec, "nothing of this wave could be finished: every task got stuck")
 		return
 	}
 	o.runPass(ctx, rec, tickets)
@@ -168,12 +176,25 @@ func (o *orchestrator) finishGoal(rec goalRecord) {
 
 // setPhase saves what a goal is doing, and returns the saved record.
 func (o *orchestrator) setPhase(rec goalRecord, phase, note string) goalRecord {
-	updated, err := newGoalLog(o.repo).update(rec.ID, func(r *goalRecord) { r.Phase, r.PhaseNote = phase, note })
+	updated, err := newGoalLog(o.repo).update(rec.ID, func(r *goalRecord) {
+		// Cancelled is final: a pass that was still running when a person
+		// pressed cancel must not bring the goal back to life.
+		if r.Phase == phaseCancelled {
+			return
+		}
+		r.Phase, r.PhaseNote = phase, note
+	})
 	if err != nil {
 		o.logf("goal %s: could not save its phase: %v", rec.ID, err)
 		return rec
 	}
 	return updated
+}
+
+// goalCancelled says whether a goal has been cancelled since a record was read.
+func (o *orchestrator) goalCancelled(id string) bool {
+	rec, ok := newGoalLog(o.repo).find(id)
+	return ok && rec.Phase == phaseCancelled
 }
 
 // runPass is one audit-and-review pass over a goal whose wave is over.
@@ -195,6 +216,11 @@ func (o *orchestrator) runPass(ctx context.Context, rec goalRecord, tickets []bl
 
 	facts := o.gatherFacts(ctx, rec, tickets, tip)
 	if ctx.Err() != nil {
+		return
+	}
+	// A person may have cancelled the goal while the build and tests ran;
+	// nothing else in this pass may spend money or queue work.
+	if o.goalCancelled(rec.ID) {
 		return
 	}
 	if facts.err != nil {
@@ -346,6 +372,9 @@ func (o *orchestrator) stallGoal(rec goalRecord, why string) {
 func (o *orchestrator) verifyGoal(rec goalRecord) {
 	first := false
 	done, err := newGoalLog(o.repo).update(rec.ID, func(r *goalRecord) {
+		if r.Phase == phaseCancelled {
+			return
+		}
 		if r.Completed.IsZero() {
 			r.Completed, r.Phase, r.PhaseNote, first = time.Now(), phaseVerified, "", true
 		}
@@ -360,6 +389,9 @@ func (o *orchestrator) verifyGoal(rec goalRecord) {
 // queueWave starts the next wave: it checks that the goal is not going in
 // circles, numbers the tasks, adds them to the board and records the wave.
 func (o *orchestrator) queueWave(rec goalRecord, tickets []blackboard.Ticket, tasks []blackboard.Ticket, defaults ticketDefaults, why string) {
+	if o.goalCancelled(rec.ID) {
+		return
+	}
 	next := max(rec.Wave, 1) + 1
 	tasks = o.freshTasks(tickets, tasks)
 	switch {

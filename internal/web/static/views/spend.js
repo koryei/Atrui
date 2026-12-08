@@ -400,7 +400,7 @@ function budgetRow(project, drafts, el) {
 export function renderSettings(el, ctx) {
   const status = ctx.state.status || {};
   const projects = [...(status.projects || [])].sort((a, b) => (a.name || "").localeCompare(b.name || ""));
-  const key = projects.map((p) => (p.name || "") + ":" + Number(p.daily_budget_usd || 0)).join("|");
+  const key = projects.map((p) => (p.name || "") + ":" + Number(p.daily_budget_usd || 0)).join("|") + "|" + (status.update_available || "");
 
   el.__settingsCtx = ctx;
   // A stream frame arrives every few seconds. Rebuilding the fields each time
@@ -426,6 +426,18 @@ export function renderSettings(el, ctx) {
         ? h("div", { class: "settings__rows" }, projects.map((project) => budgetRow(project, drafts, el)))
         : h("p", { class: "settings__empty muted" }, "No projects are registered yet. Start Atrui from a project folder and it appears here."),
     ),
+    status.update_available
+      ? h(
+          "div",
+          { class: "panel settings__panel" },
+          h("h2", { class: "settings__title" }, "Update"),
+          h(
+            "p",
+            { class: "settings__note muted" },
+            `Atrui ${status.update_available} is available. Run atrui update in a terminal to install it.`,
+          ),
+        )
+      : null,
   );
 
   el.__settingsKey = key;

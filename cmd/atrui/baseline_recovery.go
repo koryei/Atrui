@@ -152,13 +152,12 @@ func (f *fleet) recoverByRepair(ctx context.Context, offer recoveryOffer) (strin
 		return "", err
 	}
 	text := repairGoalText(offer)
-	// The gate is set before planning starts, so every task of the repair is
-	// checked with the build command rather than the tests that are broken.
-	f.setGate(offer.Goal+"-repair", offer.BuildCmd)
 	started, err := f.startGoal(offer.Project, text, f.owner())
 	if err != nil {
 		return "", err
 	}
+	// Every task of the repair is checked with the build command rather than
+	// the tests that are broken. The goal's id is only known once it started.
 	f.setGate(started.rec.ID, offer.BuildCmd)
 	run.orch.logf("goal %s: a person asked for the failing tests to be fixed first", offer.Goal)
 	return fmt.Sprintf("Started a goal to fix the failing tests. It is checked with `%s` until they pass again.", offer.BuildCmd), nil

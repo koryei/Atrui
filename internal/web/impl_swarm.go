@@ -46,6 +46,7 @@ func serveSwarm(w http.ResponseWriter, r *http.Request, feed SwarmFeed, stop <-c
 	send := func() bool {
 		data, err := json.Marshal(feed.Swarm())
 		if err != nil {
+			log.Printf("dashboard swarm stream could not encode the picture: %v", err)
 			return false
 		}
 		_, err = fmt.Fprintf(w, "event: swarm\ndata: %s\n\n", data)
@@ -64,7 +65,11 @@ func serveSwarm(w http.ResponseWriter, r *http.Request, feed SwarmFeed, stop <-c
 			return
 		case <-stop:
 			return
-		case <-changes:
+		case _, ok := <-changes:
+			if !ok {
+				// The feed closed its channel: nothing more will ever come.
+				return
+			}
 			// Wait a moment for more changes to arrive, then send once.
 			select {
 			case <-time.After(swarmCoalesce):

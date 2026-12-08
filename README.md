@@ -335,8 +335,9 @@ connect:
 - **AgentRun Cloud**: one or more API keys, pay per run.
 - **OpenAI**: a ChatGPT plan through Codex, or an API key.
 - **Anthropic**: a Claude plan through Claude Code, or an API key.
-- **Any OpenAI-compatible service**: OpenRouter, DeepSeek, Mistral, a local Ollama, and
-  so on.
+- **Any OpenAI-compatible service**: OpenRouter, DeepSeek, Mistral, Subq, a local
+  Ollama, and so on. A `SUBQ_API_KEY` (or `MISTRAL_API_KEY`, and the like) in
+  `.env` is picked up on its own.
 
 Keys are saved in `.env`, which only you can read and which is kept out of git.
 Atrui never puts a key in a commit, a log or a web page.

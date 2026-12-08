@@ -53,6 +53,9 @@ func serveStream(w http.ResponseWriter, r *http.Request, provider StatusProvider
 		}
 		data, err := json.Marshal(status)
 		if err != nil {
+			// A stream that closes for no visible reason is the worst kind of
+			// bug to chase; say why in the log before giving up.
+			log.Printf("dashboard stream could not encode the status: %v", err)
 			return false
 		}
 		if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil {
@@ -73,14 +76,22 @@ func serveStream(w http.ResponseWriter, r *http.Request, provider StatusProvider
 			return
 		case <-stop:
 			return
-		case <-changes:
+		case _, ok := <-changes:
+			if !ok {
+				// The feed closed its channel: nothing more will ever come.
+				return
+			}
 			// Wait out a short window and swallow every change inside it, so a
 			// burst of events is one frame rather than one frame each.
 			timer := time.NewTimer(streamCoalesce)
 			waiting := true
 			for waiting {
 				select {
-				case <-changes: // another change in the same window
+				case _, ok := <-changes: // another change in the same window
+					if !ok {
+						timer.Stop()
+						return
+					}
 				case <-timer.C:
 					waiting = false
 				case <-r.Context().Done():

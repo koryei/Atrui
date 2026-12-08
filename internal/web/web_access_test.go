@@ -207,3 +207,31 @@ func TestAProxyInFrontCannotMakeEveryoneTheOwner(t *testing.T) {
 		t.Errorf("status %d, want 401: a request carrying forwarding headers is never local", resp.StatusCode)
 	}
 }
+
+func TestARebindingHostIsNotTheOwner(t *testing.T) {
+	base, _ := startAccessServer(t)
+
+	// A page on another site can rebind its own name to 127.0.0.1, so the
+	// connection is loopback while the browser still says which name it used.
+	req, _ := http.NewRequest("GET", base+"/api/status", nil)
+	req.Host = "evil.example:28784"
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("a loopback request under another name: %d, want 401", resp.StatusCode)
+	}
+
+	// Under a loopback name the same request is the owner.
+	local, _ := http.NewRequest("GET", base+"/api/status", nil)
+	resp, err = http.DefaultClient.Do(local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("a loopback request under its own name: %d, want 200", resp.StatusCode)
+	}
+}

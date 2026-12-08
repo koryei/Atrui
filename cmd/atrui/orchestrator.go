@@ -202,6 +202,13 @@ type orchestrator struct {
 	// target is a daily spending target set while running (see setDailyTarget).
 	targetMu sync.Mutex
 	target   *float64
+
+	// ctx is the daemon's own context, set at the start of Run for the work it
+	// starts elsewhere (the stage verifier), so a shutdown reaches it too.
+	ctx context.Context
+	// background counts the goroutines Run starts outside its workers (the
+	// goal loop, the verifier), so Run can wait for them before cleanup.
+	background sync.WaitGroup
 }
 
 func newOrchestrator(a *app, cfg orchestratorConfig) *orchestrator {
@@ -222,6 +229,11 @@ func (o *orchestrator) logf(format string, args ...any) { o.cfg.Logf(format, arg
 // nothing more can be started). On the way out it removes every worktree it
 // created, so no folders or branches are left behind.
 func (o *orchestrator) Run(ctx context.Context) error {
+	// Kept for the work started outside this call's own goroutines (the
+	// verifier), which must stop when the daemon does rather than run on for
+	// up to 45 more minutes.
+	o.ctx = ctx
+	defer o.background.Wait()
 	if err := o.recoverInterrupted(); err != nil {
 		return err
 	}
@@ -236,7 +248,8 @@ func (o *orchestrator) Run(ctx context.Context) error {
 	}
 
 	if !o.cfg.Drain {
-		go o.goalLoop(ctx)
+		o.background.Add(1)
+		go func() { defer o.background.Done(); o.goalLoop(ctx) }()
 	}
 
 	replyCtx, stopReplies := context.WithCancel(ctx)

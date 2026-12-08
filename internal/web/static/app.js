@@ -323,6 +323,8 @@ document.body.appendChild(announcer);
 // the recovery card (its goal and sentence). A frame that draws the same card
 // again changes neither, so it stays quiet. The region is emptied once the
 // cards are gone, so the same goal needing a person again later counts as new.
+// (The shortcut list below is built before the announcements are wired, so a
+// key pressed in it never reaches the page's own handlers.)
 let announcedNeed = "";
 let announcedRecovery = "";
 
@@ -430,9 +432,17 @@ function render() {
     // every change; it is what notices a new conversation turn.
     renderComposer(els.composer, ctx());
     announceNeeds();
+    updateTitle();
     updateIPC();
     updateToast();
   });
+}
+
+// updateTitle puts the number of goals waiting on a person in the tab's title,
+// so a tab left in the background still says that something is waiting.
+function updateTitle() {
+  const waiting = ((store.state.status || {}).threads || []).filter((t) => t && t.needs_you).length;
+  document.title = waiting ? `(${waiting}) needs you · Atrui` : "Atrui";
 }
 
 // updateIPC shows the measured speed of the agent socket, and nothing until
@@ -493,6 +503,92 @@ function trackHeaderHeight() {
 }
 
 trackHeaderHeight();
+
+// ---- the keyboard --------------------------------------------------------
+
+// isTyping says whether a key belongs to a field rather than to the page.
+function isTyping(node) {
+  if (!node) return false;
+  if (node.isContentEditable) return true;
+  return ["INPUT", "TEXTAREA", "SELECT"].includes(node.tagName);
+}
+
+// The keys the console itself listens for. Only what really works is listed.
+const shortcutRows = [
+  ["/", "Jump to the prompt"],
+  ["@", "In the prompt: a project file"],
+  ["/ in the prompt", "In the prompt: the commands"],
+  ["Enter", "Send · Shift+Enter for a new line"],
+  ["1 2 3", "Answer the card that needs you"],
+  ["↑ ↓", "Move through the goals"],
+  ["Esc", "Close a sheet or a menu"],
+  ["?", "This list"],
+];
+
+const shortcuts = h(
+  "div",
+  {
+    class: "shortcuts panel",
+    role: "dialog",
+    "aria-modal": "true",
+    "aria-label": "Keyboard shortcuts",
+    tabindex: "-1",
+    hidden: true,
+  },
+  h("h2", { class: "shortcuts__title" }, "Keyboard"),
+  h(
+    "dl",
+    { class: "shortcuts__list" },
+    shortcutRows.flatMap(([keys, what]) => [
+      h("dt", { class: "shortcuts__keys" }, keys),
+      h("dd", { class: "shortcuts__what" }, what),
+    ])
+  ),
+  h("button", { class: "btn shortcuts__close", type: "button", onclick: () => toggleShortcuts(false) }, "Close")
+);
+document.body.appendChild(shortcuts);
+
+let shortcutOpener = null;
+
+function toggleShortcuts(open) {
+  const show = open === undefined ? shortcuts.hidden : open;
+  if (show === !shortcuts.hidden) return;
+  if (show) {
+    shortcutOpener = document.activeElement;
+    shortcuts.hidden = false;
+    shortcuts.focus();
+  } else {
+    shortcuts.hidden = true;
+    if (shortcutOpener && document.contains(shortcutOpener)) shortcutOpener.focus();
+    shortcutOpener = null;
+  }
+}
+
+// Escape closes the list from inside it, before any page handler sees it.
+shortcuts.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  event.preventDefault();
+  toggleShortcuts(false);
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+  // The list closes on Escape even when the keyboard wandered out of it.
+  if (event.key === "Escape" && !shortcuts.hidden) {
+    event.preventDefault();
+    toggleShortcuts(false);
+    return;
+  }
+  if (isTyping(event.target)) return;
+  if (event.key === "/") {
+    event.preventDefault();
+    const input = document.getElementById("composer-input");
+    if (input) input.focus();
+  } else if (event.key === "?") {
+    event.preventDefault();
+    toggleShortcuts();
+  }
+});
 
 // ---- live ----------------------------------------------------------------
 

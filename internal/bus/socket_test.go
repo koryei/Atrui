@@ -36,6 +36,7 @@ func serve(t *testing.T, path string) Server {
 	srv.Handle("fail", func(context.Context, Request) (string, error) {
 		return "", errors.New("it broke")
 	})
+	srv.Handle("panic", func(context.Context, Request) (string, error) { panic("boom") })
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { srv.Serve(ctx); close(done) }()
@@ -144,5 +145,20 @@ func TestDefaultPathsHonourEnvironment(t *testing.T) {
 	}
 	if p, _ := DefaultLogPath(); p != "/tmp/x.db" {
 		t.Errorf("log path = %q", p)
+	}
+}
+
+// One malformed request must not take the daemon down: a panic in a handler
+// comes back as a failed reply, and the server keeps serving.
+func TestAPanickingHandlerIsAnErrorReply(t *testing.T) {
+	path := shortSocketPath(t)
+	serve(t, path)
+
+	reply := call(t, path, Request{Op: "panic"})
+	if reply.OK || !strings.Contains(reply.Error, "boom") {
+		t.Fatalf("reply = %+v, want a failed reply naming the panic", reply)
+	}
+	if next := call(t, path, Request{Op: "echo", Args: []string{"still"}}); !next.OK {
+		t.Fatalf("after a panic: %+v", next)
 	}
 }

@@ -190,6 +190,11 @@ func tokenOf(r *http.Request) (token string, fromLink bool) {
 	return "", false
 }
 
+// isLocal says whether the request came from this computer over a loopback
+// address. The Host must name this computer too: a page from another site can
+// rebind its own DNS name to 127.0.0.1, and then the connection is loopback
+// while Host (and Origin) still carry the attacker's name - which would make
+// that page the owner.
 func isLocal(r *http.Request) bool {
 	for _, h := range []string{"X-Forwarded-For", "Forwarded", "X-Real-Ip"} {
 		if r.Header.Get(h) != "" {
@@ -201,6 +206,23 @@ func isLocal(r *http.Request) bool {
 		return false
 	}
 	ip := net.ParseIP(host)
+	if ip == nil || !ip.IsLoopback() {
+		return false
+	}
+	return loopbackHost(r.Host)
+}
+
+// loopbackHost says whether a Host header names this computer: localhost or a
+// loopback address, with or without the port.
+func loopbackHost(hostport string) bool {
+	name := hostport
+	if host, _, err := net.SplitHostPort(hostport); err == nil {
+		name = host
+	}
+	if strings.EqualFold(name, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(strings.Trim(name, "[]"))
 	return ip != nil && ip.IsLoopback()
 }
 
@@ -220,10 +242,19 @@ func sameOriginJSON(r *http.Request) bool {
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
+	// Encoded first: a value that cannot be encoded (a NaN, say) would
+	// otherwise be sent as a 200 with an empty body, which the page then fails
+	// to parse forever.
+	body, err := json.Marshal(v)
+	if err != nil {
+		log.Printf("dashboard: could not encode a %T answer: %v", v, err)
+		http.Error(w, `{"error":"the answer could not be written"}`, http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(v)
+	w.Write(body)
 }
 
 func submitGoal(w http.ResponseWriter, r *http.Request, actions Actions) {
@@ -274,7 +305,10 @@ func serveDiff(w http.ResponseWriter, r *http.Request, actions Actions) {
 	}
 	diff, err := actions.Diff(r.Context(), sha)
 	if err != nil {
-		http.Error(w, "that change is not available: "+err.Error(), http.StatusNotFound)
+		// A look-only visitor may read this, so the daemon's own text (which
+		// can name paths or commands) stays in the log.
+		log.Printf("dashboard diff failed: %v", err)
+		http.Error(w, "that change could not be read", http.StatusNotFound)
 		return
 	}
 	if len(diff) > maxDiffBytes {

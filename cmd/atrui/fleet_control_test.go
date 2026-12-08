@@ -181,3 +181,57 @@ func TestProjectFilesListsTheNamedProject(t *testing.T) {
 		t.Error("an unknown project was accepted")
 	}
 }
+
+// A pass that was still running when a person cancelled must not bring the
+// goal back to life: cancelled is final, whatever the pass wants to save.
+func TestACancelledGoalCannotComeBackToLife(t *testing.T) {
+	fl, f := controlFleet(t)
+	must(t, newGoalLog(f.repo).append(goalRecord{ID: "g1", Title: "Build the shop", State: goalPlanned, Phase: phaseCancelled}))
+
+	got := fl.runs[0].orch.setPhase(goalRecord{ID: "g1"}, phaseBuilding, "")
+
+	if got.Phase != phaseCancelled {
+		t.Errorf("phase = %q after a cancelled goal was set to building", got.Phase)
+	}
+	if rec, _ := newGoalLog(f.repo).find("g1"); rec.Phase != phaseCancelled {
+		t.Errorf("saved phase = %q, want cancelled", rec.Phase)
+	}
+}
+
+// A steer line names a goal by its own title. The match used task titles, so
+// it fell through to the first goal on the board - the wrong one.
+func TestPickGoalMatchesTheGoalTitle(t *testing.T) {
+	fl, f := controlFleet(t,
+		blackboard.Ticket{ID: "T-001", Title: "Add the cart", Role: "dev", Thread: "g1", Status: blackboard.StatusTodo, FileScope: []string{"cart.go"}},
+		blackboard.Ticket{ID: "T-002", Title: "Fix the checkout", Role: "dev", Thread: "g2", Status: blackboard.StatusTodo, FileScope: []string{"checkout.go"}},
+	)
+	must(t, newGoalLog(f.repo).append(goalRecord{ID: "g1", Title: "Build the shop", State: goalPlanned, Phase: phaseBuilding}))
+	must(t, newGoalLog(f.repo).append(goalRecord{ID: "g2", Title: "Repair the checkout", State: goalPlanned, Phase: phaseBuilding}))
+
+	thread, title, ok := pickGoal(fl.runs[0].orch, "Repair the checkout", "cancel")
+	if !ok || thread != "g2" || title != "Repair the checkout" {
+		t.Errorf("picked %q (%q, found %v), want g2", thread, title, ok)
+	}
+}
+
+// Skip and retry must refuse a task a worker is running: the worker's own
+// write would undo them, and a retry would reset attempts mid-run.
+func TestSkipAndRetryRefuseARunningTask(t *testing.T) {
+	ticket := blackboard.Ticket{ID: "T-001", Title: "Add the cart", Role: "dev", Thread: "g1", Status: blackboard.StatusInProgress, FileScope: []string{"out.txt"}}
+	fl, f := controlFleet(t, ticket)
+	must(t, newGoalLog(f.repo).append(goalRecord{ID: "g1", Title: "billing", State: goalPlanned, Phase: phaseBuilding}))
+	ctx := context.Background()
+
+	for _, action := range []string{"skip", "retry"} {
+		msg, err := fl.Steer(ctx, "hello", action, "T-001", "Owner")
+		if err != nil {
+			t.Fatalf("%s: %v", action, err)
+		}
+		if !strings.Contains(msg, "running right now") {
+			t.Errorf("%s said %q, want a refusal", action, msg)
+		}
+		if got := ticketStatus(t, f.board, "T-001"); got != blackboard.StatusInProgress {
+			t.Errorf("after %s the task is %q, want it untouched", action, got)
+		}
+	}
+}

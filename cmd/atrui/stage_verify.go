@@ -47,7 +47,9 @@ func (o *orchestrator) requestVerify() {
 	}
 	v.running = true
 	v.mu.Unlock()
-	go o.verifyLoop()
+	// Joined by Run: a verification must not outlive the daemon.
+	o.background.Add(1)
+	go func() { defer o.background.Done(); o.verifyLoop() }()
 }
 
 func (o *orchestrator) verifyLoop() {
@@ -62,7 +64,13 @@ func (o *orchestrator) verifyLoop() {
 		v.pending = false
 		v.mu.Unlock()
 
-		ctx, cancel := context.WithTimeout(context.Background(), verifyTimeout)
+		// Under the daemon's context: a verification can run 45 minutes, and
+		// it must stop with the daemon rather than keep pushing to stage.
+		parent := o.ctx
+		if parent == nil {
+			parent = context.Background()
+		}
+		ctx, cancel := context.WithTimeout(parent, verifyTimeout)
 		o.verifyOnce(ctx)
 		cancel()
 	}

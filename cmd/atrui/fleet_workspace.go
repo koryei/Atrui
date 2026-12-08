@@ -213,9 +213,20 @@ func (sw *fleet) plan(run *projectRun, log *goalLog, rec goalRecord, text string
 	sw.saveGoal(run, log, rec)
 }
 
-// saveGoal records how a goal went, and says so when it cannot.
+// saveGoal records how a goal went, and says so when it cannot. The record it
+// was given was read before planning began, which takes minutes: checks or even
+// a cancel can have been written since. So only the fields this pass decided
+// are written over the newest version, never the whole old copy.
 func (sw *fleet) saveGoal(run *projectRun, log *goalLog, rec goalRecord) {
-	if err := log.append(rec); err != nil {
+	_, err := log.update(rec.ID, func(r *goalRecord) {
+		if r.Phase == phaseCancelled {
+			return // a person stopped it; the plan's outcome has no say
+		}
+		r.State, r.Error = rec.State, rec.Error
+		r.Tasks, r.Wave, r.Phase, r.LastWave = rec.Tasks, rec.Wave, rec.Phase, rec.LastWave
+		r.Tier = rec.Tier
+	})
+	if err != nil {
 		run.orch.logf("could not save goal %s: %v", rec.ID, err)
 	}
 }
