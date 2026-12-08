@@ -9,6 +9,13 @@
 //
 // "/" opens a short command list and "@" lists the selected project's files.
 // Picking a row inserts text into the prompt; it never acts by itself.
+//
+// The bar has two modes, and the person always picks which:
+//   Talk   ask about the project, or pause, retry and skip work. A line in
+//          Talk never starts coding, whatever it says.
+//   Build  the line is a goal: agents plan it, write code and spend money.
+// The mode is shown three ways at once (the switch, the bar's colour and the
+// send button's word), so nobody starts paid work by accident.
 
 import { h, mount } from "../dom.js";
 import { store } from "../store.js";
@@ -17,7 +24,6 @@ import * as api from "../api.js";
 // What "/" offers. Each one inserts the command; the prompt bar does the rest
 // once the person sends it.
 const COMMANDS = [
-  { name: "goal", hint: "start something to build" },
   { name: "budget", hint: "set a project's daily limit" },
   { name: "share", hint: "invite someone to watch" },
   { name: "projects", hint: "switch project" },
@@ -29,6 +35,41 @@ const MAX_FILE_ROWS = 8;
 // The conversation is a session thing; past this the oldest quiet goal lines
 // are dropped so the list cannot grow without end.
 const MAX_NOTES = 20;
+
+// The two modes, in the order the switch shows them.
+const MODES = {
+  talk: {
+    word: "Talk",
+    send: "Ask",
+    placeholder: "Ask about the project",
+    note: "Ask questions, or pause and retry work. Never starts coding.",
+  },
+  build: {
+    word: "Build",
+    send: "Build",
+    placeholder: "Describe what to build",
+    note: "Agents plan this, write the code and spend from the budget.",
+  },
+};
+const MODE_KEY = "atrui.composer.mode";
+
+// savedMode is this viewer's last mode, Talk when there is none (the safe
+// one). Browser storage can be missing or refuse, so every read is guarded.
+function savedMode() {
+  try {
+    return localStorage.getItem(MODE_KEY) === "build" ? "build" : "talk";
+  } catch {
+    return "talk";
+  }
+}
+
+function saveMode(mode) {
+  try {
+    localStorage.setItem(MODE_KEY, mode);
+  } catch {
+    // Remembering the mode is a convenience; the switch still works.
+  }
+}
 
 // One set of parts per container element. The textarea is in here, which is
 // what keeps it alive across renders.
@@ -102,7 +143,7 @@ function build(el) {
     id: "composer-input",
     rows: 1,
     placeholder: "Ask anything, or say what to build",
-    "aria-describedby": "composer-hint",
+    "aria-describedby": "composer-mode-note composer-hint",
     role: "combobox",
     "aria-autocomplete": "list",
     "aria-haspopup": "listbox",
@@ -111,7 +152,29 @@ function build(el) {
     autocomplete: "off",
   });
 
-  const sendButton = h("button", { class: "btn btn--primary composer__send", type: "button" }, "Send");
+  const sendButton = h("button", { class: "btn btn--primary composer__send", type: "button" }, "Ask");
+
+  // The switch is a radio group: Tab reaches the chosen mode, the arrow keys
+  // change it, and a click does the same.
+  const modeButtons = Object.entries(MODES).map(([mode, info]) =>
+    h(
+      "button",
+      {
+        class: "composer__mode-option composer__mode-option--" + mode,
+        type: "button",
+        role: "radio",
+        "data-mode": mode,
+      },
+      h("span", { class: "composer__mode-dot", "aria-hidden": "true" }),
+      info.word,
+    ),
+  );
+  const modeGroup = h(
+    "div",
+    { class: "composer__modes", role: "radiogroup", "aria-label": "What the prompt does" },
+    modeButtons,
+  );
+  const modeNote = h("p", { class: "composer__mode-note", id: "composer-mode-note" });
 
   const parts = {
     el,
@@ -122,6 +185,9 @@ function build(el) {
     menuList,
     input,
     sendButton,
+    modeButtons,
+    modeNote,
+    mode: savedMode(),
     // null, or { kind: "command" | "file", query, index }
     menuState: null,
     busy: false,
@@ -139,19 +205,63 @@ function build(el) {
   input.addEventListener("click", () => updateMenu(parts));
   input.addEventListener("blur", () => closeMenu(parts));
   sendButton.addEventListener("click", () => send(parts));
+  for (const button of modeButtons) {
+    button.addEventListener("click", () => setMode(parts, button.dataset.mode, false));
+  }
+  modeGroup.addEventListener("keydown", (event) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+    event.preventDefault();
+    setMode(parts, parts.mode === "talk" ? "build" : "talk", true);
+  });
+  syncMode(parts);
 
   mount(
     el,
     conversation,
     menu,
+    h("div", { class: "composer__top" }, modeGroup, modeNote),
     h("div", { class: "composer__row" }, label, input, sendButton),
     h(
       "p",
       { class: "composer__hint dim", id: "composer-hint" },
-      "Enter sends · Shift+Enter adds a line · / commands · @ files",
+      h("kbd", { class: "key" }, "Enter"),
+      " sends · ",
+      h("kbd", { class: "key" }, "Shift"),
+      h("kbd", { class: "key" }, "Enter"),
+      " new line · ",
+      h("kbd", { class: "key" }, "/"),
+      " commands · ",
+      h("kbd", { class: "key" }, "@"),
+      " files",
     ),
   );
   return parts;
+}
+
+// setMode switches the bar. focus moves the keyboard onto the chosen option
+// (arrow keys); a click leaves it where the click put it.
+function setMode(parts, mode, focus) {
+  if (!MODES[mode] || parts.mode === mode) return;
+  parts.mode = mode;
+  saveMode(mode);
+  syncMode(parts);
+  if (focus) parts.modeButtons.find((b) => b.dataset.mode === mode)?.focus();
+}
+
+// syncMode shows the mode everywhere it is shown: the switch, the note
+// under it, the field's placeholder, the bar's colour and the send word.
+function syncMode(parts) {
+  const info = MODES[parts.mode];
+  for (const button of parts.modeButtons) {
+    const on = button.dataset.mode === parts.mode;
+    button.setAttribute("aria-checked", on ? "true" : "false");
+    button.tabIndex = on ? 0 : -1;
+  }
+  parts.modeNote.textContent = info.note;
+  parts.input.placeholder = info.placeholder;
+  parts.el.dataset.mode = parts.mode;
+  syncSend(parts);
 }
 
 // render draws the view into el. The first call builds it; every later call
@@ -192,6 +302,7 @@ function renderConversation(parts) {
     at: turn.at || 0,
     who: turn.who,
     text: turn.text,
+    mode: turn.mode,
   }));
   const notes = parts.notes.map((note) => ({ at: note.at, goal: true, text: note.text }));
   const items = turns.concat(notes).sort((a, b) => a.at - b.at);
@@ -209,12 +320,16 @@ function renderConversation(parts) {
 // turnNode is one line: a person's on the right, Atrui's on the left with the
 // mark, or a quiet status line with no bubble.
 function turnNode(item) {
-  if (item.goal) return h("p", { class: "conv__goal dim" }, item.text);
+  if (item.goal) return h("p", { class: "conv__goal" }, h("span", { class: "conv__goal-mark", "aria-hidden": "true" }, "▸"), item.text);
   const you = item.who === "you";
+  // A person's line says which mode it was sent in, so the log shows plainly
+  // which lines were talk and which asked for code.
+  const tag = you && item.mode ? h("span", { class: "conv__tag conv__tag--" + item.mode }, item.mode === "build" ? "Build" : "Talk") : null;
   return h(
     "div",
     { class: "conv__turn " + (you ? "conv__turn--you" : "conv__turn--atrui") },
     you ? null : h("span", { class: "conv__mark", "aria-hidden": "true" }, "◈"),
+    tag,
     h("p", { class: "conv__text" }, item.text || ""),
   );
 }
@@ -222,7 +337,8 @@ function turnNode(item) {
 // syncSend is the waiting state: disabled and saying so, never a dead button.
 function syncSend(parts) {
   parts.sendButton.disabled = parts.busy;
-  parts.sendButton.textContent = parts.busy ? "Thinking…" : "Send";
+  const info = MODES[parts.mode] || MODES.talk;
+  parts.sendButton.textContent = parts.busy ? (parts.mode === "build" ? "Starting…" : "Thinking…") : info.send;
   parts.sendButton.setAttribute("aria-busy", parts.busy ? "true" : "false");
   // The prompt bar's border carries a travelling light while Atrui reads the
   // line, so the wait is visible where the eye already is.
@@ -237,12 +353,15 @@ async function send(parts) {
   const actions = parts.ctx.actions || {};
   if (!text || typeof actions.say !== "function") return;
 
+  // A "/" command is talk whatever the switch says: it changes settings and
+  // never starts coding.
+  const mode = text.startsWith("/") ? "talk" : parts.mode;
   const hadFocus = document.activeElement === parts.input;
   parts.busy = true;
   syncSend(parts);
   closeMenu(parts);
   try {
-    const result = await actions.say(text);
+    const result = await actions.say(text, mode);
     // The send succeeded: only now is the draft cleared, and only if nothing
     // was typed after it went out - the field stays editable while the answer
     // is on its way, and those new words are not the ones that were sent.
@@ -267,7 +386,7 @@ async function send(parts) {
 function rememberGoal(parts, text, result) {
   const goal = result && (result.goal_id || result.goalId || result.goalID);
   if (!goal) return;
-  parts.notes.push({ at: Date.now(), text: "Planning “" + shorten(text, 90) + "”. Watch it in the rail." });
+  parts.notes.push({ at: Date.now(), text: "Started building “" + shorten(text, 90) + "”. Its tasks appear in the goal list." });
   if (parts.notes.length > MAX_NOTES) parts.notes.shift();
   const actions = parts.ctx.actions || {};
   if (typeof actions.selectGoal === "function") {

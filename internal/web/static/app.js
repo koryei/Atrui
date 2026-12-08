@@ -168,7 +168,9 @@ function updateSidebar() {
 // pageTitle is the bracketed name of the view, the way a terminal names the
 // window it is in.
 function pageTitle() {
-  return h("h1", { class: "page-title" }, `[${routes[route()]}]`);
+  // Each view carries its own h1 for screen readers; this is the visible
+  // name on desktop, so it is not a second heading.
+  return h("p", { class: "page-title", "aria-hidden": "true" }, `[${routes[route()]}]`);
 }
 
 function connectionPill() {
@@ -390,13 +392,15 @@ async function reply(promise) {
 const actions = {
   // say sends one line to the orchestrator and turns the reply into a turn.
   // It rejects on failure so the composer keeps the typed line.
-  say: async (text) => {
+  say: async (text, mode) => {
     const line = (text || store.state.draft || "").trim();
     if (!line) return null;
     try {
-      const result = await api.say(line, store.state.selectedProject);
-      addTurn("you", line);
-      addTurn("atrui", result.answer || "Done.");
+      const result = await api.say(line, store.state.selectedProject, mode);
+      addTurn("you", line, mode);
+      // A started goal gets its own amber line from the composer; repeating
+      // the daemon's "Planning..." under it would say the same thing twice.
+      if (!(result && result.goal_id)) addTurn("atrui", result.answer || "Done.");
       store.set({ toast: null });
       return result;
     } catch (err) {
@@ -677,8 +681,10 @@ const shortcutRows = [
   ["/", "Jump to the prompt"],
   ["@", "In the prompt: a project file"],
   ["/ in the prompt", "In the prompt: the commands"],
-  ["Enter", "Send · Shift+Enter for a new line"],
-  ["1 2 3", "Answer the card that needs you"],
+  ["Enter in the prompt", "Send · Shift+Enter for a new line"],
+  ["← →", "Choose an answer on a card that needs you"],
+  ["Enter", "Send the highlighted answer"],
+  ["← → on the switch", "Talk or Build in the prompt"],
   ["↑ ↓", "Move through the goals"],
   ["Esc", "Close a sheet or a menu"],
   ["?", "This list"],

@@ -62,9 +62,10 @@ export const store = {
   },
 };
 
-// addTurn appends one line to the conversation with the orchestrator.
-export function addTurn(who, text) {
-  store.set({ conversation: [...state.conversation, { who, text, at: Date.now() }] });
+// addTurn appends one line to the conversation with the orchestrator. mode
+// is "talk" or "build" for a line the person sent, so the log can show which.
+export function addTurn(who, text, mode) {
+  store.set({ conversation: [...state.conversation, { who, text, mode: mode || "", at: Date.now() }] });
 }
 
 // projectName is the project a goal belongs to, or "" when unknown.

@@ -61,8 +61,10 @@ export function post(path, body = {}) {
 }
 
 // The named calls, so a view never builds an API path itself.
-export function say(text, project) {
-  return post("api/say", { text, project: project || "" });
+// mode is "talk" (never starts coding) or "build" (starts a goal); empty
+// leaves the decision to the daemon, as older clients did.
+export function say(text, project, mode) {
+  return post("api/say", { text, project: project || "", mode: mode || "" });
 }
 
 export function answer(goal, choice) {
