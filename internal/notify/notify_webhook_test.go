@@ -78,8 +78,8 @@ func TestDiscordAlertDisablesPingsAndReturnsStableID(t *testing.T) {
 	if title, _ := embed["title"].(string); title != "✗ A ticket needs your help" {
 		t.Errorf("title = %q", title)
 	}
-	if colour, _ := embed["color"].(float64); int(colour) != 0xEF4444 {
-		t.Errorf("the alert is edged %x, want crimson", int(colour))
+	if colour, _ := embed["color"].(float64); int(colour) != 0xF4736F {
+		t.Errorf("the alert is edged %x, want the alert red", int(colour))
 	}
 	mentions, _ := fake.lastBody["allowed_mentions"].(map[string]any)
 	if parse, ok := mentions["parse"].([]any); !ok || len(parse) != 0 {
