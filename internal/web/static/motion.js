@@ -159,11 +159,21 @@ export function enter(parts) {
   for (const part of list) wave(part);
 }
 
-// wave fills the lit tiles and ticks inside a part, left to right.
+// wave fills the lit tiles and ticks inside a part, left to right, and draws
+// a chart's outline along the same path.
 export function wave(root) {
   if (calm()) return;
+  for (const line of root.querySelectorAll(".dots__line polyline")) {
+    // pathLength="1" on the line makes one dash its whole length.
+    line.style.strokeDasharray = "1";
+    safely(() =>
+      animate(line, { strokeDashoffset: [1, 0] }, { duration: 0.9, ease: EASE, delay: 0.2 }).finished.then(() => {
+        line.style.strokeDasharray = "";
+      }),
+    );
+  }
   const lit = root.querySelectorAll(
-    ".cells__cell[class*='cells__cell--'], .meter__dot--on, .pulse-gauge__tick--on, .goal__seg:not(.goal__seg--waiting)",
+    ".cells__cell[class*='cells__cell--'], .meter__dot--on, .dots__dot--on, .pulse-gauge__tick--on, .goal__seg:not(.goal__seg--waiting)",
   );
   if (!lit.length) return;
   safely(() =>
