@@ -430,9 +430,17 @@ function render() {
     // every change; it is what notices a new conversation turn.
     renderComposer(els.composer, ctx());
     announceNeeds();
+    updateTitle();
     updateIPC();
     updateToast();
   });
+}
+
+// updateTitle puts the number of goals waiting on a person in the tab's title,
+// so a tab left in the background still says that something is waiting.
+function updateTitle() {
+  const waiting = ((store.state.status || {}).threads || []).filter((t) => t && t.needs_you).length;
+  document.title = waiting ? `(${waiting}) needs you · Atrui` : "Atrui";
 }
 
 // updateIPC shows the measured speed of the agent socket, and nothing until
