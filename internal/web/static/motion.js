@@ -172,13 +172,16 @@ export function wave(root) {
       }),
     );
   }
-  const lit = root.querySelectorAll(
-    ".cells__cell[class*='cells__cell--'], .meter__dot--on, .dots__dot--on, .pulse-gauge__tick--on, .goal__seg:not(.goal__seg--waiting)",
-  );
-  if (!lit.length) return;
-  safely(() =>
-    animate(Array.from(lit), { opacity: [0, 1] }, { duration: 0.25, ease: "easeOut", delay: stagger(0.008, { startDelay: 0.15 }) }),
-  );
+  // A chart fills column by column (a dense chart has well over a thousand
+  // dots, too many to move one by one); meters fill cell by cell.
+  const parts = [
+    ...root.querySelectorAll(".dots__col"),
+    ...root.querySelectorAll(".cells__cell[class*='cells__cell--'], .meter__dot--on, .goal-bar__seg:not(.goal-bar__seg--waiting)"),
+  ];
+  if (!parts.length) return;
+  // However many parts there are, the whole wave takes at most 0.6 s.
+  const step = Math.min(0.008, 0.6 / parts.length);
+  safely(() => animate(parts, { opacity: [0, 1] }, { duration: 0.25, ease: "easeOut", delay: stagger(step, { startDelay: 0.15 }) }));
 }
 
 // ---- new lines --------------------------------------------------------------

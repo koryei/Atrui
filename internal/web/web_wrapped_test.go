@@ -25,7 +25,7 @@ func TestStatusCarriesKPIsAndProjects(t *testing.T) {
 
 func TestPageShowsTheLast24HoursScorecard(t *testing.T) {
 	spend := moduleText(t, "views/spend.js")
-	for _, want := range []string{"First pass", "Cost per commit", "merged on the first try", "kpiStrip", "activityChart", "kpis.first_pass_pct"} {
+	for _, want := range []string{"First pass", "Cost per commit", "merged on the first try", "kpiStrip", "spendChart", "kpis.first_pass_pct"} {
 		if !strings.Contains(spend, want) {
 			t.Errorf("the spend view is missing %q", want)
 		}

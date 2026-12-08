@@ -7,6 +7,7 @@
 import { h, mount } from "../dom.js";
 import { icon } from "../icons.js";
 import { roll } from "../motion.js";
+import { delta, halves, kpiPanel, spendChart } from "./charts.js";
 
 // ---- formatting ----------------------------------------------------------
 
@@ -247,83 +248,33 @@ function cells(parts, total = 60) {
   return row;
 }
 
-// ---- the last day, hour by hour --------------------------------------------
+// ---- the last day ------------------------------------------------------------
 
-// halves sums the scorecard's hours into the last 12 and the 12 before them,
-// which is what every tile's arrow compares. Without hours there is no arrow.
-function halves(kpis) {
-  const hours = Array.isArray(kpis.hours) ? kpis.hours : [];
-  if (hours.length < 2) return null;
-  const mid = Math.floor(hours.length / 2);
-  const sum = (list) =>
-    list.reduce(
-      (acc, x) => ({
-        commits: acc.commits + Number(x.commits || 0),
-        failed: acc.failed + Number(x.failed || 0),
-        spent: acc.spent + Number(x.spent_usd || 0),
-      }),
-      { commits: 0, failed: 0, spent: 0 },
-    );
-  return { before: sum(hours.slice(0, mid)), after: sum(hours.slice(mid)) };
-}
-
-// delta is the arrow under a tile: which way a figure moved between the two
-// halves of the day, and whether that way is good. better says which way is
-// good for this figure ("up" for commits, "down" for failures and cost).
-function delta(before, after, better) {
-  if (!(before > 0) && !(after > 0)) return null;
-  if (!(before > 0)) return { dir: "up", text: "new", good: better === "up" };
-  const change = Math.round(((after - before) / before) * 100);
-  if (change === 0) return { dir: "flat", text: "0%", good: true };
-  const dir = change > 0 ? "up" : "down";
-  return { dir, text: Math.abs(change) + "%", good: dir === better };
-}
-
-// tile is one KPI: an icon chip, the figure in the pixel face, what it means,
-// and the arrow against the 12 hours before.
-function tile({ name, iconName, tone, value, note, change }) {
-  const arrow = change
-    ? h(
-        "span",
-        {
-          class: `kpi__delta kpi__delta--${change.good ? "good" : "bad"}`,
-          title: "Last 12 hours against the 12 before",
-        },
-        change.dir === "up" ? "▲" : change.dir === "down" ? "▼" : "■",
-        " ",
-        h("span", { class: "num" }, change.text),
-      )
-    : null;
-  return h(
-    "div",
-    { class: "kpi" },
-    h(
-      "p",
-      { class: "kpi__head" },
-      h("span", { class: `kpi__chip kpi__chip--${tone}`, "aria-hidden": "true" }, icon(iconName, 14)),
-      name,
-    ),
-    h("p", { class: "kpi__value num" }, roll(value, "kpi-" + name)),
-    h("p", { class: "kpi__foot" }, h("span", { class: "kpi__note" }, note), arrow),
-  );
-}
-
-// kpiStrip is the four figures that say how the last day went. A share or an
-// average with no commits behind it would be made up, so those say so.
+// kpiStrip is the four figures that say how the last day's money went. A
+// share or an average with no commits behind it would be made up, so those
+// say so.
 function kpiStrip(kpis) {
   const split = halves(kpis);
   const commits = Number(kpis.commits || 0);
   const spent = Number(kpis.merged_usd || 0) + Number(kpis.wasted_usd || 0);
   const failed = split ? split.before.failed + split.after.failed : null;
   const perCommit = (half) => (half.commits > 0 ? half.spent / half.commits : 0);
-  const tiles = [
+  return kpiPanel("The last 24 hours", [
     {
-      name: "Commits",
+      name: "Spent",
+      iconName: "spend",
+      tone: "warn",
+      value: money(spent),
+      note: "last 24 hours",
+      change: split && delta(split.before.spent, split.after.spent, "down"),
+    },
+    {
+      name: "Cost per commit",
       iconName: "commit",
       tone: "ok",
-      value: count(commits),
-      note: Number(kpis.commits_per_hour) > 0 ? `${kpis.commits_per_hour} an hour` : "last 24 hours",
-      change: split && delta(split.before.commits, split.after.commits, "up"),
+      value: commits > 0 ? money(kpis.cost_per_commit_usd) : "—",
+      note: commits > 0 ? `${count(commits)} commits` : "waits for a commit",
+      change: split && delta(perCommit(split.before), perCommit(split.after), "down"),
     },
     {
       name: "First pass",
@@ -341,114 +292,7 @@ function kpiStrip(kpis) {
       note: "did not pass the tests",
       change: split && delta(split.before.failed, split.after.failed, "down"),
     },
-    {
-      name: "Cost per commit",
-      iconName: "spend",
-      tone: "warn",
-      value: commits > 0 ? money(kpis.cost_per_commit_usd) : "—",
-      note: commits > 0 ? `${money(spent)} in 24 hours` : "waits for a commit",
-      change: split && delta(perCommit(split.before), perCommit(split.after), "down"),
-    },
-  ];
-  return h("section", { class: "panel kpis", "aria-label": "The last 24 hours" }, tiles.map(tile));
-}
-
-// ROWS is how many dots tall the chart is; each lit dot is a share of the
-// busiest hour's spending.
-const ROWS = 10;
-
-// hourLabel is a clock hour in the viewer's own time, "14:00".
-function hourLabel(start) {
-  const at = new Date(start);
-  return Number.isNaN(at.getTime()) ? "" : String(at.getHours()).padStart(2, "0") + ":00";
-}
-
-// activityChart draws the day's spending as a field of dots, one column per
-// hour, lit up to the hour's share of the busiest one, with the outline of the
-// same figures drawn as a line over the lit tops. Under it, one row marks each
-// hour's commits (emerald) and failed tries (crimson), so money and outcome
-// can be read in the same column.
-function activityChart(kpis) {
-  const hours = Array.isArray(kpis.hours) ? kpis.hours : [];
-  if (!hours.length) return null;
-  const top = Math.max(...hours.map((x) => Number(x.spent_usd || 0)));
-  const busiest = hours.reduce((a, b) => (Number(b.spent_usd || 0) > Number(a.spent_usd || 0) ? b : a), hours[0]);
-  const lit = hours.map((x) => (top > 0 && x.spent_usd > 0 ? Math.max(1, Math.round((x.spent_usd / top) * ROWS)) : 0));
-  const total = hours.reduce((acc, x) => acc + Number(x.spent_usd || 0), 0);
-
-  const field = h("div", { class: "dots", style: `--cols:${hours.length}` });
-  hours.forEach((x, i) => {
-    const col = h("span", {
-      class: "dots__col",
-      title: `${hourLabel(x.start)}: ${money(x.spent_usd)} spent, ${x.commits || 0} commits, ${x.failed || 0} failed`,
-    });
-    for (let r = 0; r < ROWS; r++) {
-      col.appendChild(h("span", { class: r < lit[i] ? "dots__dot dots__dot--on" : "dots__dot" }));
-    }
-    field.appendChild(col);
-  });
-
-  // The line runs through the top of each lit column, in the same 0..100
-  // box the field fills, so it sits on the dots at any width.
-  const NS = "http://www.w3.org/2000/svg";
-  const line = document.createElementNS(NS, "svg");
-  line.setAttribute("class", "dots__line");
-  line.setAttribute("viewBox", "0 0 100 100");
-  line.setAttribute("preserveAspectRatio", "none");
-  line.setAttribute("aria-hidden", "true");
-  const points = lit.map((n, i) => `${((i + 0.5) / hours.length) * 100},${100 - (n / ROWS) * 100}`).join(" ");
-  const path = document.createElementNS(NS, "polyline");
-  path.setAttribute("points", points);
-  path.setAttribute("pathLength", "1");
-  line.appendChild(path);
-
-  const marks = h("div", { class: "dots__marks", style: `--cols:${hours.length}`, "aria-hidden": "true" });
-  for (const x of hours) {
-    const cell = h("span", { class: "dots__mark" });
-    if (x.commits > 0) cell.appendChild(h("span", { class: "dots__pip dots__pip--ok" }));
-    if (x.failed > 0) cell.appendChild(h("span", { class: "dots__pip dots__pip--bad" }));
-    marks.appendChild(cell);
-  }
-
-  const summary =
-    top > 0
-      ? `${money(total)} spent over the last 24 hours, most at ${hourLabel(busiest.start)} (${money(busiest.spent_usd)}).`
-      : "Nothing was spent in the last 24 hours.";
-  return h(
-    "section",
-    { class: "panel spend-section chart", "aria-label": "Activity by hour" },
-    h(
-      "div",
-      { class: "spend-section__head" },
-      h("h2", { class: "spend-section__title" }, "Activity by hour"),
-      h(
-        "span",
-        { class: "chart__legend" },
-        h("span", null, h("span", { class: "dots__pip dots__pip--warn", "aria-hidden": "true" }), "spent"),
-        h("span", null, h("span", { class: "dots__pip dots__pip--ok", "aria-hidden": "true" }), "commits"),
-        h("span", null, h("span", { class: "dots__pip dots__pip--bad", "aria-hidden": "true" }), "failed"),
-      ),
-    ),
-    h(
-      "div",
-      { class: "chart__body" },
-      h(
-        "div",
-        { class: "chart__scale num", "aria-hidden": "true" },
-        h("span", null, money(top)),
-        h("span", null, money(top / 2)),
-        h("span", null, "$0"),
-      ),
-      h("div", { class: "chart__plot", role: "img", "aria-label": summary }, field, line, marks),
-    ),
-    h(
-      "div",
-      { class: "chart__axis num", "aria-hidden": "true" },
-      h("span", null, hourLabel(hours[0].start)),
-      h("span", null, hourLabel(hours[Math.floor(hours.length / 2)].start)),
-      h("span", null, "now"),
-    ),
-  );
+  ]);
 }
 
 // moneyPanel is where the last day's money went: into commits, into tries
@@ -568,7 +412,7 @@ export function render(el, ctx) {
       ),
       hero(budget),
       kpis ? kpiStrip(kpis) : null,
-      kpis ? activityChart(kpis) : null,
+      kpis ? spendChart(kpis) : null,
       h(
         "div",
         { class: "spend__grid" },
