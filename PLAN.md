@@ -211,7 +211,7 @@ Left for later: provider on/off switch, live runs against real providers, planni
 
 Not verified live: a real relay host (app.atrui.tech, Heroku), a real GitHub pull request from Ship, a real preview deploy, the live Remy.plus service, a long browser session. The relay operator can read relayed traffic (no end-to-end encryption). Spending is not broken down per goal in the digest.
 
-## Brand pass - Obsidian Forge (branch `feat/obsidian-forge-brand`)
+## Brand pass - the Atrui kit (branch `feat/obsidian-forge-brand`)
 
 - `BRAND_KIT.md` at the root: palette, type, shape, status pills, voice, terminal rules. Short on purpose, because agents read it.
 - Logo: an amber orchestrator node branching into three parallel workers (`docs/images/logo.svg`, `site/assets/`).
@@ -362,12 +362,12 @@ agents' commands are").
   the terminal's height, so a new line was left out); reusing a Rust target
   folder between tickets' worktrees.
 
-## Brand pass 2 - "Phosphor" console (planned 2026-12-07, not started)
+## Brand pass 2 - "Phosphor" console (planned 2026-12-07, built 2026-12-08 on `feat/phosphor-brand`; the console, terminal, site, relay page, Discord cards, mark and share image are done; screenshots and the A/B pick remain)
 
 **Goal:** the web console looks as polished as the owner's reference dashboard (green
 `[Overview]` screenshot: dark green-grey ground, one phosphor-green accent, mono labels,
 pixel figures, dithered dot-matrix charts and bars). The owner is fine replacing the
-Obsidian Forge brand kit to get there. Layout already matches (PR #86: sidebar, bracketed
+the old brand kit to get there. Layout already matches (PR #86: sidebar, bracketed
 title, KPI panel, two charts, goals table); what is missing is the *surface*: colour,
 depth, density, chart texture and the small details.
 
@@ -402,10 +402,10 @@ depth, density, chart texture and the small details.
    them. Switch with `?look=a|b` on `atrui demo` (stored per viewer in localStorage, not
    shipped as a setting), screenshot both at 1920x1080 side by side, the owner picks, the
    loser is deleted before merge.
-4. **Name: drop "Obsidian Forge"** (reads as AI-made). No marketing name for the palette:
+4. **Name: no palette name** (the old one read as AI-made). No marketing name for the palette:
    `BRAND_KIT.md` is titled "Atrui brand kit", the tokens get plain names
    (`--ground`, `--panel`, `--line`, `--text`, `--accent`, `--alert`). Remove the old
-   name from every file (`grep -rn "Obsidian Forge\|Forge Amber\|Signal Emerald\|Electric Cyan"`).
+   old name from every file (`grep -rn "Obsidian Forge\|Forge Amber\|Signal Emerald\|Electric Cyan"`).
 
 ### Steps (one branch, small commits; console first, then the other surfaces)
 
