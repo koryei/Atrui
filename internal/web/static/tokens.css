@@ -30,6 +30,14 @@
   box-sizing: border-box;
 }
 
+/* Every scrollbar is the brand's: thin, hairline, on the page's own ground.
+   The browser's default light bar is the one thing on screen that is not
+   Obsidian Forge. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--hairline) transparent;
+}
+
 html,
 body {
   height: 100%;

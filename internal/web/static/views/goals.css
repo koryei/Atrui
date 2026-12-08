@@ -5,6 +5,9 @@
    part of the list it filters. */
 .rail__search {
   flex: none;
+  /* The field's own width is 100%, so margins on top of that overflowed the
+     rail by their sum; here the margins are the only width it takes. */
+  width: auto;
   margin: var(--space-2) var(--space-2) 0;
 }
 
