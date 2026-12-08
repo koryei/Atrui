@@ -643,6 +643,28 @@ type Controller interface {
 	SetBudget(ctx context.Context, project string, usd float64, by string) (string, error)
 }
 
+// The prompt bar's two modes. The person picks one, so it is always plain
+// whether a line is talk or a request for code: talk can answer and steer but
+// never starts a goal, and build always starts one.
+const (
+	// SayTalk answers a line about the project. It never starts a goal.
+	SayTalk = "talk"
+	// SayBuild starts a goal from the line, as typed.
+	SayBuild = "build"
+)
+
+// ModeController is an optional extra of Controller for the prompt bar's two
+// modes. A Controller without it only takes lines with no mode (Say decides),
+// and a line sent with a mode is refused rather than guessed at, because a
+// guess could start paid work the person only meant to talk about.
+type ModeController interface {
+	// Talk answers a line and may steer the work, but never starts a goal.
+	// A line that asks for code is answered with a note to switch to build.
+	Talk(ctx context.Context, project, text, by string) (SayResult, error)
+	// Build starts a goal from the line and reports which one.
+	Build(ctx context.Context, project, text, by string) (SayResult, error)
+}
+
 // SayResult is what the orchestrator did with a typed line.
 type SayResult struct {
 	// Answer is the reply to show the person, verbatim.
