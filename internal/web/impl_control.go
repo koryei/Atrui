@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -107,6 +108,8 @@ func sayToOrchestrator(w http.ResponseWriter, r *http.Request, c Controller) {
 	var body struct {
 		Text    string `json:"text"`
 		Project string `json:"project"`
+		// Mode is SayTalk, SayBuild, or empty to let Say decide.
+		Mode string `json:"mode"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2*maxGoalBytes)).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `send {"text": "what you want to say"}`})
@@ -117,12 +120,40 @@ func sayToOrchestrator(w http.ResponseWriter, r *http.Request, c Controller) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "write something to say, in up to 4000 characters"})
 		return
 	}
-	result, err := c.Say(r.Context(), strings.TrimSpace(body.Project), text, byLine(r.Context()))
+	say, ok := sayFor(c, strings.TrimSpace(body.Mode))
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `mode must be "talk" or "build"`})
+		return
+	}
+	if say == nil {
+		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "this dashboard cannot tell talk from build"})
+		return
+	}
+	result, err := say(r.Context(), strings.TrimSpace(body.Project), text, byLine(r.Context()))
 	if err != nil {
 		writeActionResult(w, "", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+// sayFor picks the method for a prompt-bar mode. ok is false for a mode that
+// does not exist; the method is nil when the controller cannot take modes.
+func sayFor(c Controller, mode string) (say func(context.Context, string, string, string) (SayResult, error), ok bool) {
+	if mode == "" {
+		return c.Say, true
+	}
+	if mode != SayTalk && mode != SayBuild {
+		return nil, false
+	}
+	mc, has := c.(ModeController)
+	if !has {
+		return nil, true
+	}
+	if mode == SayTalk {
+		return mc.Talk, true
+	}
+	return mc.Build, true
 }
 
 // recoverChoices are the two ways out of a goal whose project already fails
