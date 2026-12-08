@@ -630,3 +630,246 @@
   white-space: nowrap;
   border: 0;
 }
+
+/* ---- the terminal shell (desktop) ----------------------------------------
+
+   From 901px the sidebar runs the full height on the left: the brand, the
+   views, the goals and today's budget. The header, the work and the prompt
+   sit to its right. .app__body steps out of the way (display: contents) so
+   its three regions join the page's own grid. Below 901px nothing here
+   applies and the phone layout (header tabs, sheets) is unchanged. */
+@media (min-width: 901px) {
+  .app {
+    grid-template-columns: 264px minmax(0, 1fr) 400px;
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "side header header"
+      "side main inspector"
+      "side composer composer"
+      "side credit credit";
+  }
+
+  .app__body {
+    display: contents;
+  }
+
+  .app__header {
+    grid-area: header;
+    min-height: 56px;
+    padding-inline: var(--space-5);
+  }
+
+  .rail {
+    grid-area: side;
+  }
+
+  .main {
+    grid-area: main;
+  }
+
+  .inspector {
+    grid-area: inspector;
+  }
+
+  .composer {
+    grid-area: composer;
+  }
+
+  .credit {
+    grid-area: credit;
+  }
+
+  /* The brand and the views live in the sidebar here. */
+  .header__brand,
+  #tabs-slot {
+    display: none;
+  }
+
+  /* Signed out, there is no sidebar: the page is one column. */
+  .app--login {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "header"
+      "main"
+      "composer"
+      "credit";
+  }
+
+  .app--login .header__brand {
+    display: inline-flex;
+  }
+
+  .app--login #title-slot {
+    display: none;
+  }
+}
+
+@media (min-width: 901px) and (max-width: 1200px) {
+  .app {
+    grid-template-columns: 232px minmax(0, 1fr) 320px;
+  }
+}
+
+/* Below 901px the title gives way to the tabs, and the sidebar's own views
+   are not repeated inside the Goals sheet. */
+@media (max-width: 900px) {
+  #title-slot,
+  .side__brand,
+  #side-nav-slot {
+    display: none;
+  }
+}
+
+/* ---- the sidebar ---- */
+
+.rail {
+  overflow: hidden;
+  background: var(--panel);
+}
+
+.side__brand {
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+  padding: 0 var(--space-4);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.side-nav {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-3) var(--space-2);
+}
+
+.side-nav__item {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-chip);
+  color: var(--muted);
+  font-size: 14px;
+  text-decoration: none;
+  transition-property: color;
+  transition-duration: 150ms;
+}
+
+@media (hover: hover) {
+  .side-nav__item:hover {
+    color: var(--text);
+  }
+}
+
+.side-nav__item.tab--on {
+  color: var(--text);
+}
+
+.side-nav__item.tab--on .icon {
+  color: var(--amber);
+}
+
+.side-nav__name {
+  flex: 1;
+}
+
+.side-nav__count {
+  min-width: 22px;
+  padding: 1px 6px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-chip);
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+/* The sidebar's marker: the same glide as the tabs, drawn as a raised row
+   with an amber edge on its left, the way the reference marks its page. */
+.side-nav .tabs__marker {
+  border: 1px solid var(--hairline);
+  border-left: 2px solid var(--amber);
+  background: #17171B;
+}
+
+.side-nav:not(:has(.tabs__marker)) .side-nav__item.tab--on {
+  background: #17171B;
+}
+
+.side__label {
+  margin: var(--space-2) var(--space-4) var(--space-1);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dim);
+}
+
+.side__goals {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* ---- today's budget, at the foot of the sidebar ---- */
+
+.side-budget {
+  margin: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--obsidian);
+}
+
+.side-budget__head,
+.side-budget__foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.side-budget__foot {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  color: var(--dim);
+}
+
+.side-budget__foot .roll {
+  color: var(--text);
+}
+
+.side-budget__meter {
+  display: flex;
+  gap: 2px;
+  height: 12px;
+  margin: var(--space-2) 0;
+}
+
+.side-budget__cell {
+  flex: 1 1 0;
+  border-radius: 1px;
+  background: #1C1C22;
+}
+
+.side-budget__cell--on {
+  background: var(--amber);
+}
+
+/* ---- the page title ---- */
+
+.page-title {
+  margin: 0;
+  font-family: var(--pixel);
+  font-size: 22px;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  color: var(--text);
+}

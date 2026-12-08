@@ -68,6 +68,109 @@ function tabs() {
   );
 }
 
+// ---- the sidebar ------------------------------------------------------------
+
+// routeCount is the small number beside a view in the sidebar: what in it
+// wants attention. Workspace counts goals waiting on a person, Swarm the
+// agents at work. The others have nothing to count.
+function routeCount(path) {
+  const status = store.state.status || {};
+  if (path === "/") return (status.threads || []).filter((t) => t && t.needs_you).length;
+  if (path === "/swarm") return ((status.swarm || {}).agents || []).filter((a) => a.state === "working" || a.state === "testing").length;
+  return 0;
+}
+
+// sideNav is the sidebar's list of views, the same four the header tabs hold
+// on a phone. Each row has its icon, its name and, when there is one, its
+// count.
+function sideNav() {
+  const current = route();
+  return h(
+    "nav",
+    { class: "side-nav", "aria-label": "Views" },
+    Object.entries(routes).map(([path, name]) => {
+      const count = routeCount(path);
+      return h(
+        "a",
+        {
+          class: "side-nav__item" + (path === current ? " tab--on" : ""),
+          href: "#" + path,
+          "aria-current": path === current ? "page" : null,
+        },
+        icon(routeIcons[path] || "dot"),
+        h("span", { class: "side-nav__name" }, name),
+        count ? h("span", { class: "side-nav__count num", "aria-label": `${count} waiting` }, String(count)) : null,
+      );
+    }),
+  );
+}
+
+// midnightIn is how long until the daily budgets reset, at midnight UTC.
+function midnightIn(now = new Date()) {
+  const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+  const minutes = Math.max(0, Math.round((next - now.getTime()) / 60000));
+  const hours = Math.floor(minutes / 60);
+  return hours ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
+}
+
+// budgetCard is today's money at the foot of the sidebar: a tile meter and the
+// figures, and when the day's limits start again.
+function budgetCard() {
+  const budget = (store.state.status || {}).budget || {};
+  const spent = Number(budget.spent_today_usd || 0);
+  const cap = Number(budget.daily_budget_usd || 0);
+  if (!(cap > 0)) return null;
+  const cells = 32;
+  const lit = Math.min(cells, Math.round((spent / cap) * cells));
+  const meter = h("span", { class: "side-budget__meter", "aria-hidden": "true" });
+  for (let i = 0; i < cells; i++) meter.appendChild(h("span", { class: i < lit ? "side-budget__cell side-budget__cell--on" : "side-budget__cell" }));
+  return h(
+    "section",
+    { class: "side-budget", "aria-label": "Today's budget" },
+    h(
+      "p",
+      { class: "side-budget__head" },
+      h("span", null, "Today's budget"),
+      h("span", { class: "num" }, `${Math.round((spent / cap) * 100)}%`),
+    ),
+    meter,
+    h(
+      "p",
+      { class: "side-budget__foot" },
+      roll(`${money(spent)} / ${money(cap)}`, "side-budget"),
+      h("span", null, "resets in " + midnightIn()),
+    ),
+  );
+}
+
+// buildSidebar lays out the rail once: the brand, the views, the goals (their
+// own slot, which the goals view redraws) and the budget card.
+function buildSidebar() {
+  mount(
+    els.rail,
+    h("div", { class: "side__brand" }, brand()),
+    h("div", { id: "side-nav-slot" }),
+    h("h2", { class: "side__label" }, "Goals"),
+    h("div", { id: "goals-slot", class: "side__goals scroll" }),
+    h("div", { id: "budget-slot" }),
+  );
+  els.goals = document.getElementById("goals-slot");
+}
+
+// updateSidebar redraws the parts of the sidebar that follow the status.
+function updateSidebar() {
+  const nav = sideNav();
+  mount(document.getElementById("side-nav-slot"), nav);
+  glideTabs(nav, "side");
+  mount(document.getElementById("budget-slot"), budgetCard());
+}
+
+// pageTitle is the bracketed name of the view, the way a terminal names the
+// window it is in.
+function pageTitle() {
+  return h("h1", { class: "page-title" }, `[${routes[route()]}]`);
+}
+
 function connectionPill() {
   switch (store.state.connection) {
     case "live":
@@ -124,8 +227,9 @@ function projectSwitcher() {
 function buildHeader() {
   mount(
     els.header,
-    brand(),
+    h("span", { class: "header__brand" }, brand()),
     h("span", { id: "tabs-slot" }),
+    h("span", { id: "title-slot" }),
     h("span", { class: "header__spacer" }),
     // On a narrow screen the rail and the inspector are sheets, opened here.
     h("button", { class: "btn sheet-toggle", type: "button", "aria-label": "Show goals", "aria-controls": "rail", "aria-expanded": "false", onclick: () => toggleSheet("app--rail") }, "Goals"),
@@ -139,11 +243,13 @@ function buildHeader() {
   mountTabs();
 }
 
-// mountTabs draws the tab row and glides its marker to the current tab.
+// mountTabs draws the tab row and the page title, and glides the tab marker
+// to the current tab.
 function mountTabs() {
   const nav = tabs();
   mount(document.getElementById("tabs-slot"), nav);
   glideTabs(nav);
+  mount(document.getElementById("title-slot"), pageTitle());
 }
 
 // toggleSheet opens one of the two narrow-screen sheets and closes the other.
@@ -207,7 +313,7 @@ function updateHeader() {
 // ---- regions ------------------------------------------------------------
 
 function rail() {
-  renderGoals(els.rail, ctx());
+  renderGoals(els.goals, ctx());
 }
 
 // main draws the workspace, or the view the address names.
@@ -466,6 +572,7 @@ function render() {
 
   preserveFocus(() => {
     updateHeader();
+    if (statusChanged || routeChanged) updateSidebar();
     applyLogin();
     if (statusChanged || selectionChanged) rail();
     if (statusChanged || authChanged || routeChanged) keepFocus(els.main, main);
@@ -477,7 +584,7 @@ function render() {
     if (routeChanged || firstPicture) enter(viewParts(els.main));
     if (firstPicture) {
       enter(viewParts(els.inspector));
-      enter(els.rail.querySelectorAll(".goal"));
+      enter(els.goals.querySelectorAll(".goal"));
     }
     // The composer never re-creates its field, so it is safe to update it on
     // every change; it is what notices a new conversation turn.
@@ -539,6 +646,7 @@ window.addEventListener("hashchange", () => {
 });
 
 buildHeader();
+buildSidebar();
 store.subscribe(render);
 
 // The narrow-screen sheets are pinned below the header, and the header wraps
