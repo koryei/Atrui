@@ -240,10 +240,14 @@ async function send(parts) {
   closeMenu(parts);
   try {
     const result = await actions.say(text);
-    // The send succeeded: only now is the draft cleared.
-    store.set({ draft: "" });
-    parts.input.value = "";
-    grow(parts.input);
+    // The send succeeded: only now is the draft cleared, and only if nothing
+    // was typed after it went out - the field stays editable while the answer
+    // is on its way, and those new words are not the ones that were sent.
+    if (parts.input.value.trim() === text) {
+      store.set({ draft: "" });
+      parts.input.value = "";
+      grow(parts.input);
+    }
     rememberGoal(parts, text, result);
   } catch {
     // The shell turns a failed action into a toast; the draft stays so
@@ -291,7 +295,9 @@ function onKeyDown(parts, event) {
       closeMenu(parts);
       return;
     }
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    // Only a plain arrow picks in the menu: shift extends a selection and
+    // cmd/ctrl/alt move the caret, which belong to the field, not to us.
+    if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
       if (!entries.length) return;
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;

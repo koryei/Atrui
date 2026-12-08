@@ -24,13 +24,13 @@
     <div id="app" class="app">
       <header id="header" class="app__header"></header>
       <div class="app__body">
-        <nav id="rail" class="rail" aria-label="Goals"></nav>
+        <nav id="rail" class="rail" tabindex="-1" aria-label="Goals"></nav>
         <main id="main" class="main scroll"></main>
-        <aside id="inspector" class="inspector scroll" aria-label="Details"></aside>
+        <aside id="inspector" class="inspector scroll" tabindex="-1" aria-label="Details"></aside>
       </div>
       <section id="composer" class="composer" aria-label="Prompt"></section>
       <!-- Outside the composer region: that region is re-rendered every frame. -->
-      <div id="toast-slot" class="composer__toast" hidden></div>
+      <div id="toast-slot" class="composer__toast" role="alert" hidden></div>
       <footer class="credit">
         <a href="https://github.com/koryei/atrui">Star this on GitHub</a>
         <span class="dim">·</span>

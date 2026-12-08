@@ -147,5 +147,7 @@
   z-index: 30;
   max-width: min(560px, calc(100vw - 2 * var(--space-4)));
   transform: translateX(-50%);
+  /* The pill it borrows keeps one line; an error is often longer than a phone. */
+  white-space: normal;
   overflow-wrap: anywhere;
 }

@@ -52,7 +52,8 @@ function ago(at) {
   if (!Number.isFinite(then)) return "";
   const seconds = Math.max(0, Math.floor((Date.now() - then) / 1000));
   if (seconds < 45) return "just now";
-  const minutes = Math.floor(seconds / 60);
+  // Rounded, never 0: 45-59 seconds is a minute ago, not "0m".
+  const minutes = Math.max(1, Math.round(seconds / 60));
   if (minutes < 60) return minutes + "m";
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return hours + "h";

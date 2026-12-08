@@ -1,5 +1,11 @@
 /* The primitives every view is built from. Colours come from tokens.css. */
 
+/* The hidden attribute must win over any component's display rule (.btn is
+   inline-flex, .rail is flex): otherwise "hidden" silently does nothing. */
+[hidden] {
+  display: none !important;
+}
+
 /* A raised surface: the only card shape. */
 .panel {
   background: var(--panel);
@@ -87,9 +93,10 @@
   font-weight: 600;
 }
 
+/* A lighter amber for hover, mixed from the tokens rather than a new hex. */
 .btn--primary:hover {
-  background: #FBAF33;
-  border-color: #FBAF33;
+  background: color-mix(in srgb, var(--amber) 85%, var(--text));
+  border-color: color-mix(in srgb, var(--amber) 85%, var(--text));
 }
 
 .btn--danger {
@@ -117,11 +124,13 @@
   color: var(--dim);
 }
 
-/* The goals column. */
+/* The goals column. It scrolls itself: a long list must never push the
+   composer or the credit line off the page. */
 .rail {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  overflow: auto;
   border-right: 1px solid var(--hairline);
   background: var(--obsidian);
 }
@@ -152,9 +161,15 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Touch screens get real hit targets. */
+/* Touch screens get real hit targets, for every control a finger can reach:
+   buttons, the header tabs, the prompt's menus and the disclosure summaries. */
 @media (pointer: coarse) {
-  .btn {
+  .btn,
+  .tab,
+  .menu__row,
+  .feed__details > summary,
+  .replay-frame__summary,
+  .swarm-stream__details summary {
     min-height: 44px;
   }
 }

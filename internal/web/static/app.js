@@ -107,8 +107,8 @@ function buildHeader() {
     h("span", { id: "tabs-slot" }),
     h("span", { class: "header__spacer" }),
     // On a narrow screen the rail and the inspector are sheets, opened here.
-    h("button", { class: "btn sheet-toggle", type: "button", "aria-label": "Show goals", onclick: () => toggleSheet("app--rail") }, "Goals"),
-    h("button", { class: "btn sheet-toggle", type: "button", "aria-label": "Show details", onclick: () => toggleSheet("app--inspector") }, "Details"),
+    h("button", { class: "btn sheet-toggle", type: "button", "aria-label": "Show goals", "aria-controls": "rail", "aria-expanded": "false", onclick: () => toggleSheet("app--rail") }, "Goals"),
+    h("button", { class: "btn sheet-toggle", type: "button", "aria-label": "Show details", "aria-controls": "inspector", "aria-expanded": "false", onclick: () => toggleSheet("app--inspector") }, "Details"),
     h("span", { id: "project-slot" }),
     h("span", { id: "conn-slot" }),
     h("span", { id: "people-slot" }),
@@ -123,8 +123,42 @@ function toggleSheet(which) {
   const app = document.getElementById("app");
   const other = which === "app--rail" ? "app--inspector" : "app--rail";
   app.classList.remove(other);
+  const opening = !app.classList.contains(which);
   app.classList.toggle(which);
+  syncSheetToggles();
+  // Opening moves the keyboard into the sheet (its container, which survives
+  // the rail's re-renders), so the next Tab reaches its controls rather than
+  // the rest of the header.
+  if (opening) {
+    const sheet = document.getElementById(which === "app--rail" ? "rail" : "inspector");
+    if (sheet) sheet.focus();
+  }
 }
+
+// syncSheetToggles keeps each toggle's aria-expanded honest.
+function syncSheetToggles() {
+  const app = document.getElementById("app");
+  for (const [label, which] of [["Goals", "app--rail"], ["Details", "app--inspector"]]) {
+    const toggle = Array.from(document.querySelectorAll(".sheet-toggle")).find((b) => b.textContent === label);
+    if (toggle) toggle.setAttribute("aria-expanded", String(app.classList.contains(which)));
+  }
+}
+
+// Escape closes an open sheet and puts the keyboard back on its toggle: a
+// sheet covers the page on a phone, so there must be a way out without a
+// mouse. A view that already handled the key (the composer's menus) says so
+// with preventDefault, and is left alone.
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || event.defaultPrevented) return;
+  const app = document.getElementById("app");
+  const open = app.classList.contains("app--rail") ? "app--rail" : app.classList.contains("app--inspector") ? "app--inspector" : "";
+  if (!open) return;
+  app.classList.remove(open);
+  syncSheetToggles();
+  const label = open === "app--rail" ? "Goals" : "Details";
+  const toggle = Array.from(document.querySelectorAll(".sheet-toggle")).find((b) => b.textContent === label);
+  if (toggle) toggle.focus();
+});
 
 function updateHeader() {
   const status = store.state.status || {};
@@ -132,7 +166,8 @@ function updateHeader() {
   const projects = status.projects || [];
   mount(document.getElementById("conn-slot"), connectionPill());
   mount(document.getElementById("people-slot"), peoplePill());
-  document.getElementById("signout-slot").hidden = store.state.auth.loginOff;
+  // Signing out is only offered to someone who is in.
+  document.getElementById("signout-slot").hidden = store.state.auth.loginOff || store.state.auth.loginRequired;
   document.getElementById("spend-slot").textContent = `${money(budget.spent_today_usd)} of ${money(budget.daily_budget_usd)}`;
   const key = projects.map((p) => p.name).join("\u0000");
   if (key !== projectKey) {
@@ -236,7 +271,13 @@ const actions = {
   rollback: (goal) => reply(api.rollback(goal)),
   steer: (goal, action, task) => reply(api.steer(goal, action, task)),
   recover: (goal, choice) => reply(api.recover(goal, choice)),
-  setBudget: (project, usd) => reply(api.setBudget(project, usd)),
+  // The budget view shows a failure beside the field it belongs to, so this
+  // one does not also toast: it lets the error through to its caller.
+  setBudget: (project, usd) =>
+    api.setBudget(project, usd).then((result) => {
+      if (result && result.message) addTurn("atrui", result.message);
+      return result;
+    }),
 
   selectGoal: (goal) => store.set({ selectedGoal: goal }),
   selectProject: (name) => store.set({ selectedProject: name }),
@@ -254,6 +295,10 @@ const actions = {
   logout: async () => {
     try {
       await api.logout();
+      stopLive();
+      // A shared browser must not hand the next person the last one's draft,
+      // conversation, selected goal or picture.
+      store.set({ status: null, people: [], conversation: [], selectedGoal: "", inspector: null, draft: "", toast: null, connection: "offline" });
       const me = await api.get("api/me");
       store.set({ auth: { role: me.role || "", canSubmit: !!me.can_submit, loginRequired: !!me.login_required, loginOff: !!me.login_off } });
     } catch (err) {
@@ -312,9 +357,56 @@ function announceNeeds() {
   else if (!needId && !recoveryId) announcer.textContent = "";
 }
 
-// last is a snapshot of the values a region was last drawn from. It must copy
-// them, not keep the store's object: the store mutates that object in place, so
-// comparing against it would always say "nothing changed".
+// focusKey names the controls that can be found again after a region is
+// rebuilt. The rail restores its own focus; this is for #main and #inspector,
+// whose contents are replaced whole on every stream frame.
+function focusKey(el) {
+  if (!el || el === document.body) return null;
+  return {
+    id: el.id || "",
+    need: el.getAttribute("data-need-choice") || "",
+    action: el.getAttribute("data-action") || "",
+    goal: el.getAttribute("data-goal") || "",
+  };
+}
+
+function findFocusTarget(root, key, active) {
+  let target = key.id ? document.getElementById(key.id) : null;
+  if (target && !root.contains(target)) target = null;
+  if (!target && key.need) target = root.querySelector(`[data-need-choice="${key.need}"]`);
+  if (!target && key.action && key.goal) target = root.querySelector(`[data-action="${key.action}"][data-goal="${key.goal}"]`);
+  // Last resort: the same kind of element saying the same thing. Views that
+  // rebuild a list give their controls no id, but their words are stable.
+  if (!target && active) {
+    const text = (active.textContent || "").trim();
+    if (text) {
+      const tag = active.tagName.toLowerCase();
+      target = Array.from(root.querySelectorAll(tag)).find((e) => (e.textContent || "").trim() === text) || null;
+    }
+  }
+  return target;
+}
+
+// keepFocus runs update and puts the keyboard back where it was, by identity
+// rather than by node: the old node is gone once the region is rebuilt, but the
+// control it stood for is usually there again.
+function keepFocus(root, update) {
+  const active = document.activeElement;
+  const inside = active && root.contains(active);
+  const key = inside ? focusKey(active) : null;
+  const start = inside && "selectionStart" in active ? active.selectionStart : null;
+  const end = inside && "selectionEnd" in active ? active.selectionEnd : null;
+  update();
+  if (!key) return;
+  const target = findFocusTarget(root, key, active);
+  if (!target) return;
+  target.focus();
+  if (start !== null && end !== null && "setSelectionRange" in target) target.setSelectionRange(start, end);
+}
+
+// last is a snapshot of the values a region was last drawn from, so a region is
+// redrawn only when its input really changed (the store replaces a value, it
+// never mutates one in place).
 let last = { status: undefined, auth: undefined, inspector: undefined, project: undefined, goal: undefined };
 let lastRoute = "";
 
@@ -332,8 +424,8 @@ function render() {
     updateHeader();
     applyLogin();
     if (statusChanged || selectionChanged) rail();
-    if (statusChanged || authChanged || routeChanged) main();
-    if (inspectorChanged || statusChanged) inspector();
+    if (statusChanged || authChanged || routeChanged) keepFocus(els.main, main);
+    if (inspectorChanged || statusChanged) keepFocus(els.inspector, inspector);
     // The composer never re-creates its field, so it is safe to update it on
     // every change; it is what notices a new conversation turn.
     renderComposer(els.composer, ctx());
@@ -411,12 +503,15 @@ trackHeaderHeight();
 let live = false;
 let beatTimer = null;
 let lastFocus = null;
+let stopStream = null;
+let unwatchFocus = null;
+let beatSeq = 0;
 
 function startLive() {
   if (live) return;
   live = true;
   // The stream writes the picture and nothing else: the draft is the composer's.
-  api.stream(
+  stopStream = api.stream(
     (status) => store.set({ status }),
     (connection) => store.set({ connection }),
   );
@@ -424,15 +519,41 @@ function startLive() {
   // (the daemon forgets a person after 20), and at once when the focus changes.
   beat();
   beatTimer = setInterval(() => beat(), 15000);
-  store.subscribe(() => {
+  unwatchFocus = store.subscribe(() => {
     if (store.state.selectedGoal !== lastFocus) beat();
   });
 }
 
+// stopLive closes the stream and the heartbeat. Without it, signing out left
+// the old session's stream open and its frames kept arriving on the sign-in
+// screen.
+function stopLive() {
+  if (!live) return;
+  live = false;
+  if (stopStream) {
+    stopStream();
+    stopStream = null;
+  }
+  if (unwatchFocus) {
+    unwatchFocus();
+    unwatchFocus = null;
+  }
+  if (beatTimer !== null) {
+    clearInterval(beatTimer);
+    beatTimer = null;
+  }
+  lastFocus = null;
+  beatSeq++; // an answer still on its way is dropped
+}
+
 async function beat() {
+  const seq = ++beatSeq;
   lastFocus = store.state.selectedGoal;
   try {
     const view = await api.presence(lastFocus);
+    // Two beats can overlap (a fast goal change, a slow daemon); the older
+    // answer must not overwrite the newer one.
+    if (seq !== beatSeq) return;
     store.set({ people: (view && view.people) || [] });
   } catch {
     // Presence is a nicety: a dashboard that cannot say who is here still works.

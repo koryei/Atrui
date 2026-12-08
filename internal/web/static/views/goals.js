@@ -65,7 +65,7 @@ function progressLine(goal) {
   for (const task of tasks) counts[task.state] = (counts[task.state] || 0) + 1;
   const parts = [];
   if (goal.wave) parts.push("Wave " + goal.wave);
-  parts.push(`${counts.done} of ${tasks.length} tasks done`);
+  parts.push(`${counts.done} of ${tasks.length} ${tasks.length === 1 ? "task" : "tasks"} done`);
   if (counts.working) parts.push(`${counts.working} working`);
   if (counts.stuck) parts.push(`${counts.stuck} stuck`);
   return parts.join(" · ");
@@ -236,7 +236,7 @@ function actionButton(ctx, goal, action) {
   return button;
 }
 
-function goalLink(href, label, title) {
+function goalLink(goal, href, label, title) {
   const target = String(href || "").trim();
   if (!target) return null;
   let url;
@@ -250,7 +250,17 @@ function goalLink(href, label, title) {
   if (url.protocol !== "http:" && url.protocol !== "https:") return null;
   return h(
     "a",
-    { class: "goal__link", href: url.href, title, target: "_blank", rel: "noopener noreferrer" },
+    {
+      // A stable id and goal, so a stream frame can put the keyboard back on
+      // this link rather than on the goal's button.
+      id: `goal-link-${safeId(goal.id)}-${safeId(label)}`,
+      class: "goal__link",
+      "data-goal": goal.id,
+      href: url.href,
+      title,
+      target: "_blank",
+      rel: "noopener noreferrer",
+    },
     label
   );
 }
@@ -263,10 +273,10 @@ function goalActions(ctx, goal) {
   if (goal.can_ship) controls.push(actionButton(ctx, goal, "ship"));
   if (goal.can_rollback) controls.push(actionButton(ctx, goal, "rollback"));
   if (goal.ship_url) {
-    controls.push(goalLink(goal.ship_url, "Pull request", "Open the pull request in a new tab"));
+    controls.push(goalLink(goal, goal.ship_url, "Pull request", "Open the pull request in a new tab"));
   }
   if (goal.preview_url) {
-    controls.push(goalLink(goal.preview_url, "Try it", "Open the finished work in a new tab"));
+    controls.push(goalLink(goal, goal.preview_url, "Try it", "Open the finished work in a new tab"));
   }
   if ((goal.frames || 0) > 0) {
     controls.push(
@@ -404,6 +414,8 @@ export function render(el, ctx) {
     hadFocus && active.dataset && active.dataset.action
       ? { goal: active.dataset.goal || "", action: active.dataset.action }
       : null;
+  // Any other control with an id (a goal's links) is found again by that id.
+  const focusedId = hadFocus && active.id ? active.id : "";
   const selected = ctx.state.selectedGoal || "";
   // Arming belongs to one goal: opening another (or closing this one) lets it go.
   if (armed.goal && armed.goal !== selected) disarm();
@@ -444,9 +456,14 @@ export function render(el, ctx) {
     const actionTarget = focusedAction
       ? document.getElementById(actionId(focusedAction.goal, focusedAction.action))
       : null;
-    const wanted = selected || focusedGoal;
+    const idTarget = focusedId ? document.getElementById(focusedId) : null;
+    // What had the keyboard wins over what is merely expanded: tabbing to
+    // another goal's link and pressing Enter must follow the link, not
+    // collapse the goal.
+    const wanted = focusedGoal || selected;
     const target =
       (actionTarget && el.contains(actionTarget) ? actionTarget : null) ||
+      (idTarget && el.contains(idTarget) ? idTarget : null) ||
       buttons.find((button) => button.dataset.goal === wanted) ||
       buttons[0];
     if (target) target.focus();

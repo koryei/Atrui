@@ -95,8 +95,23 @@ func TestDemoStatusIsABelievableBadDay(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(status.Threads) != 3 {
-		t.Errorf("%d goals, want 3", len(status.Threads))
+	if len(status.Threads) != 4 {
+		t.Errorf("%d goals, want 4", len(status.Threads))
+	}
+	// One goal is finished, so the ship, rollback and replay controls can be
+	// seen in the demo as well as the ones for a goal still running.
+	var done *web.ThreadView
+	for i := range status.Threads {
+		if status.Threads[i].State == "done" {
+			done = &status.Threads[i]
+		}
+	}
+	if done == nil {
+		t.Fatal("no goal is finished")
+	}
+	if !done.CanShip || !done.CanRollback || done.Frames == 0 || done.ShipURL == "" {
+		t.Errorf("the finished goal does not offer everything it can: ship %v rollback %v frames %d ship url %q",
+			done.CanShip, done.CanRollback, done.Frames, done.ShipURL)
 	}
 	var needs *web.ThreadView
 	for i := range status.Threads {
@@ -158,6 +173,36 @@ func TestDemoDiffIsRealAndMultiFile(t *testing.T) {
 	_, shortBody := demoGet(t, base+"/api/diff?sha="+demoCommit[:7])
 	if shortBody != body {
 		t.Error("the short commit id does not open the same diff as the full one")
+	}
+}
+
+func TestDemoReplayAndSafetyControlsAnswer(t *testing.T) {
+	base := startDemo(t)
+
+	code, body := demoGet(t, base+"/api/goals/"+demoDoneGoalID+"/replay")
+	if code != http.StatusOK {
+		t.Fatalf("replay %d: %s", code, body)
+	}
+	var view web.ReplayView
+	if err := json.Unmarshal([]byte(body), &view); err != nil {
+		t.Fatal(err)
+	}
+	if view.Goal.ID != demoDoneGoalID || len(view.Frames) == 0 || view.DurationMS == 0 {
+		t.Errorf("the replay is empty: goal %q, %d frames, %d ms", view.Goal.ID, len(view.Frames), view.DurationMS)
+	}
+
+	if code, _ := demoGet(t, base+"/api/goals/no-such-goal/replay"); code != http.StatusNotFound {
+		t.Errorf("an unknown goal's replay answered %d, want 404", code)
+	}
+
+	for _, action := range []string{"ship", "rollback"} {
+		code, body := demoPost(t, base+"/api/goals/"+demoDoneGoalID+"/"+action, "{}")
+		if code != http.StatusOK || !strings.Contains(body, "demo") {
+			t.Errorf("%s answered %d: %s", action, code, body)
+		}
+	}
+	if code, _ := demoPost(t, base+"/api/goals/no-such-goal/ship", "{}"); code != http.StatusNotFound {
+		t.Errorf("shipping an unknown goal answered %d, want 404", code)
 	}
 }
 
