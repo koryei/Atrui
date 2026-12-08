@@ -197,3 +197,19 @@ func TestACancelledGoalCannotComeBackToLife(t *testing.T) {
 		t.Errorf("saved phase = %q, want cancelled", rec.Phase)
 	}
 }
+
+// A steer line names a goal by its own title. The match used task titles, so
+// it fell through to the first goal on the board - the wrong one.
+func TestPickGoalMatchesTheGoalTitle(t *testing.T) {
+	fl, f := controlFleet(t,
+		blackboard.Ticket{ID: "T-001", Title: "Add the cart", Role: "dev", Thread: "g1", Status: blackboard.StatusTodo, FileScope: []string{"cart.go"}},
+		blackboard.Ticket{ID: "T-002", Title: "Fix the checkout", Role: "dev", Thread: "g2", Status: blackboard.StatusTodo, FileScope: []string{"checkout.go"}},
+	)
+	must(t, newGoalLog(f.repo).append(goalRecord{ID: "g1", Title: "Build the shop", State: goalPlanned, Phase: phaseBuilding}))
+	must(t, newGoalLog(f.repo).append(goalRecord{ID: "g2", Title: "Repair the checkout", State: goalPlanned, Phase: phaseBuilding}))
+
+	thread, title, ok := pickGoal(fl.runs[0].orch, "Repair the checkout", "cancel")
+	if !ok || thread != "g2" || title != "Repair the checkout" {
+		t.Errorf("picked %q (%q, found %v), want g2", thread, title, ok)
+	}
+}

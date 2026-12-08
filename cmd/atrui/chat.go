@@ -237,10 +237,22 @@ func pickGoal(o *orchestrator, task, text string) (thread, title string, ok bool
 			continue
 		}
 		seen[t.Thread] = true
-		running = append(running, struct{ thread, title string }{t.Thread, t.Title})
+		running = append(running, struct{ thread, title string }{thread: t.Thread})
+	}
+	// A goal's own title is what a person quotes, and only the goal log has
+	// it: a task's title would almost never match, and the match then fell
+	// through to the first goal on the board - the wrong one.
+	if goals, err := newGoalLog(o.repo).list(); err == nil {
+		titles := map[string]string{}
+		for _, g := range goals {
+			titles[g.ID] = g.Title
+		}
+		for i := range running {
+			running[i].title = titles[running[i].thread]
+		}
 	}
 	for _, g := range running {
-		if strings.Contains(wanted, strings.ToLower(g.title)) {
+		if g.title != "" && strings.Contains(wanted, strings.ToLower(g.title)) {
 			return g.thread, g.title, true
 		}
 	}
