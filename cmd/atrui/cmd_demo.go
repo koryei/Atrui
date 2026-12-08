@@ -173,7 +173,7 @@ func (d *demoSite) Say(_ context.Context, project, text, by string) (web.SayResu
 		return web.SayResult{Answer: demoReply(text), Handled: true}, nil
 	}
 	return web.SayResult{
-		Answer: "Planning “" + goalTitle(text) + "”. Watch it in the rail.",
+		Answer: "Planning “" + goalTitle(text) + "”. Watch it in the goal list.",
 		GoalID: demoNewGoalID,
 	}, nil
 }
@@ -190,7 +190,7 @@ func (d *demoSite) Talk(_ context.Context, project, text, by string) (web.SayRes
 // Build "starts" the line as a goal, in the real orchestrator's words.
 func (d *demoSite) Build(_ context.Context, project, text, by string) (web.SayResult, error) {
 	return web.SayResult{
-		Answer: "Planning “" + goalTitle(text) + "”. Watch it in the rail.",
+		Answer: "Planning “" + goalTitle(text) + "”. Watch it in the goal list.",
 		GoalID: demoNewGoalID,
 	}, nil
 }
