@@ -386,18 +386,28 @@ depth, density, chart texture and the small details.
 | Controls | small outlined buttons in panel corners (`Yearly ⌄`, `View all`, `Filter`, `Export`) | none in panels |
 | Header | search field, bell, avatar on the right | project picker, live pill, money |
 
-### Decisions to confirm with the owner before building (first thing tomorrow)
+### Decisions (owner, 2026-12-07)
 
-1. **Accent:** phosphor green as the only accent (proposed), with amber kept only for
-   "costs money / waiting" and crimson for "needs a person". Cyan dropped or kept only for
-   handoffs?
-2. **Scope:** console only first (proposed), then the terminal UI (`internal/tui`), the
-   site (`site/`), Discord cards and the logo, each as its own PR. Or all at once?
-3. **Rules we are dropping:** the reference uses a gradient streak on the active nav item
-   and a hatch pattern. Allow those two (and nothing else decorative)?
-4. **Name:** keep "Obsidian Forge" or rename the kit (e.g. "Phosphor").
+1. **Colour: as few as possible.** "Too many colours will ruin it." One accent, phosphor
+   green, for everything active, good or selected. Greys for everything else. Crimson
+   stays only where a person must act or something is destructive (failed, stuck, cancel,
+   the second tap of a safety control), always with a word or symbol. Amber and cyan are
+   dropped as colours: "costs money", "waiting" and "handoff" are told by words, icons and
+   grey tones instead. Charts are green only (spending included).
+2. **Scope: everything at once**, in one branch with small commits: web console, terminal
+   UI (`internal/tui`), site (`site/`), relay home page (`relay-worker/` and its Go copy),
+   Discord cards (`internal/notify`), logo and favicon, `og-image`, screenshots.
+3. **Decoration: A/B test it.** Build both looks of the two contested details (the light
+   streak on the active nav item, the hatched budget-card header): A = flat, B = with
+   them. Switch with `?look=a|b` on `atrui demo` (stored per viewer in localStorage, not
+   shipped as a setting), screenshot both at 1920x1080 side by side, the owner picks, the
+   loser is deleted before merge.
+4. **Name: drop "Obsidian Forge"** (reads as AI-made). No marketing name for the palette:
+   `BRAND_KIT.md` is titled "Atrui brand kit", the tokens get plain names
+   (`--ground`, `--panel`, `--line`, `--text`, `--accent`, `--alert`). Remove the old
+   name from every file (`grep -rn "Obsidian Forge\|Forge Amber\|Signal Emerald\|Electric Cyan"`).
 
-### Steps (console, one PR, small commits)
+### Steps (one branch, small commits; console first, then the other surfaces)
 
 1. **Tokens** (`internal/web/static/tokens.css`): new ground (`--ground`, `--side`,
    `--panel`, `--panel-2`, `--hairline` all green-grey), `--accent` green with a 4-step
@@ -430,9 +440,24 @@ depth, density, chart texture and the small details.
 ### Things that will break and need updating
 
 - `internal/web/web_test.go` brand guards (font list, no shadows, required classes).
-- If the kit change reaches the terminal and Discord: `internal/tui/timeline_test.go`
-  (asserts the brand hexes) and `internal/notify/impl_discord_log_test.go` (embed colours).
-- `site/site_test.go` rules (no gradients) if the site follows.
+- `internal/tui/timeline_test.go` (asserts the brand hexes) and
+  `internal/notify/impl_discord_log_test.go` (embed colours: the card edge becomes
+  green / grey / crimson).
+- `site/site_test.go` rules (no gradients, palette) and the relay home-page byte-for-byte
+  copy test (`relay-worker/src/home.js` vs `internal/relay/impl_home.go`) plus the brand
+  file drift tests.
+- Terminal screenshots (`docs/images/terminal-*.png`) and web screenshots both retaken.
+
+### Other surfaces (after the console)
+
+9. **Terminal:** `internal/tui` styles to the new palette (green accent, greys, crimson
+   only for needs-you); the ASCII mark's amber-to-cyan colouring becomes a green ramp.
+10. **Site and relay home page:** palette, buttons, install box; redeploy both with
+    `npx wrangler deploy` only after the owner approves.
+11. **Discord cards:** edge green (done / working) or crimson (needs you); grey for
+    neutral batches.
+12. **Logo, favicon, og-image:** recolour the mark to the green ramp; rebuild
+    `site/assets/og-image.png` from `docs/brand/og-image.html`.
 
 ### How we check it is done
 
