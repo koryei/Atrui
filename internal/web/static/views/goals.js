@@ -15,11 +15,12 @@ import { visibleThreads } from "../store.js";
 // The daemon's words for a goal's state, with the symbol that carries them.
 // Planning and working share the filled circle; the word and the colour tell
 // them apart.
+// tone is the pill colour, so a state reads as a chip like the other statuses.
 const GOAL_STATES = {
-  planning: { glyph: "●", word: "planning" },
-  working: { glyph: "●", word: "working" },
-  done: { glyph: "✓", word: "done" },
-  "needs you": { glyph: "✗", word: "needs you" },
+  planning: { glyph: "●", word: "planning", tone: "warn" },
+  working: { glyph: "●", word: "working", tone: "warn" },
+  done: { glyph: "✓", word: "done", tone: "ok" },
+  "needs you": { glyph: "✗", word: "needs you", tone: "bad" },
 };
 
 // A task's state. Waiting is hollow so it reads as "not started" beside the
@@ -69,6 +70,19 @@ function progressLine(goal) {
   if (counts.working) parts.push(`${counts.working} working`);
   if (counts.stuck) parts.push(`${counts.stuck} stuck`);
   return parts.join(" · ");
+}
+
+// taskBar is one segment per task, coloured by its state, so a goal's
+// progress can be read at a glance down the whole rail. The words beside it
+// (the progress line) carry the same facts for anyone who cannot see colour.
+function taskBar(goal) {
+  const tasks = goal.tasks || [];
+  if (!tasks.length) return null;
+  return h(
+    "span",
+    { class: "goal__bar", "aria-hidden": "true" },
+    tasks.slice(0, 24).map((task) => h("span", { class: `goal__seg goal__seg--${slug(task.state)}` })),
+  );
 }
 
 // taskList is what an open goal shows: every task with its state, and the
@@ -324,12 +338,13 @@ function goalRow(ctx, goal, expanded) {
         { class: "goal__top" },
         h(
           "span",
-          { class: `goal__state goal__state--${slug(goal.state)}` },
+          { class: `goal__state pill pill--${state.tone || "warn"} goal__state--${slug(goal.state)}` },
           h("span", { "aria-hidden": "true" }, state.glyph),
           " " + state.word
         )
       ),
       h("span", { class: "goal__title" }, goal.title || goal.id),
+      taskBar(goal),
       progress ? h("span", { class: "goal__progress", title: progress }, progress) : null
     ),
     h(

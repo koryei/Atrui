@@ -28,11 +28,7 @@
    the goal titles under it. */
 .goals__group-title {
   margin: var(--space-3) var(--space-3) var(--space-1);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--dim);
+  font: 500 12px/1.4 var(--mono);
   color: var(--muted);
 }
 
@@ -249,4 +245,33 @@
   .goal__action {
     min-height: 44px;
   }
+}
+
+/* One segment per task under each goal: emerald merged, amber working,
+   crimson stuck, hairline still waiting. */
+.goal__bar {
+  display: flex;
+  gap: 3px;
+  margin-top: 6px;
+  max-width: 100%;
+}
+
+.goal__seg {
+  flex: 1 1 0;
+  max-width: 28px;
+  height: 4px;
+  border-radius: 1px;
+  background: #2E2E36;
+}
+
+.goal__seg--done {
+  background: var(--emerald);
+}
+
+.goal__seg--working {
+  background: var(--amber);
+}
+
+.goal__seg--stuck {
+  background: var(--crimson);
 }
