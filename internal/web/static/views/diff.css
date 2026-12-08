@@ -19,10 +19,32 @@
   font-weight: 400;
 }
 
-.diff__empty,
 .diff__note {
   margin: 0;
   font-size: 14px;
+}
+
+/* Nothing selected: say what could be, rather than only what is not. */
+.diff__empty {
+  display: grid;
+  place-content: center;
+  gap: var(--space-1);
+  min-height: 160px;
+  padding: var(--space-5) var(--space-4);
+  text-align: center;
+}
+
+.diff__empty-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.diff__empty-hint {
+  margin: 0 auto;
+  max-width: 34ch;
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .diff__error {

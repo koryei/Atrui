@@ -292,6 +292,11 @@
 .composer__input {
   min-height: 40px;
   max-height: 160px;
+  /* The prompt wraps; it never scrolls sideways. A long URL or code line used
+     to grow a horizontal scrollbar under the field. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-x: hidden;
 }
 
 .composer__hint {

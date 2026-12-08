@@ -87,25 +87,42 @@
   font-size: 12.5px;
 }
 
+/* The day's numbers as a row of tiles, the way an overview reads: a small
+   name, a large figure. */
 .spend__facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: var(--space-3) 0;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--hairline);
 }
 
 .spend-fact {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
+  min-width: 0;
+  padding: 0 var(--space-3);
+  border-left: 1px solid var(--hairline);
+}
+
+.spend-fact:first-child {
+  padding-left: 0;
+  border-left: 0;
 }
 
 .spend-fact__label {
   font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--dim);
 }
 
 .spend-fact__value {
-  font-size: 14px;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
 }
 
 .spend__over {

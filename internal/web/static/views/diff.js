@@ -248,7 +248,15 @@ function titleOf(sha) {
 }
 
 function mountNothing(el) {
-  mount(el, h("p", { class: "diff__empty dim", "data-view": "diff" }, "Nothing is selected."));
+  mount(
+    el,
+    h(
+      "div",
+      { class: "diff__empty", "data-view": "diff" },
+      h("p", { class: "diff__empty-title" }, "Nothing is selected."),
+      h("p", { class: "diff__empty-hint dim" }, "Open a goal to see its tasks, or a change in the feed to see what it did.")
+    )
+  );
 }
 
 function mountDetails(el, inspector) {

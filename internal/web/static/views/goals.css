@@ -5,6 +5,9 @@
    part of the list it filters. */
 .rail__search {
   flex: none;
+  /* The field's own width is 100%, so margins on top of that overflowed the
+     rail by their sum; here the margins are the only width it takes. */
+  width: auto;
   margin: var(--space-2) var(--space-2) 0;
 }
 
@@ -20,11 +23,16 @@
   list-style: none;
 }
 
-/* A project's name above its goals, only when several projects are shown. */
+/* A project's name above its goals, only when several projects are shown.
+   A micro-label, not a heading: it names a group, it does not compete with
+   the goal titles under it. */
 .goals__group-title {
-  margin: var(--space-2) var(--space-3) var(--space-1);
-  font-size: 12px;
+  margin: var(--space-3) var(--space-3) var(--space-1);
+  font-size: 11px;
   font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
   color: var(--muted);
 }
 
