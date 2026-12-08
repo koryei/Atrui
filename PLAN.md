@@ -361,3 +361,82 @@ agents' commands are").
 - Not built: a TUI footer figure for the socket speed (the screens are fitted to
   the terminal's height, so a new line was left out); reusing a Rust target
   folder between tickets' worktrees.
+
+## Brand pass 2 - "Phosphor" console (planned 2026-12-07, not started)
+
+**Goal:** the web console looks as polished as the owner's reference dashboard (green
+`[Overview]` screenshot: dark green-grey ground, one phosphor-green accent, mono labels,
+pixel figures, dithered dot-matrix charts and bars). The owner is fine replacing the
+Obsidian Forge brand kit to get there. Layout already matches (PR #86: sidebar, bracketed
+title, KPI panel, two charts, goals table); what is missing is the *surface*: colour,
+depth, density, chart texture and the small details.
+
+### What the reference does that we do not (from the screenshot)
+
+| Area | Reference | Ours today |
+| --- | --- | --- |
+| Ground | green-tinted charcoal, sidebar a step darker (sampled ~`#1F2420` sidebar, `#232824` panel, `#252A26` page) | near-black `#09090B` with `#111114` panels: flat and cold |
+| Accent | one phosphor green for everything "good/active" | amber primary + emerald + cyan + crimson, so four colours compete |
+| Charts | area chart whose dots are dense at the top and thin out downward (dither fade), crisp outline on top | every lit dot is the same, so the area reads as a grid |
+| Bars in tables | dot-matrix fill with a dithered ragged end, % in mono beside it | solid segment bar |
+| Pills | outlined, tinted, mono word, rectangular-ish (radius ~8px) | round pills with a symbol |
+| Labels | mono, sentence case, muted (`Eval Pass Rate`, `Agent Health`) | mix of sans and mono |
+| Nav | active item: soft green fill, a light streak on its right edge | amber left bar |
+| Sidebar extras | section labels in small caps, budget card with a hatched header, user card at the bottom, collapse button | budget tile only |
+| Controls | small outlined buttons in panel corners (`Yearly ⌄`, `View all`, `Filter`, `Export`) | none in panels |
+| Header | search field, bell, avatar on the right | project picker, live pill, money |
+
+### Decisions to confirm with the owner before building (first thing tomorrow)
+
+1. **Accent:** phosphor green as the only accent (proposed), with amber kept only for
+   "costs money / waiting" and crimson for "needs a person". Cyan dropped or kept only for
+   handoffs?
+2. **Scope:** console only first (proposed), then the terminal UI (`internal/tui`), the
+   site (`site/`), Discord cards and the logo, each as its own PR. Or all at once?
+3. **Rules we are dropping:** the reference uses a gradient streak on the active nav item
+   and a hatch pattern. Allow those two (and nothing else decorative)?
+4. **Name:** keep "Obsidian Forge" or rename the kit (e.g. "Phosphor").
+
+### Steps (console, one PR, small commits)
+
+1. **Tokens** (`internal/web/static/tokens.css`): new ground (`--ground`, `--side`,
+   `--panel`, `--panel-2`, `--hairline` all green-grey), `--accent` green with a 4-step
+   ramp (dim dot, mid, lit, text), status tints, text greys re-checked for 4.5:1 on the new
+   panel. Sample exact hexes from the reference at full size rather than guessing; verify
+   contrast with a script. Keep old token names as aliases for one commit so nothing
+   breaks, then remove them.
+2. **Primitives** (`app.css`): panel radius ~14px with a 1px lighter top-edge border for
+   depth (no shadows), pills (outlined, mono, radius 8px), buttons (small outlined
+   secondary; green primary with dark text), fields, nav item active state, sidebar
+   section labels, focus ring in the accent.
+3. **Charts** (`views/charts.js/css`): dither fade: dot density and opacity fall off with
+   depth below the line (e.g. Bayer 4x4 threshold on depth ratio), lit top row full
+   brightness, outline in the accent; a corner control (`24 h` / `7 d` toggle only if the
+   data exists, otherwise none). Hover tooltip box like the reference's `us-east` card.
+4. **Table bars:** a `dotBar(value)` helper (dot-matrix fill with a dithered end + mono
+   percentage) used by the goals table progress and Spend's per-project and provider
+   tables; status pills per reference.
+5. **Sidebar:** section labels, collapse to icons (`«`), budget card with hatched header
+   and dot meter, owner card at the bottom (role: owner / viewer / collaborator from
+   `/api/me`).
+6. **Header:** goal search moves to the header (Cmd/Ctrl-K focus), project picker and
+   live state kept but restyled as small outlined controls.
+7. **Pass over every view** (Overview, Swarm, Spend, Settings, login, drawer, diff,
+   replay, composer) to remove leftover amber/emerald/cyan literals (about 45 hard-coded
+   colours across the CSS files, counted today) in favour of tokens.
+8. **Docs:** rewrite `BRAND_KIT.md` colour/shape/pill sections; update `CLAUDE.md`;
+   retake `docs/images/web-*.png`.
+
+### Things that will break and need updating
+
+- `internal/web/web_test.go` brand guards (font list, no shadows, required classes).
+- If the kit change reaches the terminal and Discord: `internal/tui/timeline_test.go`
+  (asserts the brand hexes) and `internal/notify/impl_discord_log_test.go` (embed colours).
+- `site/site_test.go` rules (no gradients) if the site follows.
+
+### How we check it is done
+
+- Side-by-side screenshot of `atrui demo` at 1920x1080 against the reference.
+- Width checks 320-2560, click-through walkthrough and the page audit (all exist in the
+  local harness), contrast script on every text/background pair.
+- `gofmt`, `go vet ./...`, `CGO_ENABLED=0 go test -race ./...`.
