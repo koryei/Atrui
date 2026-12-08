@@ -347,7 +347,7 @@ func serveLogin(w http.ResponseWriter, r *http.Request, p *Passcode, tries *atte
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "this request did not come from the dashboard"})
 		return
 	}
-	ip := clientIP(r)
+	ip := clientKey(r)
 	if ok, wait := tries.Allow(ip); !ok {
 		seconds := int(wait.Seconds() + 0.999)
 		writeJSON(w, http.StatusTooManyRequests, map[string]any{
@@ -360,6 +360,7 @@ func serveLogin(w http.ResponseWriter, r *http.Request, p *Passcode, tries *atte
 		Code string `json:"code"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&body); err != nil {
+		tries.Release(ip)
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "send {\"code\": \"123456\"}"})
 		return
 	}
@@ -382,13 +383,17 @@ func serveLogin(w http.ResponseWriter, r *http.Request, p *Passcode, tries *atte
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role": string(roleOwner)})
 }
 
-// serveLogout forgets the session cookie. The session itself stays valid until
-// it expires (it is stateless), so the cookie is what is cleared.
+// serveLogout forgets the session and invite cookies. The session itself stays
+// valid until it expires (it is stateless), so the cookie is what is cleared;
+// the invite cookie is a credential too, and leaving it behind would keep the
+// same role signed in on a shared machine.
 func serveLogout(w http.ResponseWriter, r *http.Request) {
-	http.SetCookie(w, &http.Cookie{
-		Name: sessionCookie, Value: "", Path: "/", HttpOnly: true,
-		SameSite: http.SameSiteStrictMode, MaxAge: -1,
-	})
+	for _, name := range []string{sessionCookie, tokenCookie} {
+		http.SetCookie(w, &http.Cookie{
+			Name: name, Value: "", Path: "/", HttpOnly: true,
+			SameSite: http.SameSiteStrictMode, MaxAge: -1,
+		})
+	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -399,12 +404,20 @@ const (
 	attemptsFree    = 5
 	attemptsLock    = 60 * time.Second
 	attemptsMaxLock = time.Hour
+	// Quiet addresses are forgotten past these, so unauthenticated traffic
+	// cannot grow the table without bound.
+	attemptsKeep   = 1024
+	attemptsForget = time.Hour
 )
 
 // attemptRecord is what is remembered about one address.
 type attemptRecord struct {
-	failures    int
+	failures int
+	// pending counts tries that were allowed and have not answered yet, so a
+	// burst sent at once cannot get more guesses than the limit allows.
+	pending     int
 	lockedUntil time.Time
+	seen        time.Time
 }
 
 // attempts limits passcode guesses per address. The clock is supplied so the
@@ -421,29 +434,50 @@ func newAttempts(now func() time.Time) *attempts {
 
 // Allow says whether this address may try a code now, and if not, how long is
 // left. It is consulted before the code is checked, so a correct code during a
-// lock is still refused.
-func (a *attempts) Allow(ip string) (bool, time.Duration) {
+// lock is still refused. A try it allows is counted until Fail, Release or
+// Clear answers for it.
+func (a *attempts) Allow(key string) (bool, time.Duration) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	rec := a.byIP[ip]
+	now := a.now()
+	a.prune(now)
+	rec := a.byIP[key]
 	if rec == nil {
-		return true, 0
+		rec = &attemptRecord{}
+		a.byIP[key] = rec
 	}
-	if left := rec.lockedUntil.Sub(a.now()); left > 0 {
+	rec.seen = now
+	if left := rec.lockedUntil.Sub(now); left > 0 {
 		return false, left.Round(time.Second)
 	}
+	if !rec.lockedUntil.IsZero() {
+		// The lock is over, so the count starts again: otherwise one more
+		// wrong code would keep the address locked for an hour at a time for
+		// good (which anyone sharing an address could do on purpose).
+		rec.failures = 0
+		rec.lockedUntil = time.Time{}
+	}
+	if rec.failures+rec.pending >= attemptsFree {
+		// Every free try is spent or still in flight.
+		return false, time.Second
+	}
+	rec.pending++
 	return true, 0
 }
 
 // Fail records a wrong code, locking the address once there have been too
 // many.
-func (a *attempts) Fail(ip string) {
+func (a *attempts) Fail(key string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	rec := a.byIP[ip]
+	rec := a.byIP[key]
 	if rec == nil {
 		rec = &attemptRecord{}
-		a.byIP[ip] = rec
+		a.byIP[key] = rec
+	}
+	rec.seen = a.now()
+	if rec.pending > 0 {
+		rec.pending--
 	}
 	rec.failures++
 	if rec.failures < attemptsFree {
@@ -459,11 +493,33 @@ func (a *attempts) Fail(ip string) {
 	rec.lockedUntil = a.now().Add(lock)
 }
 
-// Clear forgets an address's failures, which is what a right code does.
-func (a *attempts) Clear(ip string) {
+// Release gives back a try that was allowed but never checked a code (a
+// malformed request, say).
+func (a *attempts) Release(key string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	delete(a.byIP, ip)
+	if rec := a.byIP[key]; rec != nil && rec.pending > 0 {
+		rec.pending--
+	}
+}
+
+// Clear forgets an address's failures, which is what a right code does.
+func (a *attempts) Clear(key string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.byIP, key)
+}
+
+// prune forgets quiet addresses once the table has grown past its soft cap.
+func (a *attempts) prune(now time.Time) {
+	if len(a.byIP) <= attemptsKeep {
+		return
+	}
+	for key, rec := range a.byIP {
+		if rec.pending == 0 && !rec.lockedUntil.After(now) && now.Sub(rec.seen) > attemptsForget {
+			delete(a.byIP, key)
+		}
+	}
 }
 
 // clientIP is the address a request came from. Forwarding headers are ignored
@@ -475,4 +531,16 @@ func clientIP(r *http.Request) string {
 		return r.RemoteAddr
 	}
 	return host
+}
+
+// clientKey is what a guess is counted against. One IPv6 host can pick a fresh
+// address out of its /64 for every try, so the whole /64 shares one record; an
+// IPv4 address is its own.
+func clientKey(r *http.Request) string {
+	host := clientIP(r)
+	ip := net.ParseIP(host)
+	if ip == nil || ip.To4() != nil {
+		return host
+	}
+	return ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
 }
