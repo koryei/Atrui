@@ -128,16 +128,16 @@ func distanceToSegment(px, py, x1, y1, x2, y2 float64) float64 {
 
 // ---- colour --------------------------------------------------------------
 
-// The mark is coloured along its length: amber at the orchestrator, cyan at
-// the workers, blended in between. Amber is the brand's one accent and cyan is
-// its colour for work passing between agents, so the gradient says what the
-// picture says — one node handing work to three.
+// The mark is coloured along its length: the accent at the orchestrator,
+// fading to grey at the workers, blended in between. Green is the brand's one
+// accent and grey is what it uses for everything that is not active, so the
+// gradient says what the picture says — one node handing work to three.
 //
 // The ramps are worked out once, as plain hex, so a terminal without truecolor
 // still gets a readable set of shades rather than a single flat colour.
 var (
-	artRampDark  = hexRamp("#7A4A05", "#0E7490", 16)
-	artRampLight = hexRamp("#92400E", "#0369A1", 16)
+	artRampDark  = hexRamp("#34C46F", "#8A948C", 16)
+	artRampLight = hexRamp("#0B7A3E", "#5F6961", 16)
 )
 
 // hexRamp blends two hex colours into n steps, darkest first. A colour that

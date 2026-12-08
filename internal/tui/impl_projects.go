@@ -246,7 +246,7 @@ func (m model) addProjectView(width int) string {
 			text = dimStyle.Render(hint)
 		}
 		if picked {
-			mark = amberStyle.Render("› ")
+			mark = accentStyle.Render("› ")
 			if value == "" {
 				text = mutedStyle.Render(hint)
 			}
@@ -267,7 +267,7 @@ func (m model) projectSwitcherView(width, rowLimit int) string {
 	items := m.projectItems()
 	head := mutedStyle.Render("Projects")
 	if m.pop.query != "" {
-		head += mutedStyle.Render(" · ") + amberStyle.Render(m.pop.query)
+		head += mutedStyle.Render(" · ") + accentStyle.Render(m.pop.query)
 	}
 	if len(m.status.Projects) == 0 {
 		head += "\n" + dimStyle.Render("No project is registered yet. Press n to add one.")
@@ -322,7 +322,7 @@ func (m model) projectPill() string {
 	if m.unified || name == "" {
 		name = "All Projects"
 	}
-	return amberStyle.Render("◈ ") + inkStyle.Render(name) + dimStyle.Render("  ▾  ctrl+p")
+	return accentStyle.Render("◈ ") + inkStyle.Render(name) + dimStyle.Render("  ▾  ctrl+p")
 }
 
 // projectPillShort is the pill without the key hint, for a header too narrow
@@ -332,7 +332,7 @@ func (m model) projectPillShort() string {
 	if m.unified || name == "" {
 		name = "All Projects"
 	}
-	return amberStyle.Render("◈ ") + inkStyle.Render(name)
+	return accentStyle.Render("◈ ") + inkStyle.Render(name)
 }
 
 // projectPillWidth is how much room the pill needs, so the header can decide

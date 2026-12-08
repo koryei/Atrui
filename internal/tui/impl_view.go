@@ -58,7 +58,7 @@ func (m model) View() string {
 	case !m.loaded:
 		body = mutedStyle.Render("Loading…")
 	case m.loadErr != nil:
-		body = crimsonStyle.Render("✗ ") + "Atrui cannot read its status right now. It keeps trying; press ctrl+d for details."
+		body = alertStyle.Render("✗ ") + "Atrui cannot read its status right now. It keeps trying; press ctrl+d for details."
 		if m.details {
 			body += "\n\n" + mutedStyle.Render(clip(oneLine(m.loadErr.Error()), m.width-4))
 		}
@@ -107,15 +107,15 @@ func (m model) header() string {
 // first: the name, the project pill and the tab names; then without the pill's
 // hint; then with the tabs as numbers; then the name alone.
 func (m model) headerLefts() []string {
-	name := amberStyle.Render("◈") + " " + boldStyle.Render("Atrui")
+	name := accentStyle.Render("◈") + " " + boldStyle.Render("Atrui")
 	named := make([]string, viewCount)
 	numbered := make([]string, viewCount)
 	for i, label := range viewNames {
 		named[i] = mutedStyle.Render(fmt.Sprintf("%d %s", i+1, label))
 		numbered[i] = mutedStyle.Render(fmt.Sprint(i + 1))
 		if view(i) == m.view {
-			named[i] = amberStyle.Bold(true).Render(fmt.Sprintf("%d %s", i+1, label))
-			numbered[i] = amberStyle.Bold(true).Render(fmt.Sprint(i + 1))
+			named[i] = accentStyle.Bold(true).Render(fmt.Sprintf("%d %s", i+1, label))
+			numbered[i] = accentStyle.Bold(true).Render(fmt.Sprint(i + 1))
 		}
 	}
 	pill, short := m.projectPill(), m.projectPillShort()
@@ -251,9 +251,9 @@ func (m model) bottom() string {
 		}
 	}
 	if m.flash != "" {
-		mark := emeraldStyle.Render("✓ ")
+		mark := accentStyle.Render("✓ ")
 		if !m.flashOK {
-			mark = crimsonStyle.Render("✗ ")
+			mark = alertStyle.Render("✗ ")
 		}
 		lines = append(lines, clip(mark+m.flash, m.width))
 		if m.details && m.flashRaw != "" {
@@ -264,7 +264,7 @@ func (m model) bottom() string {
 	if v := m.status.UpdateAvailable; v != "" {
 		// A quiet note, not a banner: it sits above the credit line and says
 		// only what to type. Nothing is installed without the person asking.
-		lines = append(lines, clip(amberStyle.Render("↑ ")+
+		lines = append(lines, clip(accentStyle.Render("↑ ")+
 			mutedStyle.Render("Update available ("+v+") · run /update"), m.width))
 	}
 	lines = append(lines, mutedStyle.Render(creditLine(m.width)))
@@ -346,7 +346,7 @@ const composerHint = "Ask anything, or say what to build"
 // what is typed with the caret where the person left it.
 func (m model) composer(width int) string {
 	inner := max(width-3, 8)
-	text := amberStyle.Render("› ")
+	text := accentStyle.Render("› ")
 	if m.prompt == "" {
 		text += mutedStyle.Render(composerHint)
 	} else {
@@ -394,7 +394,7 @@ func (m model) promptAroundCaret(room int) string {
 		b.WriteString("…")
 	}
 	b.WriteString(string(r[start:at]))
-	b.WriteString(amberStyle.Render("▏"))
+	b.WriteString(accentStyle.Render("▏"))
 	b.WriteString(string(r[at:end]))
 	if end < len(r) {
 		b.WriteString("…")
@@ -425,7 +425,7 @@ func (m model) replyView(width, room int) string {
 	inner := max(width-4, 8)
 	// The heading and the two borders are not part of the answer's room.
 	room = min(room, maxReplyLines+2) - 2
-	rows := []string{amberStyle.Render("◈ Atrui")}
+	rows := []string{accentStyle.Render("◈ Atrui")}
 	for _, line := range m.reply {
 		for _, wrapped := range wrapLines(line, inner) {
 			if len(rows) > room {
@@ -512,7 +512,7 @@ func (m model) threadsColumn(width, height int) string {
 	for i, t := range threads {
 		marker, title := "  ", clip(t.Title, width-4)
 		if i == m.thread {
-			marker, title = amberStyle.Render("› "), boldStyle.Render(title)
+			marker, title = accentStyle.Render("› "), boldStyle.Render(title)
 		}
 		lines = append(lines, marker+threadGlyph(t.State)+" "+title)
 		if i != m.thread {
@@ -554,7 +554,7 @@ func (m model) providersView() string {
 		}
 		b.WriteString(clip(line, m.width) + "\n")
 	}
-	b.WriteString("\n" + amberStyle.Render("+") + " Connect provider\n")
+	b.WriteString("\n" + accentStyle.Render("+") + " Connect provider\n")
 
 	b.WriteString("\n" + sectionRule("Working now", m.width) + "\n")
 	routes := m.status.ActiveRoutes
@@ -563,7 +563,7 @@ func (m model) providersView() string {
 	}
 	for _, r := range routes {
 		b.WriteString(clip(fmt.Sprintf("%s %s %s",
-			amberStyle.Render("◐"), m.taskTitle(r.TicketID), mutedStyle.Render("on "+r.AccountID+", "+since(r.Since))), m.width) + "\n")
+			accentStyle.Render("◐"), m.taskTitle(r.TicketID), mutedStyle.Render("on "+r.AccountID+", "+since(r.Since))), m.width) + "\n")
 	}
 	if k := m.status.KPIs; k != nil && k.Commits > 0 {
 		b.WriteString("\n" + sectionRule("Last 24 hours", m.width) + "\n")
@@ -587,7 +587,7 @@ func (m model) projectsView() string {
 	for i, p := range m.status.Projects {
 		marker, name := "  ", p.Name
 		if i == m.project {
-			marker, name = amberStyle.Render("› "), boldStyle.Render(p.Name)
+			marker, name = accentStyle.Render("› "), boldStyle.Render(p.Name)
 		}
 		note := fmt.Sprintf("%*d waiting · %*d working · %*d done", counts.todo, p.Todo, counts.working, p.InProgress, counts.done, p.Done)
 		if p.Blocked > 0 {
@@ -595,7 +595,7 @@ func (m model) projectsView() string {
 		}
 		line := marker + name
 		if p.Name == m.active {
-			line += emeraldStyle.Render("  ● new goals go here")
+			line += accentStyle.Render("  ● new goals go here")
 		}
 		b.WriteString(clip(line, m.width) + "\n")
 		if p.Purpose != "" {
@@ -606,7 +606,7 @@ func (m model) projectsView() string {
 	b.WriteString("\n" + sectionRule("Share", m.width) + "\n")
 	b.WriteString(wrap("Make a link so someone can watch (s) or watch and add goals (a).", m.width) + "\n")
 	if m.invite != "" {
-		b.WriteString("\n" + amberStyle.Render(wrap(m.invite, m.width)) + "\n")
+		b.WriteString("\n" + accentStyle.Render(wrap(m.invite, m.width)) + "\n")
 		b.WriteString(mutedStyle.Render(wrap("Send it only to people you trust. See and stop links with: atrui share --list", m.width)) + "\n")
 	}
 	return b.String()
@@ -625,11 +625,11 @@ func (m model) projectsView() string {
 func threadGlyph(state string) string {
 	switch state {
 	case "done":
-		return emeraldStyle.Render("●")
+		return accentStyle.Render("●")
 	case "needs you":
-		return crimsonStyle.Render("◌")
+		return alertStyle.Render("◌")
 	case "working", "planning":
-		return amberStyle.Render("◐")
+		return accentStyle.Render("◐")
 	}
 	return mutedStyle.Render("○")
 }
@@ -637,11 +637,11 @@ func threadGlyph(state string) string {
 func taskGlyph(state string) string {
 	switch state {
 	case "done":
-		return emeraldStyle.Render("●")
+		return accentStyle.Render("●")
 	case "stuck":
-		return crimsonStyle.Render("✗")
+		return alertStyle.Render("✗")
 	case "working":
-		return amberStyle.Render("◐")
+		return accentStyle.Render("◐")
 	}
 	return "○"
 }
@@ -649,11 +649,11 @@ func taskGlyph(state string) string {
 func activityGlyph(kind string) string {
 	switch kind {
 	case "done":
-		return emeraldStyle.Render("✓")
+		return accentStyle.Render("✓")
 	case "problem":
-		return crimsonStyle.Render("✗")
+		return alertStyle.Render("✗")
 	case "plan":
-		return amberStyle.Render("›")
+		return accentStyle.Render("›")
 	}
 	return mutedStyle.Render("•")
 }
@@ -661,11 +661,13 @@ func activityGlyph(kind string) string {
 func providerGlyph(state string) string {
 	switch state {
 	case "ready":
-		return emeraldStyle.Render("●")
+		return accentStyle.Render("●")
 	case "busy":
-		return amberStyle.Render("◐")
+		return accentStyle.Render("◐")
+	case "out of budget":
+		return alertStyle.Render("○")
 	}
-	return crimsonStyle.Render("○")
+	return mutedStyle.Render("○")
 }
 
 // stateWords is the quiet line under a goal that has no tasks to list. A
@@ -711,9 +713,9 @@ func budgetLine(spent, cap float64, width int) string {
 	}
 	width = max(width, 10)
 	full := min(max(int(spent/cap*float64(width)+0.5), 0), width)
-	style := amberStyle
+	style := accentStyle
 	if spent >= cap*0.9 {
-		style = crimsonStyle
+		style = alertStyle
 	}
 	return style.Render(strings.Repeat("█", full)) + mutedStyle.Render(strings.Repeat("░", width-full)) +
 		fmt.Sprintf("  $%.2f / $%.2f", spent, cap)
