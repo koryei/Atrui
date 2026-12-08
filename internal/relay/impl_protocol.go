@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"regexp"
+	"strings"
 )
 
 // The relay and the tunnel talk in small JSON messages ("frames") over one
@@ -88,6 +89,15 @@ var hopByHop = []string{"Connection", "Proxy-Connection", "Keep-Alive", "Proxy-A
 	"Proxy-Authorization", "Te", "Trailer", "Transfer-Encoding", "Upgrade"}
 
 func stripHopByHop(h http.Header) {
+	// RFC 7230 also makes every header named in Connection hop-by-hop, such as
+	// a proxy's own X-Accel-Buffering; they must not cross the tunnel.
+	for _, value := range h.Values("Connection") {
+		for _, name := range strings.Split(value, ",") {
+			if name = strings.TrimSpace(name); name != "" {
+				h.Del(name)
+			}
+		}
+	}
 	for _, name := range hopByHop {
 		h.Del(name)
 	}

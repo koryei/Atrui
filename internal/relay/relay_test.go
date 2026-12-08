@@ -394,3 +394,36 @@ func TestTheRelayServesTheAtruiLogoIconsFontsAndManifest(t *testing.T) {
 		t.Error("the share card does not point at the relay's own address")
 	}
 }
+
+// A dashboard that dies mid-stream (a crashed process, a dropped connection)
+// must still end the visitor's answer: before, the tunnel just stopped and the
+// visitor's response stayed open forever, holding a stream slot.
+func TestACutStreamStillEndsForTheVisitor(t *testing.T) {
+	r := newRig(t, relay.Options{}, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: one\n\n")
+		w.(http.Flusher).Flush()
+		// Cut the connection the way a crash would: no proper ending.
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Errorf("hijack: %v", err)
+			return
+		}
+		conn.Close()
+	}))
+	r.connect("")
+
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Get(r.relaySrv.URL + "/r/" + relay.RoomID(r.secret) + "/api/swarm/stream")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("the answer never ended: %v", err)
+	}
+	if !strings.Contains(string(body), "data: one") {
+		t.Errorf("body = %q, want the part that arrived", body)
+	}
+}

@@ -259,8 +259,14 @@ func (s *session) serve(ctx context.Context, f frame) {
 			}
 		}
 		if readErr != nil {
+			// Every way out of the loop must send a terminating frame, with a
+			// context that is not cancelled: a stream that just stops leaves
+			// the visitor's answer open forever and holds a stream slot. The
+			// upstream limit (10 min) ends every SSE stream this way.
 			if errors.Is(readErr, io.EOF) {
-				s.send(ctx, frame{ID: f.ID, Type: frameEnd})
+				s.send(context.Background(), frame{ID: f.ID, Type: frameEnd})
+			} else {
+				s.send(context.Background(), frame{ID: f.ID, Type: frameCancel, Text: "the dashboard's answer was cut off"})
 			}
 			return
 		}
