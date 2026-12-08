@@ -213,3 +213,25 @@ func TestPickGoalMatchesTheGoalTitle(t *testing.T) {
 		t.Errorf("picked %q (%q, found %v), want g2", thread, title, ok)
 	}
 }
+
+// Skip and retry must refuse a task a worker is running: the worker's own
+// write would undo them, and a retry would reset attempts mid-run.
+func TestSkipAndRetryRefuseARunningTask(t *testing.T) {
+	ticket := blackboard.Ticket{ID: "T-001", Title: "Add the cart", Role: "dev", Thread: "g1", Status: blackboard.StatusInProgress, FileScope: []string{"out.txt"}}
+	fl, f := controlFleet(t, ticket)
+	must(t, newGoalLog(f.repo).append(goalRecord{ID: "g1", Title: "billing", State: goalPlanned, Phase: phaseBuilding}))
+	ctx := context.Background()
+
+	for _, action := range []string{"skip", "retry"} {
+		msg, err := fl.Steer(ctx, "hello", action, "T-001", "Owner")
+		if err != nil {
+			t.Fatalf("%s: %v", action, err)
+		}
+		if !strings.Contains(msg, "running right now") {
+			t.Errorf("%s said %q, want a refusal", action, msg)
+		}
+		if got := ticketStatus(t, f.board, "T-001"); got != blackboard.StatusInProgress {
+			t.Errorf("after %s the task is %q, want it untouched", action, got)
+		}
+	}
+}

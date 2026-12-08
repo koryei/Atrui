@@ -180,6 +180,11 @@ func (sw *fleet) skipTask(run *projectRun, task, text string) (string, error) {
 	if !ok {
 		return "There is no task to skip right now.", nil
 	}
+	if ticket.Status == blackboard.StatusInProgress {
+		// A worker is running it: the skip would be overwritten when the
+		// worker finishes, and the person would believe it had taken.
+		return "That task is running right now. Pause the goal first, then skip it.", nil
+	}
 	if err := run.orch.board.MarkStatus(ticket.ID, blackboard.StatusBlocked, "skipped by a person"); err != nil {
 		return "", err
 	}
@@ -193,6 +198,11 @@ func (sw *fleet) retryTask(run *projectRun, task, text string) (string, error) {
 	ticket, ok := pickTask(run.orch.ticketList(), task, text)
 	if !ok {
 		return "There is no task to retry right now.", nil
+	}
+	if ticket.Status == blackboard.StatusInProgress {
+		// Resetting attempts of the run that is going on would hand it a
+		// second set while the first is still running.
+		return "That task is running right now. Pause the goal first, then retry it.", nil
 	}
 	run.orch.failures.forget(ticket.ID)
 	if err := run.orch.board.Requeue(ticket.ID, "retried by a person", true); err != nil {
