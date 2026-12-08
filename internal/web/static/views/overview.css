@@ -21,14 +21,6 @@
   display: none;
 }
 
-/* ---- the two charts ---- */
-
-.overview__charts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
-  gap: var(--space-4);
-}
-
 /* ---- the goals table ---- */
 
 .table-panel__head {

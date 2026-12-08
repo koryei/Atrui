@@ -7,7 +7,7 @@
 import { h, mount } from "../dom.js";
 import { icon } from "../icons.js";
 import { roll } from "../motion.js";
-import { delta, halves, kpiPanel, spendChart } from "./charts.js";
+import { commitsChart, delta, halves, kpiPanel, spendChart } from "./charts.js";
 
 // ---- formatting ----------------------------------------------------------
 
@@ -412,7 +412,8 @@ export function render(el, ctx) {
       ),
       hero(budget),
       kpis ? kpiStrip(kpis) : null,
-      kpis ? spendChart(kpis) : null,
+      // The hour-by-hour history lives here, the page for looking back.
+      kpis ? h("div", { class: "spend__charts" }, spendChart(kpis), commitsChart(kpis)) : null,
       h(
         "div",
         { class: "spend__grid" },

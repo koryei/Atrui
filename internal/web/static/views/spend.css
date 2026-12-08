@@ -154,6 +154,14 @@
 
 /* The 320px floor is a preference, not a rule: in a squeezed main column a
    track that cannot shrink would overflow the view. */
+/* The two day charts, side by side when there is room. */
+.spend__charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr));
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
 .spend__grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));

@@ -3,9 +3,12 @@
 // Top to bottom, in the order a person asks the questions:
 //   1. four key numbers       is it working, and what is it costing?
 //   2. what needs you         only when something is waiting on a person
-//   3. two charts             the last day, hour by hour
-//   4. the goals              every goal, with its state and progress
-//   5. recent activity        the last few things that happened
+//   3. the goals              every goal, with its state and progress
+//   4. recent activity        the last few things that happened
+//
+// The hour-by-hour history is not here: it lives on Spend, which is the page
+// for looking back. This one is for "now", and every figure on it appears
+// once (the header and the sidebar already carry the day's money).
 //
 // A goal opens in the drawer on the right (views/goals.js); nothing here
 // changes anything by itself.
@@ -13,7 +16,7 @@
 import { h, mount } from "../dom.js";
 import { icon } from "../icons.js";
 import { visibleThreads } from "../store.js";
-import { commitsChart, count, delta, halves, kpiPanel, money, spendChart } from "./charts.js";
+import { count, delta, halves, kpiPanel, money } from "./charts.js";
 import { doneCount, goalBar, goalState, slug } from "./goals.js";
 import { render as renderNeeds } from "./needs.js";
 import { render as renderFeed } from "./feed.js";
@@ -33,10 +36,6 @@ function atWork(status) {
 function keyNumbers(status) {
   const kpis = status.kpis || null;
   const split = kpis ? halves(kpis) : null;
-  const budget = status.budget || {};
-  const spent = Number(budget.spent_today_usd || 0);
-  const cap = Number(budget.daily_budget_usd || 0);
-  const waiting = (status.threads || []).filter((t) => t.needs_you).length + (status.recovery ? 1 : 0);
   const queued = (status.projects || []).reduce((sum, p) => sum + Number(p.todo || 0), 0);
   const slots = capacity(status);
   return kpiPanel("At a glance", [
@@ -57,20 +56,20 @@ function keyNumbers(status) {
       change: split && delta(split.before.commits, split.after.commits, "up"),
     },
     {
-      name: "Needs you",
-      iconName: "alert",
-      tone: waiting ? "bad" : "ok",
-      value: String(waiting),
-      note: waiting ? (waiting === 1 ? "goal waiting for an answer" : "goals waiting for an answer") : "nothing is waiting",
+      name: "Cost per commit",
+      iconName: "spend",
+      tone: "neutral",
+      value: kpis ? money(kpis.cost_per_commit_usd) : "—",
+      note: "last 24 hours",
       change: null,
     },
     {
-      name: "Spent today",
-      iconName: "spend",
-      tone: "warn",
-      value: money(spent),
-      note: cap > 0 ? `of ${money(cap)} a day` : "no daily limit",
-      change: split && delta(split.before.spent, split.after.spent, "down"),
+      name: "First pass",
+      iconName: "check",
+      tone: "ok",
+      value: kpis ? Math.round(Number(kpis.first_pass_pct || 0)) + "%" : "—",
+      note: "merged on the first try",
+      change: null,
     },
   ]);
 }
@@ -195,9 +194,6 @@ export function render(el, ctx) {
     mount(el, h("section", { class: "overview" }, h("p", { class: "table-empty" }, "Waiting for the daemon’s first picture…")));
     return;
   }
-  const kpis = status.kpis || null;
-  const charts = kpis ? [commitsChart(kpis), spendChart(kpis)].filter(Boolean) : [];
-
   // The search field keeps the keyboard and its caret across a rebuild.
   const searching = document.activeElement === searchField;
   const caret = searching ? searchField.selectionStart : null;
@@ -210,7 +206,6 @@ export function render(el, ctx) {
       h("h1", { class: "view__title" }, "Overview"),
       keyNumbers(status),
       h("div", { id: "needs-slot" }),
-      charts.length ? h("div", { class: "overview__charts" }, charts) : null,
       goalsTable(ctx),
       activityPanel(),
     ),
