@@ -136,13 +136,16 @@ function stopTimer(player) {
 // paint draws the clock, the bar and every frame the elapsed time has reached.
 // Frames are revealed in order and never taken back, except by a restart.
 function paint(player) {
+  // Whether to follow the tail is decided before the new rows are shown: after
+  // that the list is already taller, and a fast speed could look like a scroll.
+  const follow = player.playing && nearBottom(player.list);
   let fresh = false;
   while (player.revealed < player.frames.length && (player.frames[player.revealed].at_ms || 0) <= player.elapsed) {
     player.rows[player.revealed].hidden = false;
     player.revealed += 1;
     fresh = true;
   }
-  if (fresh && player.playing && nearBottom(player.list)) {
+  if (fresh && follow) {
     player.list.scrollTop = player.list.scrollHeight;
   }
 
@@ -293,7 +296,7 @@ function mountPlayer(el, data, goal, state) {
     el,
     h(
       "section",
-      { class: "replay", "aria-label": "Replay of " + title },
+      { class: "replay", "aria-label": "Replay of " + title, "data-view": "replay" },
       h(
         "header",
         { class: "replay__head" },
@@ -315,7 +318,7 @@ function mountEmpty(el, data, goal) {
     el,
     h(
       "section",
-      { class: "replay", "aria-label": "Replay of " + title },
+      { class: "replay", "aria-label": "Replay of " + title, "data-view": "replay" },
       h("h2", { class: "replay__title" }, title),
       metaLine(data && data.goal),
       h("p", { class: "replay__note dim" }, "Nothing was recorded for this build, so there is nothing to replay."),
@@ -329,7 +332,7 @@ function mountError(el, goal, err, state) {
     el,
     h(
       "section",
-      { class: "replay", "aria-label": "Replay of " + goal },
+      { class: "replay", "aria-label": "Replay of " + goal, "data-view": "replay" },
       h("p", { class: "replay__error", role: "alert" }, sentence),
       h("button", { class: "btn", type: "button", onclick: () => load(el, goal, state) }, "Try again"),
     ),
@@ -346,7 +349,7 @@ function wanted(goal, el, state) {
 }
 
 function load(el, goal, state) {
-  mount(el, h("p", { class: "replay__note dim", role: "status" }, "Reading the build…"));
+  mount(el, h("p", { class: "replay__note dim", role: "status", "data-view": "replay" }, "Reading the build…"));
   api
     .replay(goal)
     .then((data) => {
@@ -387,7 +390,10 @@ export function render(el, ctx) {
     shown = { goal: "", el: null };
     return;
   }
-  if (shown.el === el && shown.goal === inspector.goal && el.firstChild) return;
+  // Another view may have taken the inspector without this one being called,
+  // so the content itself must still be a replay (or its loading note) before
+  // it is left alone - otherwise a frame during loading starts a second load.
+  if (shown.el === el && shown.goal === inspector.goal && el.querySelector('[data-view="replay"]')) return;
   stopShown();
   shown = { goal: inspector.goal, el };
   load(el, inspector.goal, ctx.state);
