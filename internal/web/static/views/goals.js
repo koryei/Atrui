@@ -65,7 +65,7 @@ function progressLine(goal) {
   for (const task of tasks) counts[task.state] = (counts[task.state] || 0) + 1;
   const parts = [];
   if (goal.wave) parts.push("Wave " + goal.wave);
-  parts.push(`${counts.done} of ${tasks.length} tasks done`);
+  parts.push(`${counts.done} of ${tasks.length} ${tasks.length === 1 ? "task" : "tasks"} done`);
   if (counts.working) parts.push(`${counts.working} working`);
   if (counts.stuck) parts.push(`${counts.stuck} stuck`);
   return parts.join(" · ");
