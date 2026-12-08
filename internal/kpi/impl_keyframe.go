@@ -106,7 +106,17 @@ func clipText(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	s = s[:n]
+	// The ellipsis is inside the limit, not on top of it.
+	room := n - len("…")
+	if room <= 0 {
+		room = n
+		s = s[:room]
+		for !utf8.ValidString(s) && len(s) > 0 {
+			s = s[:len(s)-1]
+		}
+		return s
+	}
+	s = s[:room]
 	for !utf8.ValidString(s) && len(s) > 0 {
 		s = s[:len(s)-1]
 	}
