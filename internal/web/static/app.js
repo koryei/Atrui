@@ -166,7 +166,8 @@ function updateHeader() {
   const projects = status.projects || [];
   mount(document.getElementById("conn-slot"), connectionPill());
   mount(document.getElementById("people-slot"), peoplePill());
-  document.getElementById("signout-slot").hidden = store.state.auth.loginOff;
+  // Signing out is only offered to someone who is in.
+  document.getElementById("signout-slot").hidden = store.state.auth.loginOff || store.state.auth.loginRequired;
   document.getElementById("spend-slot").textContent = `${money(budget.spent_today_usd)} of ${money(budget.daily_budget_usd)}`;
   const key = projects.map((p) => p.name).join("\u0000");
   if (key !== projectKey) {
@@ -350,9 +351,47 @@ function announceNeeds() {
   else if (!needId && !recoveryId) announcer.textContent = "";
 }
 
-// last is a snapshot of the values a region was last drawn from. It must copy
-// them, not keep the store's object: the store mutates that object in place, so
-// comparing against it would always say "nothing changed".
+// focusKey names the controls that can be found again after a region is
+// rebuilt. The rail restores its own focus; this is for #main and #inspector,
+// whose contents are replaced whole on every stream frame.
+function focusKey(el) {
+  if (!el || el === document.body) return null;
+  return {
+    id: el.id || "",
+    need: el.getAttribute("data-need-choice") || "",
+    action: el.getAttribute("data-action") || "",
+    goal: el.getAttribute("data-goal") || "",
+  };
+}
+
+function findFocusTarget(root, key) {
+  let target = key.id ? document.getElementById(key.id) : null;
+  if (target && !root.contains(target)) target = null;
+  if (!target && key.need) target = root.querySelector(`[data-need-choice="${key.need}"]`);
+  if (!target && key.action && key.goal) target = root.querySelector(`[data-action="${key.action}"][data-goal="${key.goal}"]`);
+  return target;
+}
+
+// keepFocus runs update and puts the keyboard back where it was, by identity
+// rather than by node: the old node is gone once the region is rebuilt, but the
+// control it stood for is usually there again.
+function keepFocus(root, update) {
+  const active = document.activeElement;
+  const inside = active && root.contains(active);
+  const key = inside ? focusKey(active) : null;
+  const start = inside && "selectionStart" in active ? active.selectionStart : null;
+  const end = inside && "selectionEnd" in active ? active.selectionEnd : null;
+  update();
+  if (!key) return;
+  const target = findFocusTarget(root, key);
+  if (!target) return;
+  target.focus();
+  if (start !== null && end !== null && "setSelectionRange" in target) target.setSelectionRange(start, end);
+}
+
+// last is a snapshot of the values a region was last drawn from, so a region is
+// redrawn only when its input really changed (the store replaces a value, it
+// never mutates one in place).
 let last = { status: undefined, auth: undefined, inspector: undefined, project: undefined, goal: undefined };
 let lastRoute = "";
 
@@ -370,8 +409,8 @@ function render() {
     updateHeader();
     applyLogin();
     if (statusChanged || selectionChanged) rail();
-    if (statusChanged || authChanged || routeChanged) main();
-    if (inspectorChanged || statusChanged) inspector();
+    if (statusChanged || authChanged || routeChanged) keepFocus(els.main, main);
+    if (inspectorChanged || statusChanged) keepFocus(els.inspector, inspector);
     // The composer never re-creates its field, so it is safe to update it on
     // every change; it is what notices a new conversation turn.
     renderComposer(els.composer, ctx());
