@@ -195,113 +195,6 @@
   color: var(--muted);
 }
 
-/* ---- providers --------------------------------------------------------- */
-
-.spend-providers {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--space-2);
-}
-
-.spend-provider {
-  display: grid;
-  gap: 4px;
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--hairline);
-}
-
-.spend-provider:first-child {
-  padding-top: 0;
-  border-top: 0;
-}
-
-.spend-provider__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
-
-.spend-provider__name {
-  font-weight: 600;
-}
-
-.spend-provider__detail {
-  font-size: 12px;
-}
-
-.spend-provider__active {
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.spend-provider__money {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  flex-wrap: wrap;
-  font-size: 13px;
-}
-
-.spend-provider__cap {
-  font-size: 12px;
-}
-
-.spend-provider__held {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-/* ---- the last 24 hours ------------------------------------------------ */
-
-/* Four figures in one panel, divided by hairlines rather than boxed one by
-   one: boxes inside a box read as clutter, rules read as a row. */
-.spend-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
-  margin-bottom: var(--space-3);
-  padding: 0;
-  /* clip, not hidden: it rounds the corners without making this a scroll
-     box, which a flex column would then squash to nothing. */
-  overflow: clip;
-}
-
-/* Each figure's rules sit one pixel out, on top of the panel's own border in
-   the same colour, so a figure that starts a row or a column shows no extra
-   line, however the four wrap. */
-.spend-figure {
-  margin: -1px 0 0 -1px;
-  padding: var(--space-3) var(--space-4);
-  border-top: 1px solid var(--hairline);
-  border-left: 1px solid var(--hairline);
-}
-
-.spend-figure__label {
-  margin: 0;
-  font: 400 12px/1.4 var(--mono);
-  color: var(--muted);
-}
-
-.spend-figure__value {
-  margin: 6px 0 2px;
-  font: 600 26px/1.1 var(--sans);
-  letter-spacing: -0.01em;
-  white-space: nowrap;
-}
-
-.spend-figure__note {
-  margin: 0;
-  font-size: 12px;
-  color: var(--dim);
-}
-
 .spend-section__lead {
   margin: 0;
   font-size: 15px;
@@ -335,11 +228,11 @@
   background: var(--muted);
 }
 
-.spend-provider .cells {
+.accounts .cells {
   height: 10px;
 }
 
-.spend-provider .cells__cell--spent {
+.accounts .cells__cell--spent {
   background: var(--amber);
 }
 
@@ -517,5 +410,366 @@
 
   .budget-row__field {
     width: 100%;
+  }
+}
+
+/* ---- the KPI strip ---------------------------------------------------------
+
+   Four tiles in one panel, divided by hairlines. Each figure is set in the
+   pixel face, the way a terminal readout would show it. */
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  margin-bottom: var(--space-3);
+  padding: 0;
+  /* clip, not hidden: rounds the corners without making a scroll box. */
+  overflow: clip;
+}
+
+/* The rules sit one pixel out, over the panel's own border, so a tile that
+   starts a row or a column shows no doubled line however the four wrap. */
+.kpi {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: -1px 0 0 -1px;
+  padding: var(--space-4);
+  border-top: 1px solid var(--hairline);
+  border-left: 1px solid var(--hairline);
+}
+
+.kpi__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.kpi__chip {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  color: var(--muted);
+}
+
+.kpi__chip--ok {
+  color: var(--emerald);
+}
+
+.kpi__chip--cyan {
+  color: var(--cyan);
+}
+
+.kpi__chip--bad {
+  color: var(--crimson);
+}
+
+.kpi__chip--warn {
+  color: var(--amber);
+}
+
+.kpi__value {
+  margin: 0;
+  font-family: var(--pixel);
+  font-size: 32px;
+  font-weight: 400;
+  line-height: 1.1;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.kpi__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px var(--space-2);
+  margin: 0;
+  font-size: 12px;
+  color: var(--dim);
+}
+
+.kpi__delta {
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.kpi__delta--good {
+  color: var(--emerald);
+}
+
+.kpi__delta--bad {
+  color: var(--crimson);
+}
+
+/* ---- the dot-matrix chart -------------------------------------------------- */
+
+.chart__legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.chart__legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chart__body {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.chart__scale {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  /* The scale spans the field, not the marks under it. */
+  height: 160px;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1;
+  color: var(--dim);
+  text-align: right;
+}
+
+.chart__plot {
+  position: relative;
+}
+
+.dots {
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  gap: 3px;
+  height: 160px;
+}
+
+.dots__col {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: space-between;
+  align-items: center;
+  transition-property: opacity;
+  transition-duration: 150ms;
+}
+
+/* Pointing at an hour dims the others, so its column stands out. */
+@media (hover: hover) {
+  .dots:hover .dots__col:not(:hover) {
+    opacity: 0.4;
+  }
+}
+
+.dots__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  background: #1C1C22;
+}
+
+.dots__dot--on {
+  background: var(--amber);
+}
+
+/* The outline over the lit tops. pointer-events: none keeps every column's
+   hover title reachable through it. */
+.dots__line {
+  position: absolute;
+  inset: 0 0 auto;
+  width: 100%;
+  height: 160px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.dots__line polyline {
+  fill: none;
+  stroke: var(--amber);
+  stroke-width: 1.5px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.7;
+}
+
+.dots__marks {
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  gap: 3px;
+  height: 14px;
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--hairline);
+  box-sizing: content-box;
+}
+
+.dots__mark {
+  display: flex;
+  justify-content: center;
+  gap: 2px;
+}
+
+.dots__pip {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+}
+
+.dots__pip--ok {
+  background: var(--emerald);
+}
+
+.dots__pip--bad {
+  background: var(--crimson);
+}
+
+.dots__pip--warn {
+  background: var(--amber);
+}
+
+.chart__axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: var(--space-2);
+  /* Lines up with the plot, past the scale's column. */
+  padding-left: 52px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--dim);
+}
+
+@media (max-width: 520px) {
+  .dots,
+  .dots__marks {
+    gap: 1px;
+  }
+
+  .dots__dot,
+  .dots__pip {
+    width: 4px;
+    height: 4px;
+  }
+}
+
+/* ---- the accounts table ----------------------------------------------------- */
+
+.accounts__wrap {
+  overflow-x: auto;
+}
+
+.accounts {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.accounts thead th {
+  padding: 0 var(--space-3) var(--space-2) 0;
+  border-bottom: 1px solid var(--hairline);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--dim);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.accounts__row > * {
+  padding: var(--space-3) var(--space-3) var(--space-3) 0;
+  border-bottom: 1px solid var(--hairline);
+  vertical-align: middle;
+  text-align: left;
+}
+
+.accounts__row:last-child > * {
+  border-bottom: 0;
+}
+
+.accounts__name {
+  font-weight: 500;
+  color: var(--text);
+}
+
+.accounts__detail {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--dim);
+}
+
+.accounts__active {
+  font-family: var(--mono);
+  color: var(--muted);
+}
+
+.accounts__meter {
+  width: 40%;
+  min-width: 140px;
+}
+
+.accounts__money {
+  font-family: var(--mono);
+  white-space: nowrap;
+}
+
+.accounts__cap {
+  color: var(--dim);
+}
+
+.accounts__held {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* On a phone the table becomes one card per account: name and state on the
+   first line, the meter and the money under them. */
+@media (max-width: 640px) {
+  .accounts thead {
+    display: none;
+  }
+
+  .accounts,
+  .accounts tbody {
+    display: block;
+  }
+
+  .accounts__row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3) 0;
+    border-bottom: 1px solid var(--hairline);
+  }
+
+  .accounts__row:last-child {
+    border-bottom: 0;
+  }
+
+  .accounts__row > * {
+    padding: 0;
+    border: 0;
+  }
+
+  .accounts__active {
+    display: none;
+  }
+
+  .accounts__meter {
+    grid-column: 1 / -1;
+    width: auto;
+    min-width: 0;
   }
 }
