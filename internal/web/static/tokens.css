@@ -51,6 +51,9 @@
   --alert: #F4736F;
   --alert-soft: #3B2020;
 
+  /* The words that sit on a filled accent (a primary button). */
+  --on-accent: #0B120D;
+
   /* Old names, kept for one commit so nothing breaks while the views move
      over. They are removed once nothing uses them. */
   --obsidian: var(--ground);
@@ -66,8 +69,9 @@
   --pixel: "Departure Mono", "JetBrains Mono", ui-monospace, monospace;
   /* Shape and spacing steps. */
   --radius: 10px;
+  --radius-panel: 14px;
   --radius-pill: 999px;
-  --radius-chip: 6px;
+  --radius-chip: 8px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
