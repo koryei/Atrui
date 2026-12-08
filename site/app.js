@@ -10,6 +10,93 @@
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   /* ---------------------------------------------------------------------
+     The headline arrives word by word
+     --------------------------------------------------------------------- */
+
+  /* Each word is wrapped in its own span so it can rise a beat after the one
+     before it. The text and its reading order stay exactly the same; only the
+     timing changes. With reduced motion the headline is left as it is. */
+  const headline = $("#headline");
+  if (headline && !reduceMotion) {
+    let index = 0;
+    const walker = document.createTreeWalker(headline, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach((node) => {
+      const parts = node.textContent.split(/(\s+)/);
+      const pieces = parts.map((part) => {
+        if (!part || /^\s+$/.test(part)) return document.createTextNode(part);
+        const word = document.createElement("span");
+        word.className = "w";
+        word.style.setProperty("--i", String(index++));
+        word.textContent = part;
+        return word;
+      });
+      node.replaceWith(...pieces);
+    });
+    headline.classList.add("is-split");
+  }
+
+  /* ---------------------------------------------------------------------
+     Rolling figures
+     --------------------------------------------------------------------- */
+
+  /* setFigure shows text in an element whose digits roll, like a mechanical
+     counter, from the old value to the new one. The reels are kept between
+     calls, so a CSS transition carries each digit to its place; only digits
+     that changed move. A screen reader reads the plain text (aria-label).
+     With reduced motion, or when the shape of the text changes (00:59 to
+     01:00 keeps its shape; $9 to $10 does not), the text is simply set.
+     width pads a count with leading zeros that are drawn blank, so 0 can
+     roll up to 41 without the figure changing shape. */
+  function setFigure(el, text, width = 0) {
+    if (!el) return;
+    const shown = String(text);
+    const value = shown.padStart(width, "0");
+    const reels = el.querySelectorAll(".reel");
+    const shape = value.replace(/[0-9]/g, "0");
+    if (reduceMotion) {
+      el.textContent = shown;
+      return;
+    }
+    if (el.dataset.shape !== shape || !reels.length) {
+      el.dataset.shape = shape;
+      el.replaceChildren();
+      el.setAttribute("aria-label", shown);
+      for (const ch of value) {
+        if (!/[0-9]/.test(ch)) {
+          const plain = document.createElement("span");
+          plain.setAttribute("aria-hidden", "true");
+          plain.textContent = ch;
+          el.appendChild(plain);
+          continue;
+        }
+        const col = document.createElement("span");
+        col.className = "reel-col";
+        col.setAttribute("aria-hidden", "true");
+        const reel = document.createElement("span");
+        reel.className = "reel";
+        reel.textContent = "0123456789";
+        reel.style.transform = "translateY(" + -Number(ch) * 10 + "%)";
+        col.appendChild(reel);
+        el.appendChild(col);
+      }
+      blankLeadingZeros(el, value.length - shown.length);
+      return;
+    }
+    el.setAttribute("aria-label", shown);
+    let i = 0;
+    for (const ch of value) {
+      if (/[0-9]/.test(ch)) reels[i++].style.transform = "translateY(" + -Number(ch) * 10 + "%)";
+    }
+    blankLeadingZeros(el, value.length - shown.length);
+  }
+
+  function blankLeadingZeros(el, count) {
+    el.querySelectorAll(".reel-col").forEach((col, i) => col.classList.toggle("is-blank", i < count));
+  }
+
+  /* ---------------------------------------------------------------------
      Copy the install command
      --------------------------------------------------------------------- */
 
@@ -407,9 +494,9 @@
     setAgent("orch", "idle", "waiting for a goal");
     setAgent("dev", "idle", "idle");
     setAgent("qa", "idle", "idle");
-    if (clock) clock.textContent = "00:32";
-    if (statCost) statCost.textContent = "$0.00";
-    if (statTests) statTests.textContent = "0";
+    setFigure(clock, "00:32");
+    setFigure(statCost, "$0.00");
+    setFigure(statTests, "0", 2);
   }
 
   function finishScene2() {
@@ -424,9 +511,9 @@
     logAgent("qa", "PASS 41 tests");
     Object.keys(agents).forEach((key) => setAgentBar(key, 100));
     MESSAGES.forEach(addMessage);
-    if (clock) clock.textContent = "00:42";
-    if (statCost) statCost.textContent = "$0.42";
-    if (statTests) statTests.textContent = "41";
+    setFigure(clock, "00:42");
+    setFigure(statCost, "$0.42");
+    setFigure(statTests, "41", 2);
   }
 
   function playScene2() {
@@ -438,7 +525,7 @@
 
     for (let second = 1; second <= 10; second += 1) {
       at(second * 1000, () => {
-        if (clock) clock.textContent = "00:" + String(32 + second).padStart(2, "0");
+        setFigure(clock, "00:" + String(32 + second).padStart(2, "0"));
       });
     }
 
@@ -475,7 +562,7 @@
       setAgent("qa", "active", "41 tests green");
       logAgent("qa", "PASS 41 tests");
       setAgentBar("qa", 100);
-      if (statTests) statTests.textContent = "41";
+      setFigure(statTests, "41", 2);
       addMessage(MESSAGES[5]);
     });
     at(5400, () => {
@@ -487,7 +574,7 @@
     at(6200, () => {
       setAgent("dev", "done", "committed · +214 −38");
       setAgentBar("dev", 100);
-      if (statCost) statCost.textContent = "$0.42";
+      setFigure(statCost, "$0.42");
     });
     at(6800, () => setAgent("qa", "done", "41 tests · 0 failures"));
     at(7400, () => {
