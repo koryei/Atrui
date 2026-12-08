@@ -178,6 +178,23 @@ func (d *demoSite) Say(_ context.Context, project, text, by string) (web.SayResu
 	}, nil
 }
 
+// Talk answers in the demo and never "starts" anything: a request for code
+// gets the same note the real orchestrator gives.
+func (d *demoSite) Talk(_ context.Context, project, text, by string) (web.SayResult, error) {
+	if looksLikeAQuestion(text) {
+		return web.SayResult{Answer: demoReply(text), Handled: true}, nil
+	}
+	return web.SayResult{Answer: talkNotBuild, Handled: true}, nil
+}
+
+// Build "starts" the line as a goal, in the real orchestrator's words.
+func (d *demoSite) Build(_ context.Context, project, text, by string) (web.SayResult, error) {
+	return web.SayResult{
+		Answer: "Planning “" + goalTitle(text) + "”. Watch it in the rail.",
+		GoalID: demoNewGoalID,
+	}, nil
+}
+
 // looksLikeAQuestion reads the line the way a person would: a question mark,
 // or a first word that only starts a question. Anything else is a request to
 // build, which is what the prompt bar is mostly for.
