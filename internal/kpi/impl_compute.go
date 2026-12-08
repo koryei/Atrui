@@ -41,6 +41,7 @@ func compute(events []bus.Event, now time.Time) Scorecard {
 			window = append(window, ev)
 		}
 	}
+	sc.Hours = hourly(window, now)
 	sc.Money, sc.MoneyByProject = splitMoney(window)
 	sc.StageSeconds, sc.TimedAttempts = averageStages(window, now.Add(-Window), now)
 
@@ -71,4 +72,31 @@ func number(v any) float64 {
 		return float64(n)
 	}
 	return 0
+}
+
+// hourly splits the window into hours ending with the one now running, and
+// counts the merges, failed attempts and settled spending in each. Hours are
+// whole clock hours, so a chart's columns line up with the times people see.
+func hourly(window []bus.Event, now time.Time) []Hour {
+	n := int(Window / time.Hour)
+	last := now.Truncate(time.Hour)
+	hours := make([]Hour, n)
+	for i := range hours {
+		hours[i].Start = last.Add(-time.Duration(n-1-i) * time.Hour)
+	}
+	for _, ev := range window {
+		i := n - 1 - int(last.Sub(ev.At.Truncate(time.Hour))/time.Hour)
+		if i < 0 || i >= n {
+			continue
+		}
+		switch ev.Type {
+		case bus.EventTicketMerged:
+			hours[i].Commits++
+		case bus.EventTicketFailed:
+			hours[i].Failed++
+		case bus.EventRunUsage:
+			hours[i].SpentUSD += number(ev.Data["cost_usd"])
+		}
+	}
+	return hours
 }
