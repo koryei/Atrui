@@ -245,7 +245,10 @@ function workerNode(node, pick) {
   const roleClass = ["dev", "design", "qa"].includes(role) ? role : "other";
   const model = cut(agent.model || "model", 16);
   const badgeWidth = Math.max(28, Math.min(node.w - 52, model.length * 6.6 + 14));
-  const file = lastFile(agent) || agent.step || "";
+  // A path is cut from the front (its end tells files apart); a step is a
+  // sentence, so it is cut from the back.
+  const filePath = lastFile(agent);
+  const file = filePath ? tail(filePath, 29) : cut(agent.step || "", 29);
   const sub = cut(
     [agent.role, STATE_WORDS[agent.state] || agent.state, elapsed(agent), money(agent.cost_usd)].filter(Boolean).join(" · "),
     32,
@@ -271,7 +274,7 @@ function workerNode(node, pick) {
     svg("text", { class: "topo-node__name", x: node.x + 32, y: node.y + 24, text: cut(agent.name || "Worker", 14) }),
     svg("rect", { class: "topo-node__badge-bg", x: node.x + node.w - 14 - badgeWidth, y: node.y + 9, width: badgeWidth, height: 20, rx: 10 }),
     svg("text", { class: "topo-node__badge", x: node.x + node.w - 14 - badgeWidth / 2, y: node.y + 23, "text-anchor": "middle", text: model }),
-    svg("text", { class: "topo-node__file", x: node.x + 14, y: node.y + 46, text: file ? tail(file, 29) : "" }),
+    svg("text", { class: "topo-node__file", x: node.x + 14, y: node.y + 46, text: file }),
     svg("text", { class: "topo-node__sub num", x: node.x + 14, y: node.y + 65, text: sub }),
   );
   group.addEventListener("click", () => pick(agent.id));
