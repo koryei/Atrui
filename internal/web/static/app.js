@@ -7,6 +7,7 @@ import { icon } from "./icons.js";
 import { store, addTurn } from "./store.js";
 import * as api from "./api.js";
 import { render as renderGoals } from "./views/goals.js";
+import { render as renderPulse } from "./views/pulse.js";
 import { render as renderFeed } from "./views/feed.js";
 import { render as renderNeeds, newestNeeding } from "./views/needs.js";
 import { render as renderComposer } from "./views/composer.js";
@@ -232,6 +233,11 @@ function inspector() {
   const view = store.state.inspector;
   if (view && view.kind === "replay") {
     renderReplay(els.inspector, ctx());
+    return;
+  }
+  // With nothing open the inspector is the swarm's pulse, not an empty panel.
+  if (!view) {
+    renderPulse(els.inspector, ctx());
     return;
   }
   renderDiff(els.inspector, ctx());
