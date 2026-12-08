@@ -6,8 +6,10 @@
 .rail__search {
   flex: none;
   /* The field's own width is 100%, so margins on top of that overflowed the
-     rail by their sum; here the margins are the only width it takes. */
-  width: auto;
+     rail by their sum. An input with width: auto takes its own intrinsic
+     size rather than stretching, so the width is the rail less the margins. */
+  box-sizing: border-box;
+  width: calc(100% - 2 * var(--space-2));
   margin: var(--space-2) var(--space-2) 0;
 }
 

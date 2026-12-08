@@ -1,11 +1,11 @@
 /* The swarm view: the topology map, the agent cards and the handoff feed.
    Colours come only from tokens.css; state always carries a symbol or a word. */
 
+/* Like every view, the swarm grows with its content and the page column
+   scrolls; nothing inside it is a second scroll box. */
 .swarm {
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
   gap: var(--space-3);
-  height: 100%;
   min-height: 0;
 }
 
@@ -24,10 +24,6 @@
 
 .swarm__map {
   padding: var(--space-2);
-  overflow: auto;
-  max-height: 42vh;
-  scrollbar-width: thin;
-  scrollbar-color: var(--hairline) transparent;
 }
 
 /* The 280px floor keeps the labels legible, but never at the price of a
@@ -300,9 +296,6 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  /* A busy agent card can be taller than the row; it scrolls inside the
-     panel instead of being cut at its edge. */
-  overflow: auto;
   padding: var(--space-3);
 }
 
@@ -548,21 +541,8 @@
     height: auto;
   }
 
-  .swarm__map {
-    max-height: 46vh;
-  }
-
   .swarm__columns {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .swarm__agent-list {
-    max-height: 46vh;
-    overflow: auto;
-  }
-
-  .swarm-collab__list {
-    max-height: 36vh;
-    overflow: auto;
-  }
 }

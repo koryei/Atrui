@@ -1,13 +1,11 @@
 /* The spend view and the budget settings. Only Obsidian Forge tokens are
    used; every changing number sits in .num for tabular figures. */
 
+/* The page column (#main) is the one thing that scrolls; a view never
+   scrolls inside it, so the wheel and the scrollbar always mean the page. */
 .spend,
 .settings {
-  height: 100%;
   min-height: 0;
-  overflow: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--hairline) transparent;
 }
 
 .spend {
