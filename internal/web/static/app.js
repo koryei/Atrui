@@ -271,7 +271,13 @@ const actions = {
   rollback: (goal) => reply(api.rollback(goal)),
   steer: (goal, action, task) => reply(api.steer(goal, action, task)),
   recover: (goal, choice) => reply(api.recover(goal, choice)),
-  setBudget: (project, usd) => reply(api.setBudget(project, usd)),
+  // The budget view shows a failure beside the field it belongs to, so this
+  // one does not also toast: it lets the error through to its caller.
+  setBudget: (project, usd) =>
+    api.setBudget(project, usd).then((result) => {
+      if (result && result.message) addTurn("atrui", result.message);
+      return result;
+    }),
 
   selectGoal: (goal) => store.set({ selectedGoal: goal }),
   selectProject: (name) => store.set({ selectedProject: name }),
