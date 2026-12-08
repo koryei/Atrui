@@ -68,8 +68,47 @@
   cursor: pointer;
 }
 
-.btn:hover {
-  border-color: var(--muted);
+@media (hover: hover) {
+  .btn:hover {
+    border-color: var(--muted);
+  }
+}
+
+/* A press gives way a little, so a tap is felt before anything answers. */
+.btn {
+  transition-property: scale, border-color, background-color;
+  transition-duration: 150ms;
+  transition-timing-function: ease-out;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .btn:not(:disabled):active {
+    scale: 0.96;
+  }
+}
+
+/* A rolling figure: each digit is a reel of 0 to 9 seen through a window one
+   line tall. The reel's height is ten lines, so each step is 10% of it. */
+.roll {
+  display: inline-flex;
+  white-space: pre;
+}
+
+.roll__col {
+  display: inline-block;
+  height: 1lh;
+  overflow: hidden;
+  vertical-align: bottom;
+}
+
+.roll__reel {
+  display: flex;
+  flex-direction: column;
+}
+
+.roll__reel > span {
+  height: 1lh;
 }
 
 .btn:disabled {
@@ -288,7 +327,33 @@
 
 .tab--on {
   color: var(--amber);
+}
+
+/* The tab marker: one tinted block behind the current tab that glides to the
+   next one. The tabs sit above it. Before the script places it (or without
+   it), the current tab keeps its own tint. */
+.tabs {
+  position: relative;
+  display: inline-flex;
+}
+
+.tabs .tab {
+  position: relative;
+  z-index: 1;
+}
+
+.tabs:not(:has(.tabs__marker)) .tab--on {
   background: rgba(245, 158, 11, 0.1);
+}
+
+.tabs__marker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: var(--radius-chip);
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.18);
+  pointer-events: none;
 }
 
 .header__spacer {

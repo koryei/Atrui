@@ -224,6 +224,9 @@ function syncSend(parts) {
   parts.sendButton.disabled = parts.busy;
   parts.sendButton.textContent = parts.busy ? "Thinking…" : "Send";
   parts.sendButton.setAttribute("aria-busy", parts.busy ? "true" : "false");
+  // The prompt bar's border carries a travelling light while Atrui reads the
+  // line, so the wait is visible where the eye already is.
+  parts.input.parentElement?.classList.toggle("composer__row--busy", parts.busy);
 }
 
 // send hands the line to the shell. The answer comes back as a conversation

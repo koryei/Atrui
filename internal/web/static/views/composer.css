@@ -124,9 +124,77 @@
 
 /* The field takes the room the button leaves, so a long line wraps instead
    of pushing the button off a phone screen. */
+/* The bar is one bordered box holding the field and the button, the way a
+   message box reads, rather than a field and a button side by side. */
+.composer__row {
+  position: relative;
+  align-items: flex-end;
+  padding: 5px;
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  background: var(--panel);
+  transition-property: border-color;
+  transition-duration: 150ms;
+}
+
+.composer__row:focus-within {
+  border-color: var(--amber);
+}
+
 .composer__row .composer__input {
   flex: 1 1 auto;
   min-width: 0;
+  padding: 7px 9px;
+  border: 0;
+  background: transparent;
+}
+
+/* The field's own ring would sit inside the bar's; the bar shows focus. */
+.composer__row .composer__input:focus-visible {
+  outline: none;
+}
+
+/* Inner radius = outer radius minus the 5px inset and the 1px border. */
+.composer__row .composer__send {
+  border-radius: 8px;
+}
+
+/* While Atrui reads the line, a short amber arc travels round the border.
+   A conic fill masked down to the 1px ring: no glow, just the line itself
+   moving. Without motion it is a still amber border. */
+@property --trace {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.composer__row--busy::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  padding: 1px;
+  border-radius: inherit;
+  background: conic-gradient(from var(--trace), transparent 0 70%, var(--amber) 88%, transparent 100%);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .composer__row--busy::before {
+    animation: composer-trace 1.6s linear infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer__row--busy::before {
+    background: var(--amber);
+  }
+}
+
+@keyframes composer-trace {
+  to {
+    --trace: 360deg;
+  }
 }
 
 /* A fixed width keeps the row still while the label changes to "Thinking…". */

@@ -4,6 +4,7 @@
 // a person is typing).
 import { h, mount, preserveFocus } from "./dom.js";
 import { icon } from "./icons.js";
+import { enter, glideTabs, roll } from "./motion.js";
 import { store, addTurn } from "./store.js";
 import * as api from "./api.js";
 import { render as renderGoals } from "./views/goals.js";
@@ -135,7 +136,14 @@ function buildHeader() {
     h("span", { id: "spend-slot", class: "num muted", title: "Spent today, of the daily limit" }),
     h("button", { id: "signout-slot", class: "btn", type: "button", onclick: () => actions.logout() }, "Sign out"),
   );
-  mount(document.getElementById("tabs-slot"), tabs());
+  mountTabs();
+}
+
+// mountTabs draws the tab row and glides its marker to the current tab.
+function mountTabs() {
+  const nav = tabs();
+  mount(document.getElementById("tabs-slot"), nav);
+  glideTabs(nav);
 }
 
 // toggleSheet opens one of the two narrow-screen sheets and closes the other.
@@ -188,7 +196,7 @@ function updateHeader() {
   mount(document.getElementById("people-slot"), peoplePill());
   // Signing out is only offered to someone who is in.
   document.getElementById("signout-slot").hidden = store.state.auth.loginOff || store.state.auth.loginRequired;
-  document.getElementById("spend-slot").textContent = `${money(budget.spent_today_usd)} of ${money(budget.daily_budget_usd)}`;
+  mount(document.getElementById("spend-slot"), roll(`${money(budget.spent_today_usd)} of ${money(budget.daily_budget_usd)}`, "header-spend"));
   const key = projects.map((p) => p.name).join("\u0000");
   if (key !== projectKey) {
     projectKey = key;
@@ -436,6 +444,15 @@ function keepFocus(root, update) {
 // never mutates one in place).
 let last = { status: undefined, auth: undefined, inspector: undefined, project: undefined, goal: undefined };
 let lastRoute = "";
+let hadPicture = false;
+
+// viewParts is what a view is made of, for its entrance: the children of its
+// one root section, or the region's own children when it has several.
+function viewParts(region) {
+  const kids = Array.from(region.children);
+  if (kids.length === 1 && kids[0].children.length > 1) return Array.from(kids[0].children);
+  return kids;
+}
 
 function render() {
   const s = store.state;
@@ -453,6 +470,15 @@ function render() {
     if (statusChanged || selectionChanged) rail();
     if (statusChanged || authChanged || routeChanged) keepFocus(els.main, main);
     if (inspectorChanged || statusChanged) keepFocus(els.inspector, inspector);
+    // A view comes in part by part when it is first shown: on a route change,
+    // and once when the daemon's first picture arrives. Stream frames do not.
+    const firstPicture = statusChanged && !hadPicture && !!s.status;
+    if (firstPicture) hadPicture = true;
+    if (routeChanged || firstPicture) enter(viewParts(els.main));
+    if (firstPicture) {
+      enter(viewParts(els.inspector));
+      enter(els.rail.querySelectorAll(".goal"));
+    }
     // The composer never re-creates its field, so it is safe to update it on
     // every change; it is what notices a new conversation turn.
     renderComposer(els.composer, ctx());
@@ -508,7 +534,7 @@ function updateToast() {
 }
 
 window.addEventListener("hashchange", () => {
-  mount(document.getElementById("tabs-slot"), tabs());
+  mountTabs();
   render();
 });
 

@@ -12,6 +12,7 @@
 // Nothing here builds HTML from a string: every node comes from h(), so text
 // from the daemon is always a text node.
 
+import { arrive } from "../motion.js";
 import { h, mount } from "../dom.js";
 
 // The symbol and the word that carry a line's state. Colour repeats the
@@ -282,6 +283,7 @@ export function render(el, ctx) {
     mount(el, h("p", { class: "feed__empty muted" }, "Quiet for now."));
     return;
   }
+  const rows = collapseActivity(activity).map((row) => ({ key: rowKey(row), el: rowNode(row, ctx) }));
   mount(
     el,
     h(
@@ -290,8 +292,10 @@ export function render(el, ctx) {
       h(
         "ol",
         { class: "feed__rows" },
-        collapseActivity(activity).map((row) => rowNode(row, ctx))
+        rows.map((row) => row.el)
       )
     )
   );
+  // A line that was not there a moment ago eases in; the rest stay still.
+  arrive("feed", rows);
 }
