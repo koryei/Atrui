@@ -98,12 +98,12 @@ func (r *ticketRun) runOnAccount(ctx context.Context) bool {
 	for failovers := 0; ; {
 		limits, tripped := r.limitsLeft()
 		if tripped != "" {
-			r.stopRunaway(tripped)
+			r.stopRunaway(ctx, tripped)
 			return false
 		}
 		req, err := r.accountRequest(limits)
 		if err != nil {
-			r.fail(err)
+			r.fail(ctx, err)
 			return false
 		}
 
@@ -122,7 +122,7 @@ func (r *ticketRun) runOnAccount(ctx context.Context) bool {
 			r.requeue("interrupted by shutdown")
 			return false
 		case err != nil:
-			r.fail(fmt.Errorf("the agent could not run: %w", err))
+			r.fail(ctx, fmt.Errorf("the agent could not run: %w", err))
 			return false
 		case res.Success:
 			o.outages.recovered(r.lease.Account.ID)
@@ -132,14 +132,14 @@ func (r *ticketRun) runOnAccount(ctx context.Context) bool {
 				t.ID, r.holder(), r.turns, res.Usage.PromptTokens, res.Usage.CompletionTokens, r.spent, shorten(firstLine(res.Summary), 600))
 			return true
 		case res.Tripped != "":
-			r.stopRunaway(res.Tripped)
+			r.stopRunaway(ctx, res.Tripped)
 			return false
 		case !res.RateLimited && !res.BudgetExhausted && !res.Unavailable && !res.KeyRefused:
-			r.fail(errors.New(res.Summary + tailOf(res.Output, 800)))
+			r.fail(ctx, errors.New(res.Summary+tailOf(res.Output, 800)))
 			return false
 		}
 
-		if !r.moveToNextAccount(res, failovers) {
+		if !r.moveToNextAccount(ctx, res, failovers) {
 			return false
 		}
 		failovers++
@@ -148,7 +148,7 @@ func (r *ticketRun) runOnAccount(ctx context.Context) bool {
 
 // moveToNextAccount parks the failed account and switches the run to the next
 // healthy one. It returns false when the ticket was put back on the queue.
-func (r *ticketRun) moveToNextAccount(res harness.Result, failovers int) bool {
+func (r *ticketRun) moveToNextAccount(ctx context.Context, res harness.Result, failovers int) bool {
 	o, t, failed := r.o, r.ticket, r.lease.Account.ID
 
 	// A budget refusal passes the zero time: the pool parks that account until
@@ -179,7 +179,7 @@ func (r *ticketRun) moveToNextAccount(res harness.Result, failovers int) bool {
 		r.requeue(reason + " and no other account is free; waiting for one")
 		return false
 	case err != nil:
-		r.fail(fmt.Errorf("could not switch accounts: %w", err))
+		r.fail(ctx, fmt.Errorf("could not switch accounts: %w", err))
 		return false
 	}
 
@@ -264,7 +264,7 @@ func (r *ticketRun) limitsLeft() (harness.Limits, string) {
 // stopRunaway handles a run that hit a safety limit: tell a human (nobody has
 // to answer) and count the attempt as failed, so a ticket that keeps running
 // away ends up blocked rather than burning money forever.
-func (r *ticketRun) stopRunaway(limit string) {
+func (r *ticketRun) stopRunaway(ctx context.Context, limit string) {
 	t := r.ticket
 	what := fmt.Sprintf("used more than %d turns", harness.DefaultLimits.MaxTurns)
 	if limit == "cost" {
@@ -273,7 +273,7 @@ func (r *ticketRun) stopRunaway(limit string) {
 	summary := fmt.Sprintf("the run %s (%d requests, $%.4f) and was stopped by the safety limit", what, r.turns, r.spent)
 
 	r.o.alertRunaway(t, summary)
-	r.fail(errors.New(summary))
+	r.fail(ctx, errors.New(summary))
 }
 
 // alertRunaway tells a human a run was stopped. It is a notice, so unlike a

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"sync"
@@ -53,7 +54,9 @@ func (o *orchestrator) previousSignature(t blackboard.Ticket, attempts int) stri
 // stopRetrying blocks a ticket right now, without spending another attempt,
 // because trying again cannot change the outcome. A person is told why and can
 // reply "retry" if they disagree.
-func (r *ticketRun) stopRetrying(kind blackboard.FailureKind, text string) {
+// ctx is the attempt's own context, cancelled on shutdown: the rescue costs
+// money, so it must not outlive the daemon the way cleanup may.
+func (r *ticketRun) stopRetrying(ctx context.Context, kind blackboard.FailureKind, text string) {
 	o, t := r.o, r.ticket
 	text = shorten(text, maxNoteLength)
 	r.outcome = outcomeBlocked
@@ -63,9 +66,9 @@ func (r *ticketRun) stopRetrying(kind blackboard.FailureKind, text string) {
 	if err := o.board.MarkStatus(t.ID, blackboard.StatusBlocked, "blocked: "+text); err != nil {
 		o.logf("ticket %s: could not block it: %v", t.ID, err)
 	}
-	if kind == blackboard.FailureImpossible || kind == blackboard.FailureTestRepeat {
+	if (kind == blackboard.FailureImpossible || kind == blackboard.FailureTestRepeat) && ctx.Err() == nil {
 		// One question, once, about how the task could still make progress.
-		if found := r.rescue(r.cleanup, text); found != "" {
+		if found := r.rescue(ctx, text); found != "" {
 			text = shorten(text+"\n\nWhat Atrui found: "+found, maxNoteLength)
 		}
 	}
