@@ -415,6 +415,7 @@
 
 .swarm-stream__tail {
   max-height: 120px;
+  overflow: auto;
   margin: 4px 0 0;
   padding: 6px 8px;
   border-left: 2px solid var(--hairline);

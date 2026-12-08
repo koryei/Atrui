@@ -1,5 +1,11 @@
 /* The primitives every view is built from. Colours come from tokens.css. */
 
+/* The hidden attribute must win over any component's display rule (.btn is
+   inline-flex, .rail is flex): otherwise "hidden" silently does nothing. */
+[hidden] {
+  display: none !important;
+}
+
 /* A raised surface: the only card shape. */
 .panel {
   background: var(--panel);
@@ -117,11 +123,13 @@
   color: var(--dim);
 }
 
-/* The goals column. */
+/* The goals column. It scrolls itself: a long list must never push the
+   composer or the credit line off the page. */
 .rail {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  overflow: auto;
   border-right: 1px solid var(--hairline);
   background: var(--obsidian);
 }
