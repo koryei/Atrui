@@ -7,6 +7,7 @@
 // estimated. A part with no data says so in words instead of drawing zeros.
 
 import { h, mount } from "../dom.js";
+import { roll } from "../motion.js";
 
 const NS = "http://www.w3.org/2000/svg";
 
@@ -85,7 +86,7 @@ function liveNow(state) {
       h(
         "div",
         { class: "pulse-gauge__read" },
-        h("span", { class: "pulse-gauge__value num" }, String(used)),
+        roll(String(used), "pulse-used", { class: "pulse-gauge__value num" }),
         h("span", { class: "pulse-gauge__unit" }, used === 1 ? "agent at work" : "agents at work"),
       ),
       h("span", { class: "pulse-gauge__min num", "aria-hidden": "true" }, "0"),
@@ -107,7 +108,7 @@ function fact(label, value, tone) {
     "div",
     { class: "pulse-fact" },
     h("dt", null, h("span", { class: `pulse-fact__key pulse-fact__key--${tone}`, "aria-hidden": "true" }), label),
-    h("dd", { class: "num" }, value),
+    h("dd", { class: "num" }, roll(value, "pulse-" + label)),
   );
 }
 
@@ -117,6 +118,15 @@ const WINDOW_MIN = 60;
 const BIN_MIN = 2;
 const KINDS = ["done", "problem", "work", "plan"]; // stacked bottom to top
 const KIND_WORDS = { done: "merged", problem: "problems", work: "work", plan: "plans" };
+
+// columnTitle is what one column says when pointed at: its minutes and what
+// happened in them. The strip's own label carries the totals for everyone.
+function columnTitle(column, binsAgo) {
+  const from = binsAgo * BIN_MIN;
+  const when = from === 0 ? "In the last 2 minutes" : `${from} to ${from + BIN_MIN} minutes ago`;
+  const what = KINDS.filter((k) => column[k]).map((k) => `${column[k]} ${KIND_WORDS[k]}`);
+  return `${when}: ${what.length ? what.join(", ") : "nothing"}`;
+}
 
 function hourStrip(state) {
   const now = Date.parse(state.generated_at) || Date.now();
@@ -144,10 +154,10 @@ function hourStrip(state) {
           h(
             "div",
             { class: "pulse-strip", role: "img", "aria-label": `The last hour: ${summary}.` },
-            columns.map((column) =>
+            columns.map((column, i) =>
               h(
                 "span",
-                { class: "pulse-strip__col" },
+                { class: "pulse-strip__col", title: columnTitle(column, bins - 1 - i) },
                 KINDS.flatMap((kind) =>
                   Array.from({ length: Math.min(column[kind], 6) }, () => h("span", { class: `pulse-strip__dot pulse-strip__dot--${kind}` })),
                 ),

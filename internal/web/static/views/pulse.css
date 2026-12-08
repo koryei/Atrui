@@ -170,6 +170,18 @@
   background: radial-gradient(circle at 50% calc(100% - 2px), var(--hairline) 1.5px, transparent 2px);
 }
 
+/* Pointing at a column dims the others, so its dots stand out. */
+.pulse-strip__col {
+  transition-property: opacity;
+  transition-duration: 150ms;
+}
+
+@media (hover: hover) {
+  .pulse-strip:hover .pulse-strip__col:not(:hover) {
+    opacity: 0.35;
+  }
+}
+
 .pulse-strip__dot {
   display: inline-block;
   flex: none;

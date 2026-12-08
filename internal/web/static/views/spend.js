@@ -6,6 +6,7 @@
 
 import { h, mount } from "../dom.js";
 import { icon } from "../icons.js";
+import { roll } from "../motion.js";
 
 // ---- formatting ----------------------------------------------------------
 
@@ -37,7 +38,7 @@ function fact(label, value, iconName) {
     "span",
     { class: "spend-fact" },
     h("span", { class: "spend-fact__label" }, icon(iconName || "dot", 13), label),
-    h("span", { class: "spend-fact__value num" }, value),
+    h("span", { class: "spend-fact__value num" }, roll(value, "fact-" + label)),
   );
 }
 
@@ -78,7 +79,7 @@ function hero(budget) {
     h(
       "p",
       { class: "spend__figure" },
-      h("span", { class: "spend__figure-amount num" }, money(spent)),
+      roll(money(spent), "spend-today", { class: "spend__figure-amount num" }),
       h(
         "span",
         { class: "spend__figure-of" },
@@ -229,7 +230,7 @@ function figure(label, value, note) {
     "div",
     { class: "spend-figure" },
     h("p", { class: "spend-figure__label" }, label),
-    h("p", { class: "spend-figure__value num" }, value),
+    h("p", { class: "spend-figure__value num" }, typeof value === "string" ? roll(value, "figure-" + label) : value),
     note ? h("p", { class: "spend-figure__note" }, note) : null,
   );
 }
