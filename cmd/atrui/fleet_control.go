@@ -38,6 +38,42 @@ func (f *fleet) Say(ctx context.Context, project, text, by string) (web.SayResul
 	return web.SayResult{Answer: "Planning your goal. The tasks will appear in a moment.", GoalID: started.rec.ID}, nil
 }
 
+// Talk is the prompt bar in talk mode: it answers and may steer, but it never
+// starts a goal. A line the orchestrator reads as a request for code is
+// answered with how to start it instead, so talking can never cost a run.
+func (f *fleet) Talk(ctx context.Context, project, text, by string) (web.SayResult, error) {
+	if named, rest := f.splitProject(text); named != "" {
+		project, text = named, rest
+	}
+	out, err := f.sayOutcome(ctx, project, text)
+	if err != nil {
+		return web.SayResult{}, err
+	}
+	if out.Handled {
+		return web.SayResult{Answer: out.Answer, Handled: true}, nil
+	}
+	return web.SayResult{Answer: talkNotBuild, Handled: true}, nil
+}
+
+// talkNotBuild is the answer to a request for code sent as talk.
+const talkNotBuild = "That sounds like something to build, so nothing was started. Switch the prompt to Build and send it again to start coding."
+
+// Build is the prompt bar in build mode: the line is the goal, as typed, with
+// no model deciding whether it was meant as work.
+func (f *fleet) Build(_ context.Context, project, text, by string) (web.SayResult, error) {
+	if named, rest := f.splitProject(text); named != "" {
+		project, text = named, rest
+	}
+	if strings.TrimSpace(text) == "" {
+		return web.SayResult{}, fmt.Errorf("write what you want built")
+	}
+	started, err := f.startGoal(project, text, f.author(by))
+	if err != nil {
+		return web.SayResult{}, err
+	}
+	return web.SayResult{Answer: "Planning your goal. The tasks will appear in a moment.", GoalID: started.rec.ID}, nil
+}
+
 // author is the name a goal records for who asked: the signed-in person's,
 // falling back to the person at this computer.
 func (f *fleet) author(by string) string {
