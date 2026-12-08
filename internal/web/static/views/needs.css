@@ -19,11 +19,10 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  /* A real bound, not a content-driven one. The middle gives way first. */
-  max-height: 340px;
-  max-height: min(340px, 60dvh);
+  /* No height cap and no scroll of its own: the page column is the one
+     thing that scrolls. The long reason is clamped instead, behind "Read the
+     whole reason", which keeps the answers close to the title. */
   padding: var(--space-3);
-  overflow: hidden;
   background: var(--panel);
   border: 1px solid var(--hairline);
   border-left: 3px solid var(--amber);
@@ -50,13 +49,9 @@
   -webkit-box-orient: vertical;
 }
 
-/* The part that gives way: checklist and reason scroll inside the card. */
 .needs__middle {
   flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--hairline) transparent;
 }
 
 .needs__checks {
@@ -70,16 +65,11 @@
   font-weight: 600;
 }
 
-/* A long checklist gets its own scroll so the reason stays in sight. */
 .needs__checklist {
-  max-height: 72px;
   margin: 0;
   padding-left: 18px;
-  overflow: auto;
   color: var(--muted);
   font-size: 13px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--hairline) transparent;
 }
 
 .needs__checklist li {
@@ -157,21 +147,6 @@
   overflow-wrap: anywhere;
 }
 
-/* The visible number key. It sits inside the button, so tapping it taps the
-   answer, and the keyboard presses the same button. */
-.needs__key {
-  flex: none;
-  min-width: 18px;
-  padding: 0 4px;
-  border: 1px solid currentColor;
-  border-radius: 4px;
-  opacity: 0.8;
-  font-family: var(--mono);
-  font-size: 11px;
-  line-height: 16px;
-  text-align: center;
-}
-
 .needs__hint {
   margin: var(--space-1) 0 0;
   font-size: 12px;
@@ -189,8 +164,10 @@
   cursor: pointer;
 }
 
-.needs__summary:hover {
-  color: var(--text);
+@media (hover: hover) {
+  .needs__summary:hover {
+    color: var(--text);
+  }
 }
 
 .needs__detail {
@@ -226,16 +203,8 @@
    allowed to wrap or leave the card. */
 @container (max-width: 480px) {
   .needs__card {
-    max-height: 320px;
-    max-height: min(320px, 62dvh);
     padding: var(--space-2);
     gap: var(--space-1);
-  }
-
-  /* The recovery card keeps growing with its own content; only the
-     needs-you card is the one with a fixed bound. */
-  .needs__card--recovery {
-    max-height: none;
   }
 
   .needs__choices {
@@ -245,10 +214,5 @@
   .needs__choice {
     padding: 6px 4px;
     font-size: 12px;
-  }
-
-  .needs__key {
-    min-width: 16px;
-    padding: 0 3px;
   }
 }
