@@ -44,6 +44,11 @@ function onKeydown(event) {
     return;
   }
   if (isTextField(document.activeElement)) return;
+  // A bare "1" is a shortcut only where it is advertised: while the card has
+  // the keyboard (or nothing does). Someone tabbing through another control
+  // must be able to press 1 without retrying their goal.
+  const focus = document.activeElement;
+  if (focus && focus !== document.body && !active.el.contains(focus)) return;
   event.preventDefault();
   button.click();
 }
@@ -73,12 +78,20 @@ export function newestNeeding(threads) {
   return pick;
 }
 
+// answering holds the goal ids whose answer is on its way. It lives outside
+// the DOM because a stream frame rebuilds the card, and a rebuilt card with
+// live buttons would let the same answer be sent twice.
+const answering = new Set();
+
 // runAction disables its buttons while one request is in flight, then puts
 // them back. A failure is left to the app's toast; the card stays so another
 // choice can be tried.
 async function runAction(ctx, card, buttons, call) {
   const action = call.action;
   if (typeof action !== "function") return;
+  const key = call.args && call.args.length ? String(call.args[0]) : "";
+  if (answering.has(key)) return;
+  answering.add(key);
   card.setAttribute("aria-busy", "true");
   for (const button of buttons) button.disabled = true;
   try {
@@ -86,6 +99,7 @@ async function runAction(ctx, card, buttons, call) {
   } catch {
     // Reported by the action layer, not here.
   } finally {
+    answering.delete(key);
     card.removeAttribute("aria-busy");
     for (const button of buttons) if (button.isConnected) button.disabled = false;
   }
@@ -160,6 +174,8 @@ function needsCard(el, ctx, thread) {
         h("kbd", { class: "needs__key", "aria-hidden": "true" }, String(index + 1)),
         label,
       );
+      // An answer already on its way keeps its buttons shut across a repaint.
+      if (answering.has(thread.id)) button.disabled = true;
       buttons.push(button);
       return button;
     }),
