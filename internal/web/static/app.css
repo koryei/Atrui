@@ -161,9 +161,15 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Touch screens get real hit targets. */
+/* Touch screens get real hit targets, for every control a finger can reach:
+   buttons, the header tabs, the prompt's menus and the disclosure summaries. */
 @media (pointer: coarse) {
-  .btn {
+  .btn,
+  .tab,
+  .menu__row,
+  .feed__details > summary,
+  .replay-frame__summary,
+  .swarm-stream__details summary {
     min-height: 44px;
   }
 }

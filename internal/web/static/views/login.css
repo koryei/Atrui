@@ -7,7 +7,8 @@
   padding: var(--space-4) 0;
 }
 
-.login__form {
+/* The form has no class of its own, so it is named by where it sits. */
+.login form {
   width: 100%;
   max-width: 380px;
 }
