@@ -3,6 +3,7 @@
 // the parts that changed, and the composer is never re-created (it holds what
 // a person is typing).
 import { h, mount, preserveFocus } from "./dom.js";
+import { icon } from "./icons.js";
 import { store, addTurn } from "./store.js";
 import * as api from "./api.js";
 import { render as renderGoals } from "./views/goals.js";
@@ -25,6 +26,9 @@ const els = {
 
 // The four views. The hash is the address, so a view can be linked to.
 const routes = { "/": "Workspace", "/swarm": "Swarm", "/spend": "Spend", "/settings": "Settings" };
+
+// One icon per view, so the tabs read at a glance as well as by name.
+const routeIcons = { "/": "workspace", "/swarm": "swarm", "/spend": "spend", "/settings": "settings" };
 
 function route() {
   const raw = location.hash.replace(/^#/, "") || "/";
@@ -55,7 +59,8 @@ function tabs() {
       h(
         "a",
         { class: path === current ? "tab tab--on" : "tab", href: "#" + path, "aria-current": path === current ? "page" : null },
-        name,
+        icon(routeIcons[path] || "dot"),
+        h("span", null, name),
       ),
     ),
   );
@@ -76,12 +81,26 @@ function connectionPill() {
 
 // peoplePill is who else has the dashboard open. It says nothing until the
 // first heartbeat answers, and counts you too (the daemon marks which is you).
+// Faces rather than a number: a name's first letters are quicker to tell apart.
 function peoplePill() {
   const people = store.state.people || [];
   if (!people.length) return null;
   const names = people.map((p) => p.name + (p.you ? " (you)" : "")).join(", ");
+  const initials = (name) =>
+    String(name || "?")
+      .trim()
+      .split(/\s+/)
+      .map((word) => word[0])
+      .slice(0, 2)
+      .join("")
+      .toUpperCase();
   const label = people.length === 1 ? "1 here" : `${people.length} here`;
-  return h("span", { class: "pill pill--live", title: names }, "⇄ " + label);
+  return h(
+    "span",
+    { class: "people", title: names },
+    people.slice(0, 3).map((p) => h("span", { class: "people__face" + (p.you ? " people__face--you" : "") }, initials(p.name))),
+    h("span", { class: "people__count" }, label)
+  );
 }
 
 // projectSlot holds the project switcher. It is only rebuilt when the list of

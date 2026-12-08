@@ -247,6 +247,9 @@
 }
 
 .tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 4px 10px;
   border-radius: var(--radius-chip);
   color: var(--muted);
@@ -254,8 +257,33 @@
   font-size: 13px;
 }
 
-.tab:hover {
-  color: var(--text);
+/* An icon never squeezes when the text beside it needs the room. */
+.icon {
+  flex: none;
+}
+
+@media (hover: hover) {
+  .tab:hover {
+    color: var(--text);
+  }
+}
+
+/* On a phone the four tabs keep their icons and lose their words, which
+   stay readable to a screen reader. With the words the row ran off the
+   right edge at 375px. */
+@media (max-width: 520px) {
+  .tab {
+    padding: 4px 8px;
+  }
+
+  .tab > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 .tab--on {
@@ -439,6 +467,38 @@
 /* The measured socket speed sits at the far end of the credit line, quiet. */
 .credit__ipc {
   margin-left: auto;
+}
+
+/* Who has the dashboard open: a face per person, the count after them. */
+.people {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.people__face {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--hairline);
+  border-radius: 50%;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.people__face--you {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+.people__count {
+  margin-left: 2px;
+  font-size: 12px;
+  color: var(--muted);
 }
 
 /* At the sign-in screen only the brand is shown: a stranger may not use the
