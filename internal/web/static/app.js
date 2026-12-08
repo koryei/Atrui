@@ -288,6 +288,10 @@ const actions = {
   logout: async () => {
     try {
       await api.logout();
+      stopLive();
+      // A shared browser must not hand the next person the last one's draft,
+      // conversation, selected goal or picture.
+      store.set({ status: null, people: [], conversation: [], selectedGoal: "", inspector: null, draft: "", toast: null, connection: "offline" });
       const me = await api.get("api/me");
       store.set({ auth: { role: me.role || "", canSubmit: !!me.can_submit, loginRequired: !!me.login_required, loginOff: !!me.login_off } });
     } catch (err) {
@@ -445,12 +449,15 @@ trackHeaderHeight();
 let live = false;
 let beatTimer = null;
 let lastFocus = null;
+let stopStream = null;
+let unwatchFocus = null;
+let beatSeq = 0;
 
 function startLive() {
   if (live) return;
   live = true;
   // The stream writes the picture and nothing else: the draft is the composer's.
-  api.stream(
+  stopStream = api.stream(
     (status) => store.set({ status }),
     (connection) => store.set({ connection }),
   );
@@ -458,15 +465,41 @@ function startLive() {
   // (the daemon forgets a person after 20), and at once when the focus changes.
   beat();
   beatTimer = setInterval(() => beat(), 15000);
-  store.subscribe(() => {
+  unwatchFocus = store.subscribe(() => {
     if (store.state.selectedGoal !== lastFocus) beat();
   });
 }
 
+// stopLive closes the stream and the heartbeat. Without it, signing out left
+// the old session's stream open and its frames kept arriving on the sign-in
+// screen.
+function stopLive() {
+  if (!live) return;
+  live = false;
+  if (stopStream) {
+    stopStream();
+    stopStream = null;
+  }
+  if (unwatchFocus) {
+    unwatchFocus();
+    unwatchFocus = null;
+  }
+  if (beatTimer !== null) {
+    clearInterval(beatTimer);
+    beatTimer = null;
+  }
+  lastFocus = null;
+  beatSeq++; // an answer still on its way is dropped
+}
+
 async function beat() {
+  const seq = ++beatSeq;
   lastFocus = store.state.selectedGoal;
   try {
     const view = await api.presence(lastFocus);
+    // Two beats can overlap (a fast goal change, a slow daemon); the older
+    // answer must not overwrite the newer one.
+    if (seq !== beatSeq) return;
     store.set({ people: (view && view.people) || [] });
   } catch {
     // Presence is a nicety: a dashboard that cannot say who is here still works.
