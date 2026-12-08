@@ -38,30 +38,6 @@ const routeGroups = [
 // One icon per view, so the tabs read at a glance as well as by name.
 const routeIcons = { "/": "workspace", "/swarm": "swarm", "/spend": "spend", "/settings": "settings" };
 
-// ---- the two looks -------------------------------------------------------
-
-// ?look=a or ?look=b switches the two contested details (the streak on the
-// active nav item and the hatched budget-card header) so they can be compared
-// from side-by-side screenshots. The choice is kept per browser. It is a
-// review aid for `atrui demo`, not a shipped setting: the loser is deleted.
-function applyLook() {
-  let asked = null;
-  try {
-    asked = new URLSearchParams(location.search).get("look");
-  } catch {
-    asked = null;
-  }
-  let kept = "a";
-  try {
-    if (asked === "a" || asked === "b") localStorage.setItem("atrui-look", asked);
-    kept = localStorage.getItem("atrui-look") || "a";
-  } catch {
-    kept = asked === "b" ? "b" : "a";
-  }
-  document.documentElement.dataset.look = kept === "b" ? "b" : "a";
-}
-applyLook();
-
 function route() {
   const raw = location.hash.replace(/^#/, "") || "/";
   return raw in routes ? raw : "/";
