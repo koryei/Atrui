@@ -1,9 +1,9 @@
 /* The needs-you card.
  *
- * The card is a column with a fixed maximum height: the title and the answers
- * keep their space, and the middle stretch (the checklist and the reason) is
- * what scrolls or truncates. That is the whole point of the shape -- on a
- * 320px phone the three answers must never be below the fold.
+ * On a narrow page it is a column: title, reason, then the answers. On a wide
+ * one the answers move to the right of the reason, so the card is only as
+ * tall as its words and the rest of the overview stays in view. The reason is
+ * clamped to two lines behind "Read the whole reason".
  */
 
 /* The card is sized by the column it sits in, not by the window: with the
@@ -85,7 +85,7 @@
   white-space: pre-wrap;
   font-size: 14px;
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
 
@@ -214,5 +214,50 @@
   .needs__choice {
     padding: 6px 4px;
     font-size: 12px;
+  }
+}
+
+/* ---- wide: answers on the right ---- */
+
+.needs__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+@container (min-width: 760px) {
+  .needs__card {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-6);
+    padding: var(--space-4) var(--space-5);
+  }
+
+  .needs__body {
+    flex: 1 1 auto;
+  }
+
+  .needs__foot {
+    flex: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .needs__choices,
+  .needs__choices--recovery {
+    display: flex;
+    gap: var(--space-2);
+  }
+
+  .needs__choices .btn {
+    flex: none;
+    min-width: 112px;
+    padding-inline: var(--space-4);
+  }
+
+  .needs__hint {
+    text-align: right;
   }
 }

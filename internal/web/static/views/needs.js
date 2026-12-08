@@ -139,17 +139,23 @@ function needsCard(el, ctx, thread) {
 
   press = (choice) => runAction(ctx, card, buttons, { action: ctx.actions && ctx.actions.answer, args: [thread.id, choice] });
 
+  // Two parts: the words (title, checks, reason) and the answers. A wide card
+  // sets them side by side, a narrow one stacks them.
   mount(
     card,
-    h("h2", { class: "needs__title" }, thread.title || "A goal needs you"),
     h(
       "div",
-      { class: "needs__middle" },
+      { class: "needs__body" },
+      h("h2", { class: "needs__title" }, thread.title || "A goal needs you"),
+      h(
+        "div",
+        { class: "needs__middle" },
       checksBlock(thread),
       reasonBlock(thread, () => {
-        paint(el, ctx);
-        return el.querySelector(".needs__read");
-      }),
+          paint(el, ctx);
+          return el.querySelector(".needs__read");
+        }),
+      ),
     ),
     h(
       "div",
@@ -205,18 +211,21 @@ function recoveryCard(ctx, recovery) {
 
   mount(
     card,
-    h("h2", { class: "needs__title" }, "A goal could not start"),
-    h("p", { class: "needs__reason needs__reason--plain" }, recovery.message || "The project's own tests already fail."),
-    recovery.detail
-      ? h(
-          "details",
-          { class: "needs__details" },
-          h("summary", { class: "needs__summary" }, "Details"),
-          h("pre", { class: "needs__detail" }, recovery.detail),
-        )
-      : null,
-    choiceRow("recovery:" + (recovery.goal || ""), "How to start", answers, "needs__choices needs__choices--recovery"),
-    recovery.project ? h("p", { class: "needs__hint dim" }, "Project: " + recovery.project) : null,
+    h(
+      "div",
+      { class: "needs__body" },
+      h("h2", { class: "needs__title" }, "A goal could not start" + (recovery.project ? " in " + recovery.project : "")),
+      h("p", { class: "needs__reason needs__reason--plain" }, recovery.message || "The project's own tests already fail."),
+      recovery.detail
+        ? h(
+            "details",
+            { class: "needs__details" },
+            h("summary", { class: "needs__summary" }, "Details"),
+            h("pre", { class: "needs__detail" }, recovery.detail),
+          )
+        : null,
+    ),
+    h("div", { class: "needs__foot" }, choiceRow("recovery:" + (recovery.goal || ""), "How to start", answers, "needs__choices needs__choices--recovery")),
   );
   return card;
 }
