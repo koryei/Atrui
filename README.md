@@ -230,6 +230,8 @@ If you set a six-digit passcode (`atrui passcode`), a browser with no link can
 sign in with that code instead. Wrong codes are throttled, and anything reachable
 from outside this computer should sit behind HTTPS - see `docs/DEPLOY.md`.
 
+![The sign-in screen: one six-digit code field](docs/images/web-login.png)
+
 ### Watch a build again
 
 Open a finished goal and press **Replay build**. Atrui saved the key moments of
