@@ -227,36 +227,9 @@
   }
 }
 
-/* The Enter cap rides on the highlighted answer only. Every answer keeps
-   room for it (visibility, not display), so a label never shifts when the
-   highlight arrives and never runs under the cap on a narrow card. */
-.choice__enter {
-  flex: none;
-  visibility: hidden;
-  padding: 0 4px;
-  border: 1px solid currentColor;
-  border-radius: 4px;
-  font-family: var(--mono);
-  font-size: 11px;
-  font-weight: 400;
-  line-height: 16px;
-  opacity: 0.7;
-}
-
-.choice--on:not(:disabled) .choice__enter {
-  visibility: visible;
-}
-
-/* A label that is longer than its answer wraps beside the cap. */
+/* A label longer than its answer wraps inside the button. */
 .choice__label {
   min-width: 0;
-}
-
-/* On a narrow card the cap gives its room back to the label. */
-@container (max-width: 480px) {
-  .choice__enter {
-    display: none;
-  }
 }
 
 /* Keyboard focus on a filled answer: the ring sits outside the fill. */

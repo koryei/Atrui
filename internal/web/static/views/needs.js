@@ -161,20 +161,7 @@ function needsCard(el, ctx, thread) {
       "div",
       { class: "needs__foot" },
       choices,
-      h(
-        "p",
-        { class: "needs__hint dim" },
-        h(
-          "span",
-          { class: "needs__keys" },
-          h("kbd", { class: "key" }, "←"),
-          h("kbd", { class: "key" }, "→"),
-          " choose · ",
-          h("kbd", { class: "key" }, "Enter"),
-          " answer · ",
-        ),
-        "or type below",
-      ),
+      h("p", { class: "needs__hint dim" }, "← → to move · Enter to pick · or type an answer below"),
     ),
   );
 
