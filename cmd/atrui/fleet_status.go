@@ -87,5 +87,15 @@ func (sw *fleet) kpiView(now time.Time) *web.KPIView {
 		LinesAdded: sc.LinesAdded, LinesRemoved: sc.LinesRemoved, SpendByProject: sc.SpendByProject,
 		MergedUSD: sc.Money.MergedUSD, WastedUSD: sc.Money.WastedUSD, HeldUSD: sc.Money.HeldUSD,
 		WastePct: sc.Money.WastePct(), StageSeconds: sc.StageSeconds,
+		Hours: hourViews(sc.Hours),
 	}
+}
+
+// hourViews copies the scorecard's hours into the shape the dashboard reads.
+func hourViews(hours []kpi.Hour) []web.HourView {
+	out := make([]web.HourView, len(hours))
+	for i, h := range hours {
+		out[i] = web.HourView{Start: h.Start, Commits: h.Commits, Failed: h.Failed, SpentUSD: h.SpentUSD}
+	}
+	return out
 }

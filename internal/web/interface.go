@@ -310,6 +310,14 @@ type ProjectView struct {
 	DailyBudgetUSD float64 `json:"daily_budget_usd"`
 }
 
+// HourView is one clock hour of the last day.
+type HourView struct {
+	Start    time.Time `json:"start"`
+	Commits  int       `json:"commits"`
+	Failed   int       `json:"failed"`
+	SpentUSD float64   `json:"spent_usd"`
+}
+
 // KPIView is the Wrapped scorecard.
 type KPIView struct {
 	Commits          int                `json:"commits"`
@@ -330,6 +338,9 @@ type KPIView struct {
 	WastePct  float64 `json:"waste_pct"`
 	// StageSeconds is the average time an attempt spent per stage.
 	StageSeconds map[string]float64 `json:"stage_seconds"`
+	// Hours is the last 24 hours, hour by hour, oldest first: the series the
+	// dashboard's charts draw. Empty when the daemon keeps no event log.
+	Hours []HourView `json:"hours,omitempty"`
 }
 
 // AccountView is one API account: its state and how much of its budget is left.
