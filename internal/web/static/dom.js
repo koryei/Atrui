@@ -29,10 +29,13 @@ export function h(tag, attrs, ...children) {
   return el;
 }
 
-// append adds children of any shape: nodes, strings, numbers, nested arrays.
-// null, undefined and false are skipped, so a conditional child reads cleanly.
+// append adds children of any shape: one node, a string, a number, or a
+// nested array of them. null, undefined and false are skipped, so a
+// conditional child reads cleanly.
 export function append(parent, children) {
-  for (const child of children) {
+  // A single child is the common case, and it is not iterable: without this
+  // a bare node threw "children is not iterable".
+  for (const child of Array.isArray(children) ? children : [children]) {
     if (child === null || child === undefined || child === false) continue;
     if (Array.isArray(child)) append(parent, child);
     else if (child instanceof Node) parent.appendChild(child);
