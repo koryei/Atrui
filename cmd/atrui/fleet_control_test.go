@@ -181,3 +181,19 @@ func TestProjectFilesListsTheNamedProject(t *testing.T) {
 		t.Error("an unknown project was accepted")
 	}
 }
+
+// A pass that was still running when a person cancelled must not bring the
+// goal back to life: cancelled is final, whatever the pass wants to save.
+func TestACancelledGoalCannotComeBackToLife(t *testing.T) {
+	fl, f := controlFleet(t)
+	must(t, newGoalLog(f.repo).append(goalRecord{ID: "g1", Title: "Build the shop", State: goalPlanned, Phase: phaseCancelled}))
+
+	got := fl.runs[0].orch.setPhase(goalRecord{ID: "g1"}, phaseBuilding, "")
+
+	if got.Phase != phaseCancelled {
+		t.Errorf("phase = %q after a cancelled goal was set to building", got.Phase)
+	}
+	if rec, _ := newGoalLog(f.repo).find("g1"); rec.Phase != phaseCancelled {
+		t.Errorf("saved phase = %q, want cancelled", rec.Phase)
+	}
+}
