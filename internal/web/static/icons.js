@@ -48,6 +48,11 @@ const SHAPES = {
   ship: [["path", { d: "M12 3.5v11M7.5 10 12 14.5 16.5 10M5 20h14" }]],
   wave: [["path", { d: "M3 13c2-3 4.5-3 6.5 0s4.5 3 6.5 0 3.5-2 5 0" }]],
   dot: [["circle", { cx: 12, cy: 12, r: 2 }]],
+  commit: [
+    ["circle", { cx: 12, cy: 12, r: 3.5 }],
+    ["path", { d: "M3 12h5.5M15.5 12H21" }],
+  ],
+  cross: [["path", { d: "M6.5 6.5l11 11M17.5 6.5l-11 11" }]],
 };
 
 // icon builds one icon. size is in pixels; the colour is the text's.
