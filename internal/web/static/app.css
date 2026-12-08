@@ -132,10 +132,14 @@
   font-weight: 600;
 }
 
-/* A lighter amber for hover, mixed from the tokens rather than a new hex. */
-.btn--primary:hover {
-  background: color-mix(in srgb, var(--amber) 85%, var(--text));
-  border-color: color-mix(in srgb, var(--amber) 85%, var(--text));
+/* A lighter amber for hover, mixed from the tokens rather than a new hex.
+   Hover only where there is a pointer that hovers: on a touch screen a
+   hover style sticks after the tap and reads as a pressed state. */
+@media (hover: hover) {
+  .btn--primary:not(:disabled):hover {
+    background: color-mix(in srgb, var(--amber) 85%, var(--text));
+    border-color: color-mix(in srgb, var(--amber) 85%, var(--text));
+  }
 }
 
 .btn--danger {
@@ -143,9 +147,117 @@
   border-color: rgba(239, 68, 68, 0.5);
 }
 
-.btn--danger:hover {
-  border-color: var(--crimson);
+@media (hover: hover) {
+  .btn--danger:not(:disabled):hover {
+    border-color: var(--crimson);
+  }
 }
+
+/* A key cap, for the keys the page names in a hint ("← → choose"). */
+.key {
+  display: inline-block;
+  min-width: 18px;
+  margin-right: 2px;
+  padding: 0 4px;
+  border: 1px solid var(--hairline);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* ---- a row of answers (views/choices.js) ---------------------------------
+
+   It reads like a terminal menu: every answer is drawn as an outline, and
+   the highlighted one, the one Enter sends, is filled. The fill follows the
+   arrow keys, so there is only ever one filled answer in the row. A cancel
+   fills crimson rather than amber, so the eye catches what Enter would do. */
+.choices .choice {
+  position: relative;
+  background: var(--panel);
+  border-color: var(--hairline);
+  color: var(--text);
+  font-weight: 500;
+  transition-property: scale, border-color, background-color, color;
+}
+
+.choices .choice.btn--danger {
+  color: var(--crimson);
+  border-color: rgba(239, 68, 68, 0.5);
+}
+
+.choices .choice--on:not(:disabled) {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--obsidian);
+  font-weight: 600;
+}
+
+.choices .choice--on.btn--danger:not(:disabled) {
+  background: var(--crimson);
+  border-color: var(--crimson);
+  color: var(--obsidian);
+}
+
+@media (hover: hover) {
+  .choices .choice:not(.choice--on):not(:disabled):hover {
+    border-color: var(--muted);
+    background: var(--panel);
+  }
+
+  .choices .choice--on:not(:disabled):hover {
+    background: color-mix(in srgb, var(--amber) 85%, var(--text));
+    border-color: color-mix(in srgb, var(--amber) 85%, var(--text));
+  }
+
+  .choices .choice--on.btn--danger:not(:disabled):hover {
+    background: color-mix(in srgb, var(--crimson) 85%, var(--text));
+    border-color: color-mix(in srgb, var(--crimson) 85%, var(--text));
+  }
+}
+
+/* The Enter cap rides on the highlighted answer only. Every answer keeps
+   room for it (visibility, not display), so a label never shifts when the
+   highlight arrives and never runs under the cap on a narrow card. */
+.choice__enter {
+  flex: none;
+  visibility: hidden;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 16px;
+  opacity: 0.7;
+}
+
+.choice--on:not(:disabled) .choice__enter {
+  visibility: visible;
+}
+
+/* A label that is longer than its answer wraps beside the cap. */
+.choice__label {
+  min-width: 0;
+}
+
+/* On a narrow card the cap gives its room back to the label. */
+@container (max-width: 480px) {
+  .choice__enter {
+    display: none;
+  }
+}
+
+/* Keyboard focus on a filled answer: the ring sits outside the fill. */
+.choices .choice:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
 
 /* Inputs. */
 .field {
@@ -163,15 +275,12 @@
   color: var(--dim);
 }
 
-/* The goals column. It scrolls itself: a long list must never push the
-   composer or the credit line off the page. */
+/* The sidebar: the brand, the views and today's budget. */
 .rail {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  overflow: auto;
   border-right: 1px solid var(--hairline);
-  background: var(--obsidian);
 }
 
 /* A region that scrolls inside itself, never the page. */
@@ -246,19 +355,89 @@
 
 .app__body {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr) 420px;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
 }
 
 .main {
   min-width: 0;
-  padding: var(--space-4);
+  padding: var(--space-5);
 }
 
-.inspector {
-  padding: var(--space-4);
+.main:focus {
+  outline: none;
+}
+
+/* ---- the drawer ----------------------------------------------------------
+
+   Whatever is opened (a goal, a change, a replay) slides over the right of
+   the page rather than taking a column of its own, so the page keeps its
+   whole width until something is asked for. Escape or the close button puts
+   it away. */
+.drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  width: min(520px, 100vw);
   border-left: 1px solid var(--hairline);
+  background: var(--panel);
+}
+
+.drawer:focus {
+  outline: none;
+}
+
+.drawer[hidden] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .drawer {
+    animation: drawer-in 220ms cubic-bezier(0.2, 0, 0, 1);
+  }
+}
+
+@keyframes drawer-in {
+  from {
+    translate: 24px 0;
+    opacity: 0;
+  }
+}
+
+.drawer__bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 56px;
+  padding: 0 var(--space-4) 0 var(--space-5);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.drawer__name {
+  margin: 0;
+  font-family: var(--pixel);
+  font-size: 18px;
+  font-weight: 400;
+}
+
+.drawer__close {
+  gap: var(--space-2);
+}
+
+.drawer__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: var(--space-5);
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--hairline) transparent;
 }
 
 .brand {
@@ -397,6 +576,7 @@
   font-size: 12px;
 }
 
+
 .credit {
   display: flex;
   gap: var(--space-2);
@@ -406,27 +586,22 @@
   color: var(--muted);
 }
 
-/* Below 900px the rail and the inspector become sheets over the feed, so the
-   feed and the composer are what stays on screen. */
-.sheet-toggle {
-  display: none;
-}
-
-/* The sign-in screen has nothing behind the door yet, so the three regions
-   beside it are hidden and the main column takes the whole width. */
+/* The sign-in screen has nothing behind the door yet, so the main column
+   takes the whole width. */
 .app__body--single {
   grid-template-columns: minmax(0, 1fr);
 }
 
 @media (max-width: 900px) {
-  .app__body {
-    grid-template-columns: minmax(0, 1fr);
+  /* The views move into the header's tabs, so there is no sidebar. */
+  .rail {
+    display: none;
   }
 
-  /* The header holds the brand, the tabs, both sheet buttons, the project,
-     the connection state, the spend and sign-out. Between a phone and a
-     tablet that is wider than the window, so it wraps (as it already did
-     under 520px) rather than pushing the page sideways. */
+  /* The header holds the brand, the tabs, the project, the connection
+     state, the spend and sign-out. Between a phone and a tablet that is
+     wider than the window, so it wraps rather than pushing the page
+     sideways. */
   .app__header {
     flex-wrap: wrap;
   }
@@ -444,50 +619,8 @@
     white-space: nowrap;
   }
 
-  .rail,
-  .inspector {
-    position: fixed;
-    /* Below the header, which wraps on a narrow screen: app.js measures it. */
-    top: var(--header-h, 49px);
-    right: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 20;
-    display: none;
-    background: var(--obsidian);
-  }
-
-  .rail {
-    border-right: 0;
-    /* The sheet is fixed to the window, so its own list must scroll inside
-       it; otherwise a long goal list runs off the bottom of the screen. */
-    overflow: auto;
-  }
-
-  .inspector {
-    border-left: 0;
-    border-top: 1px solid var(--hairline);
-  }
-
-  .app--rail .rail {
-    display: flex;
-  }
-
-  .app--inspector .inspector {
-    display: block;
-  }
-
-  .sheet-toggle {
-    display: inline-flex;
-  }
-}
-
-/* Between a tablet and a laptop the rail and the inspector together leave the
-   middle column barely wider than a phone. They give up their full width
-   first, so every view keeps a usable main column. */
-@media (min-width: 901px) and (max-width: 1200px) {
-  .app__body:not(.app__body--single) {
-    grid-template-columns: 240px minmax(0, 1fr) 320px;
+  .main {
+    padding: var(--space-3);
   }
 }
 
@@ -498,8 +631,9 @@
     display: none;
   }
 
+  /* Wide enough for "All projects"; a longer project name ellipsizes. */
   .project-select {
-    max-width: 120px;
+    max-width: 150px;
   }
 }
 
@@ -521,11 +655,9 @@
   }
 }
 
-/* A region marked hidden stays hidden: the rail is a flex column by default
-   and a sheet is opened by a class, and either would otherwise beat the
-   browser's own [hidden] rule (the sign-in screen hides both). */
-.rail[hidden],
-.inspector[hidden] {
+/* A region marked hidden stays hidden: the rail is a flex column by default,
+   which would otherwise beat the browser's own [hidden] rule. */
+.rail[hidden] {
   display: none;
 }
 
@@ -573,8 +705,7 @@
 .app--login #people-slot,
 .app--login #project-slot,
 .app--login #signout-slot,
-.app--login .tabs,
-.app--login .sheet-toggle {
+.app--login .tabs {
   display: none;
 }
 
@@ -629,4 +760,254 @@
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
+}
+
+/* ---- the desktop shell ------------------------------------------------------
+
+   From 901px the sidebar runs the full height on the left: the brand, the
+   views and today's budget. The header, the page and the prompt sit to its
+   right. .app__body steps out of the way (display: contents) so its regions
+   join the page's own grid. Below 901px the views are the header's tabs. */
+@media (min-width: 901px) {
+  .app {
+    grid-template-columns: 248px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "side header"
+      "side main"
+      "side composer"
+      "side credit";
+  }
+
+  .app__body {
+    display: contents;
+  }
+
+  .app__header {
+    grid-area: header;
+    min-height: 56px;
+    padding-inline: var(--space-5);
+  }
+
+  .rail {
+    grid-area: side;
+  }
+
+  .main {
+    grid-area: main;
+  }
+
+  .composer {
+    grid-area: composer;
+  }
+
+  .credit {
+    grid-area: credit;
+  }
+
+  /* The brand and the views live in the sidebar here. */
+  .header__brand,
+  #tabs-slot {
+    display: none;
+  }
+
+  /* Signed out, there is no sidebar: the page is one column. */
+  .app--login {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "header"
+      "main"
+      "composer"
+      "credit";
+  }
+
+  .app--login .header__brand {
+    display: inline-flex;
+  }
+
+  .app--login #title-slot {
+    display: none;
+  }
+
+  /* The bracketed title in the header names the view on desktop, so the
+     view's own heading stays for screen readers only. */
+  .view__title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+}
+
+/* Below 901px the title gives way to the tabs. */
+@media (max-width: 900px) {
+  #title-slot {
+    display: none;
+  }
+}
+
+/* ---- the sidebar ---- */
+
+.rail {
+  overflow: hidden;
+  background: var(--panel);
+}
+
+.side__brand {
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+  padding: 0 var(--space-4);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.side-nav {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-3) var(--space-2);
+}
+
+.side-nav__item {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-chip);
+  color: var(--muted);
+  font-size: 14px;
+  text-decoration: none;
+  transition-property: color;
+  transition-duration: 150ms;
+}
+
+@media (hover: hover) {
+  .side-nav__item:hover {
+    color: var(--text);
+  }
+}
+
+.side-nav__item.tab--on {
+  color: var(--text);
+}
+
+.side-nav__item.tab--on .icon {
+  color: var(--amber);
+}
+
+.side-nav__name {
+  flex: 1;
+}
+
+.side-nav__count {
+  min-width: 22px;
+  padding: 1px 6px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-chip);
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+/* The sidebar's marker: the same glide as the tabs, drawn as a raised row
+   with an amber edge on its left, the way the reference marks its page. */
+.side-nav .tabs__marker {
+  border: 1px solid var(--hairline);
+  border-left: 2px solid var(--amber);
+  background: #17171B;
+}
+
+.side-nav:not(:has(.tabs__marker)) .side-nav__item.tab--on {
+  background: #17171B;
+}
+
+/* A group's name in the sidebar: small, quiet, above its views. */
+.side-nav__label {
+  margin: var(--space-4) var(--space-3) var(--space-1);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dim);
+}
+
+/* Pushes the budget card to the foot of the sidebar. */
+.side__spacer {
+  flex: 1 1 auto;
+}
+
+/* ---- today's budget, at the foot of the sidebar ---- */
+
+.side-budget {
+  margin: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--obsidian);
+}
+
+.side-budget__head,
+.side-budget__foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.side-budget__foot {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  color: var(--dim);
+}
+
+.side-budget__foot .roll {
+  color: var(--text);
+}
+
+.side-budget__meter {
+  display: flex;
+  gap: 2px;
+  height: 12px;
+  margin: var(--space-2) 0;
+}
+
+.side-budget__cell {
+  flex: 1 1 0;
+  border-radius: 1px;
+  background: #1C1C22;
+}
+
+.side-budget__cell--on {
+  background: var(--amber);
+}
+
+/* ---- the page title ---- */
+
+.page-title {
+  margin: 0;
+  font-family: var(--pixel);
+  font-size: 22px;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  color: var(--text);
+}
+
+/* Last in the file so it wins over .credit's own display. On a phone the key hints (there is no keyboard to press them on) and the
+   credit line give their room to the work above. */
+@media (max-width: 520px) {
+  .composer__hint,
+  .needs__keys,
+  .credit {
+    display: none;
+  }
 }

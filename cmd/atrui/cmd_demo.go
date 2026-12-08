@@ -173,7 +173,24 @@ func (d *demoSite) Say(_ context.Context, project, text, by string) (web.SayResu
 		return web.SayResult{Answer: demoReply(text), Handled: true}, nil
 	}
 	return web.SayResult{
-		Answer: "Planning “" + goalTitle(text) + "”. Watch it in the rail.",
+		Answer: "Planning “" + goalTitle(text) + "”. Watch it in the goal list.",
+		GoalID: demoNewGoalID,
+	}, nil
+}
+
+// Talk answers in the demo and never "starts" anything: a request for code
+// gets the same note the real orchestrator gives.
+func (d *demoSite) Talk(_ context.Context, project, text, by string) (web.SayResult, error) {
+	if looksLikeAQuestion(text) {
+		return web.SayResult{Answer: demoReply(text), Handled: true}, nil
+	}
+	return web.SayResult{Answer: talkNotBuild, Handled: true}, nil
+}
+
+// Build "starts" the line as a goal, in the real orchestrator's words.
+func (d *demoSite) Build(_ context.Context, project, text, by string) (web.SayResult, error) {
+	return web.SayResult{
+		Answer: "Planning “" + goalTitle(text) + "”. Watch it in the goal list.",
 		GoalID: demoNewGoalID,
 	}, nil
 }
@@ -548,7 +565,23 @@ func demoKPIs() *web.KPIView {
 		SpendByProject: map[string]float64{"Remy": 7.60, "Atrui": 3.50},
 		MergedUSD:      8.70, WastedUSD: 2.40, HeldUSD: 1.50, WastePct: 21.6,
 		StageSeconds: map[string]float64{"workspace": 4.2, "agent": 96.5, "gate": 71.3},
+		Hours:        demoHours(time.Now()),
 	}
+}
+
+// demoHours is a sample day hour by hour: quiet overnight, busy through the
+// working day. Its merges add up to the scorecard's 23 commits, its failures
+// to the wasted tries, and its money to the $11.10 spent.
+func demoHours(now time.Time) []web.HourView {
+	commits := []int{0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 3, 1, 2, 1, 0, 2, 4, 1, 2, 1, 3, 1, 0, 0}
+	failed := []int{0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 0, 2, 1, 0, 1, 0, 1, 0, 0, 1, 1, 0}
+	spent := []float64{0, 0, 0, 0, 0, 0, 0.05, 0.42, 0.61, 0.38, 0.74, 0.56, 1.02, 0.91, 0.47, 0.66, 1.32, 0.58, 0.87, 0.52, 0.79, 0.64, 0.41, 0.15}
+	last := now.Truncate(time.Hour)
+	hours := make([]web.HourView, len(commits))
+	for i := range hours {
+		hours[i] = web.HourView{Start: last.Add(-time.Duration(len(commits)-1-i) * time.Hour), Commits: commits[i], Failed: failed[i], SpentUSD: spent[i]}
+	}
+	return hours
 }
 
 // demoSwarm is the theater: three agents with their live edits, the messages

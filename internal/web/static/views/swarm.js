@@ -628,7 +628,7 @@ export function render(el, ctx) {
   const collabList = collab.length
     ? h(
         "ol",
-        { class: "scroll swarm-collab__list" },
+        { class: "swarm-collab__list" },
         collabItems.map((item) => item.el),
       )
     : h(
@@ -657,7 +657,7 @@ export function render(el, ctx) {
         "section",
         { class: "panel swarm__agents", "aria-label": "Agents" },
         h("h2", { class: "swarm__section-title" }, "Agents"),
-        h("div", { class: "scroll swarm__agent-list" }, cardList),
+        h("div", { class: "swarm__agent-list" }, cardList),
       ),
       h(
         "section",

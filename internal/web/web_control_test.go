@@ -334,3 +334,58 @@ func TestFilesAreListedForThePromptBarsAtCompletion(t *testing.T) {
 		t.Errorf("with no file list: %d, want 501", none.StatusCode)
 	}
 }
+
+// modeController is a Controller that also takes the prompt bar's two modes.
+type modeController struct {
+	stubController
+	talked []string
+	built  []string
+}
+
+func (c *modeController) Talk(_ context.Context, project, text, by string) (SayResult, error) {
+	c.talked = append(c.talked, project+"|"+text)
+	return SayResult{Answer: "talked", Handled: true}, nil
+}
+
+func (c *modeController) Build(_ context.Context, project, text, by string) (SayResult, error) {
+	c.built = append(c.built, project+"|"+text)
+	return SayResult{Answer: "building", GoalID: "g-2"}, nil
+}
+
+// Each mode reaches its own method and nothing else: talk must never be the
+// path that starts paid work.
+func TestSayModesReachTheirOwnMethods(t *testing.T) {
+	c := &modeController{}
+	base := startControlServer(t, c, Options{})
+
+	do(t, "POST", base+"/api/say", "", `{"text":"how is it going?","project":"shop","mode":"talk"}`, false, nil)
+	_, body := do(t, "POST", base+"/api/say", "", `{"text":"add a cart","project":"shop","mode":"build"}`, false, nil)
+
+	if len(c.talked) != 1 || c.talked[0] != "shop|how is it going?" {
+		t.Errorf("talk got %v", c.talked)
+	}
+	if len(c.built) != 1 || c.built[0] != "shop|add a cart" || !strings.Contains(body, `"goal_id":"g-2"`) {
+		t.Errorf("build got %v, body %q", c.built, body)
+	}
+	if len(c.said) != 0 {
+		t.Errorf("a line with a mode reached Say: %v", c.said)
+	}
+}
+
+// An unknown mode is refused, and a controller that cannot take modes refuses
+// a moded line instead of guessing (a guess could start a goal).
+func TestSayRefusesAModeItCannotHonour(t *testing.T) {
+	plain := &stubController{}
+	base := startControlServer(t, plain, Options{})
+	resp, _ := do(t, "POST", base+"/api/say", "", `{"text":"hi","mode":"talk"}`, false, nil)
+	if resp.StatusCode != http.StatusNotImplemented || len(plain.said) != 0 {
+		t.Errorf("status %d said %v, want 501 and nothing said", resp.StatusCode, plain.said)
+	}
+
+	moded := &modeController{}
+	base = startControlServer(t, moded, Options{})
+	resp, _ = do(t, "POST", base+"/api/say", "", `{"text":"hi","mode":"shout"}`, false, nil)
+	if resp.StatusCode != http.StatusBadRequest || len(moded.talked)+len(moded.built) != 0 {
+		t.Errorf("status %d, want 400 and nothing done", resp.StatusCode)
+	}
+}

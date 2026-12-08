@@ -5,8 +5,10 @@
 // gives way, and the three answers stay pinned to the bottom where a thumb can
 // reach them on a 320px phone.
 import { h, mount } from "../dom.js";
+import { choiceRow } from "./choices.js";
 
-// The three answers, in the order of their number keys.
+// The three answers, left to right. They are chosen with the arrow keys and
+// sent with Enter (see choices.js); there are no number keys.
 const CHOICES = [
   ["retry", "Retry"],
   ["skip", "Skip"],
@@ -17,47 +19,6 @@ const CHOICES = [
 // stream frame, so the open state has to live outside the nodes it belongs to;
 // a disclosure that closes itself a second after it opens is useless.
 const openReasons = new Set();
-
-// The card on screen, for the 1/2/3 keys. Only one needs-you card is ever
-// drawn, so one binding is enough. `keys` maps a key to its real button, so a
-// key press and a tap take the same path (including the disabled state).
-let active = null;
-let listening = false;
-
-// isTextField says whether a key press belongs to something a person is
-// typing in. A "1" in the prompt bar is a character, not an answer.
-function isTextField(node) {
-  if (!node) return false;
-  const tag = node.tagName;
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
-  return !!node.isContentEditable;
-}
-
-function onKeydown(event) {
-  if (!active) return;
-  if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
-  const button = active.keys.get(event.key);
-  if (!button || button.disabled) return;
-  // The card may have been unmounted or hidden since it was drawn.
-  if (!active.el.isConnected || active.el.getClientRects().length === 0) {
-    active = null;
-    return;
-  }
-  if (isTextField(document.activeElement)) return;
-  // A bare "1" is a shortcut only where it is advertised: while the card has
-  // the keyboard (or nothing does). Someone tabbing through another control
-  // must be able to press 1 without retrying their goal.
-  const focus = document.activeElement;
-  if (focus && focus !== document.body && !active.el.contains(focus)) return;
-  event.preventDefault();
-  button.click();
-}
-
-function listen() {
-  if (listening) return;
-  listening = true;
-  document.addEventListener("keydown", onKeydown);
-}
 
 // newestNeeding is the most recent goal waiting on a person. Threads arrive
 // newest first; the created time is compared as well so the card stays right
@@ -156,61 +117,67 @@ function needsCard(el, ctx, thread) {
   const buttons = [];
   let press = () => {};
 
-  const choices = h(
-    "div",
-    { class: "needs__choices" },
-    CHOICES.map(([choice, label], index) => {
-      const button = h(
-        "button",
-        {
-          class: choice === "retry" ? "btn btn--primary needs__choice" : choice === "cancel" ? "btn btn--danger needs__choice" : "btn needs__choice",
-          type: "button",
-          "aria-keyshortcuts": String(index + 1),
-          // A stable name for this answer, so a repaint can put the keyboard
-          // back on it (the node itself is replaced).
-          "data-need-choice": choice,
-          onclick: () => press(choice),
-        },
-        h("kbd", { class: "needs__key", "aria-hidden": "true" }, String(index + 1)),
-        label,
-      );
-      // An answer already on its way keeps its buttons shut across a repaint.
-      if (answering.has(thread.id)) button.disabled = true;
-      buttons.push(button);
-      return button;
-    }),
-  );
+  const answers = CHOICES.map(([choice, label]) => {
+    const button = h(
+      "button",
+      {
+        class: choice === "retry" ? "btn btn--primary needs__choice" : choice === "cancel" ? "btn btn--danger needs__choice" : "btn needs__choice",
+        type: "button",
+        // A stable name for this answer, so a repaint can put the keyboard
+        // back on it (the node itself is replaced).
+        "data-need-choice": choice,
+        onclick: () => press(choice),
+      },
+      h("span", { class: "choice__label" }, label),
+    );
+    // An answer already on its way keeps its buttons shut across a repaint.
+    if (answering.has(thread.id)) button.disabled = true;
+    buttons.push(button);
+    return { name: choice, button };
+  });
+  const choices = choiceRow("needs:" + thread.id, "Answer", answers, "needs__choices");
 
   press = (choice) => runAction(ctx, card, buttons, { action: ctx.actions && ctx.actions.answer, args: [thread.id, choice] });
 
+  // Two parts: the words (title, checks, reason) and the answers. A wide card
+  // sets them side by side, a narrow one stacks them.
   mount(
     card,
-    h("h2", { class: "needs__title" }, thread.title || "A goal needs you"),
     h(
       "div",
-      { class: "needs__middle" },
+      { class: "needs__body" },
+      h("h2", { class: "needs__title" }, thread.title || "A goal needs you"),
+      h(
+        "div",
+        { class: "needs__middle" },
       checksBlock(thread),
       reasonBlock(thread, () => {
-        paint(el, ctx);
-        return el.querySelector(".needs__read");
-      }),
+          paint(el, ctx);
+          return el.querySelector(".needs__read");
+        }),
+      ),
     ),
     h(
       "div",
       { class: "needs__foot" },
       choices,
-      h("p", { class: "needs__hint dim" }, "or type an answer below"),
+      h(
+        "p",
+        { class: "needs__hint dim" },
+        h(
+          "span",
+          { class: "needs__keys" },
+          h("kbd", { class: "key" }, "←"),
+          h("kbd", { class: "key" }, "→"),
+          " choose · ",
+          h("kbd", { class: "key" }, "Enter"),
+          " answer · ",
+        ),
+        "or type below",
+      ),
     ),
   );
 
-  active = {
-    el: card,
-    keys: new Map([
-      ["1", buttons[0]],
-      ["2", buttons[1]],
-      ["3", buttons[2]],
-    ]),
-  };
   return card;
 }
 
@@ -223,37 +190,42 @@ function recoveryCard(ctx, recovery) {
   const buttons = [];
   const run = (choice) => runAction(ctx, card, buttons, { action: ctx.actions && ctx.actions.recover, args: [recovery.goal, choice] });
 
+  const answers = [];
   const fix = h(
     "button",
     { class: "btn btn--primary", type: "button", "data-need-choice": "fix", onclick: () => run("fix") },
-    "Fix the failing tests first",
+    h("span", { class: "choice__label" }, "Fix the failing tests first"),
   );
   buttons.push(fix);
+  answers.push({ name: "fix", button: fix });
 
-  let build = null;
   if (recovery.build_cmd) {
-    build = h(
+    const build = h(
       "button",
       { class: "btn", type: "button", title: "Run: " + recovery.build_cmd, "data-need-choice": "build", onclick: () => run("build") },
-      "Use the build check",
+      h("span", { class: "choice__label" }, "Use the build check"),
     );
     buttons.push(build);
+    answers.push({ name: "build", button: build });
   }
 
   mount(
     card,
-    h("h2", { class: "needs__title" }, "A goal could not start"),
-    h("p", { class: "needs__reason needs__reason--plain" }, recovery.message || "The project's own tests already fail."),
-    recovery.detail
-      ? h(
-          "details",
-          { class: "needs__details" },
-          h("summary", { class: "needs__summary" }, "Details"),
-          h("pre", { class: "needs__detail" }, recovery.detail),
-        )
-      : null,
-    h("div", { class: "needs__choices needs__choices--recovery" }, fix, build),
-    recovery.project ? h("p", { class: "needs__hint dim" }, "Project: " + recovery.project) : null,
+    h(
+      "div",
+      { class: "needs__body" },
+      h("h2", { class: "needs__title" }, "A goal could not start" + (recovery.project ? " in " + recovery.project : "")),
+      h("p", { class: "needs__reason needs__reason--plain" }, recovery.message || "The project's own tests already fail."),
+      recovery.detail
+        ? h(
+            "details",
+            { class: "needs__details" },
+            h("summary", { class: "needs__summary" }, "Details"),
+            h("pre", { class: "needs__detail" }, recovery.detail),
+          )
+        : null,
+    ),
+    h("div", { class: "needs__foot" }, choiceRow("recovery:" + (recovery.goal || ""), "How to start", answers, "needs__choices needs__choices--recovery")),
   );
   return card;
 }
@@ -281,8 +253,6 @@ function paint(el, ctx) {
   const status = (ctx.state && ctx.state.status) || {};
   const thread = newestNeeding(status.threads || []);
   const refocus = focusedControl(el);
-  active = null;
-
   const cards = [];
   if (thread) cards.push(needsCard(el, ctx, thread));
   if (status.recovery) cards.push(recoveryCard(ctx, status.recovery));
@@ -292,7 +262,6 @@ function paint(el, ctx) {
     return;
   }
   mount(el, h("div", { class: "needs" }, cards));
-  if (thread) listen();
   if (refocus) restoreFocus(el, refocus);
 }
 

@@ -1,13 +1,11 @@
 /* The spend view and the budget settings. Only Obsidian Forge tokens are
    used; every changing number sits in .num for tabular figures. */
 
+/* The page column (#main) is the one thing that scrolls; a view never
+   scrolls inside it, so the wheel and the scrollbar always mean the page. */
 .spend,
 .settings {
-  height: 100%;
   min-height: 0;
-  overflow: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--hairline) transparent;
 }
 
 .spend {
@@ -195,113 +193,6 @@
   color: var(--muted);
 }
 
-/* ---- providers --------------------------------------------------------- */
-
-.spend-providers {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--space-2);
-}
-
-.spend-provider {
-  display: grid;
-  gap: 4px;
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--hairline);
-}
-
-.spend-provider:first-child {
-  padding-top: 0;
-  border-top: 0;
-}
-
-.spend-provider__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
-
-.spend-provider__name {
-  font-weight: 600;
-}
-
-.spend-provider__detail {
-  font-size: 12px;
-}
-
-.spend-provider__active {
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.spend-provider__money {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  flex-wrap: wrap;
-  font-size: 13px;
-}
-
-.spend-provider__cap {
-  font-size: 12px;
-}
-
-.spend-provider__held {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-/* ---- the last 24 hours ------------------------------------------------ */
-
-/* Four figures in one panel, divided by hairlines rather than boxed one by
-   one: boxes inside a box read as clutter, rules read as a row. */
-.spend-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
-  margin-bottom: var(--space-3);
-  padding: 0;
-  /* clip, not hidden: it rounds the corners without making this a scroll
-     box, which a flex column would then squash to nothing. */
-  overflow: clip;
-}
-
-/* Each figure's rules sit one pixel out, on top of the panel's own border in
-   the same colour, so a figure that starts a row or a column shows no extra
-   line, however the four wrap. */
-.spend-figure {
-  margin: -1px 0 0 -1px;
-  padding: var(--space-3) var(--space-4);
-  border-top: 1px solid var(--hairline);
-  border-left: 1px solid var(--hairline);
-}
-
-.spend-figure__label {
-  margin: 0;
-  font: 400 12px/1.4 var(--mono);
-  color: var(--muted);
-}
-
-.spend-figure__value {
-  margin: 6px 0 2px;
-  font: 600 26px/1.1 var(--sans);
-  letter-spacing: -0.01em;
-  white-space: nowrap;
-}
-
-.spend-figure__note {
-  margin: 0;
-  font-size: 12px;
-  color: var(--dim);
-}
-
 .spend-section__lead {
   margin: 0;
   font-size: 15px;
@@ -335,11 +226,11 @@
   background: var(--muted);
 }
 
-.spend-provider .cells {
+.accounts .cells {
   height: 10px;
 }
 
-.spend-provider .cells__cell--spent {
+.accounts .cells__cell--spent {
   background: var(--amber);
 }
 
@@ -517,5 +408,116 @@
 
   .budget-row__field {
     width: 100%;
+  }
+}
+
+/* ---- the accounts table ----------------------------------------------------- */
+
+.accounts__wrap {
+  overflow-x: auto;
+}
+
+.accounts {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.accounts thead th {
+  padding: 0 var(--space-3) var(--space-2) 0;
+  border-bottom: 1px solid var(--hairline);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--dim);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.accounts__row > * {
+  padding: var(--space-3) var(--space-3) var(--space-3) 0;
+  border-bottom: 1px solid var(--hairline);
+  vertical-align: middle;
+  text-align: left;
+}
+
+.accounts__row:last-child > * {
+  border-bottom: 0;
+}
+
+.accounts__name {
+  font-weight: 500;
+  color: var(--text);
+}
+
+.accounts__detail {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--dim);
+}
+
+.accounts__active {
+  font-family: var(--mono);
+  color: var(--muted);
+}
+
+.accounts__meter {
+  width: 40%;
+  min-width: 140px;
+}
+
+.accounts__money {
+  font-family: var(--mono);
+  white-space: nowrap;
+}
+
+.accounts__cap {
+  color: var(--dim);
+}
+
+.accounts__held {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* On a phone the table becomes one card per account: name and state on the
+   first line, the meter and the money under them. */
+@media (max-width: 640px) {
+  .accounts thead {
+    display: none;
+  }
+
+  .accounts,
+  .accounts tbody {
+    display: block;
+  }
+
+  .accounts__row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3) 0;
+    border-bottom: 1px solid var(--hairline);
+  }
+
+  .accounts__row:last-child {
+    border-bottom: 0;
+  }
+
+  .accounts__row > * {
+    padding: 0;
+    border: 0;
+  }
+
+  .accounts__active {
+    display: none;
+  }
+
+  .accounts__meter {
+    grid-column: 1 / -1;
+    width: auto;
+    min-width: 0;
   }
 }

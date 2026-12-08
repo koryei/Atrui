@@ -310,6 +310,14 @@ type ProjectView struct {
 	DailyBudgetUSD float64 `json:"daily_budget_usd"`
 }
 
+// HourView is one clock hour of the last day.
+type HourView struct {
+	Start    time.Time `json:"start"`
+	Commits  int       `json:"commits"`
+	Failed   int       `json:"failed"`
+	SpentUSD float64   `json:"spent_usd"`
+}
+
 // KPIView is the Wrapped scorecard.
 type KPIView struct {
 	Commits          int                `json:"commits"`
@@ -330,6 +338,9 @@ type KPIView struct {
 	WastePct  float64 `json:"waste_pct"`
 	// StageSeconds is the average time an attempt spent per stage.
 	StageSeconds map[string]float64 `json:"stage_seconds"`
+	// Hours is the last 24 hours, hour by hour, oldest first: the series the
+	// dashboard's charts draw. Empty when the daemon keeps no event log.
+	Hours []HourView `json:"hours,omitempty"`
 }
 
 // AccountView is one API account: its state and how much of its budget is left.
@@ -630,6 +641,28 @@ type Controller interface {
 	Recover(ctx context.Context, goalID, choice, by string) (string, error)
 	// SetBudget changes a project's daily limit, in dollars.
 	SetBudget(ctx context.Context, project string, usd float64, by string) (string, error)
+}
+
+// The prompt bar's two modes. The person picks one, so it is always plain
+// whether a line is talk or a request for code: talk can answer and steer but
+// never starts a goal, and build always starts one.
+const (
+	// SayTalk answers a line about the project. It never starts a goal.
+	SayTalk = "talk"
+	// SayBuild starts a goal from the line, as typed.
+	SayBuild = "build"
+)
+
+// ModeController is an optional extra of Controller for the prompt bar's two
+// modes. A Controller without it only takes lines with no mode (Say decides),
+// and a line sent with a mode is refused rather than guessed at, because a
+// guess could start paid work the person only meant to talk about.
+type ModeController interface {
+	// Talk answers a line and may steer the work, but never starts a goal.
+	// A line that asks for code is answered with a note to switch to build.
+	Talk(ctx context.Context, project, text, by string) (SayResult, error)
+	// Build starts a goal from the line and reports which one.
+	Build(ctx context.Context, project, text, by string) (SayResult, error)
 }
 
 // SayResult is what the orchestrator did with a typed line.

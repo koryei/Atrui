@@ -54,6 +54,22 @@ type Scorecard struct {
 	// Stage constants), over TimedAttempts attempts.
 	StageSeconds  map[string]float64 `json:"stage_seconds"`
 	TimedAttempts int                `json:"timed_attempts"`
+	// Hours is the window hour by hour, oldest first (see Hour).
+	Hours []Hour `json:"hours"`
+}
+
+// Hour is one hour of the window: what merged, what failed and what was spent
+// in it. Scorecard.Hours holds one per hour of Window, oldest first, the last
+// one being the hour that is still running.
+type Hour struct {
+	// Start is when the hour began.
+	Start time.Time `json:"start"`
+	// Commits is the tickets merged in the hour, Failed the attempts that
+	// failed in it.
+	Commits int `json:"commits"`
+	Failed  int `json:"failed"`
+	// SpentUSD is the settled cost of the runs priced in the hour.
+	SpentUSD float64 `json:"spent_usd"`
 }
 
 // Stage names used in Scorecard.StageSeconds.

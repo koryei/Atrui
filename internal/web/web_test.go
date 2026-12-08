@@ -182,7 +182,7 @@ func TestTheDashboardUsesTheObsidianForgeKit(t *testing.T) {
 
 func TestBrandFontsAreServedFromTheBinary(t *testing.T) {
 	srv := startTestServer(t, fakeProvider{})
-	for _, name := range []string{"inter-latin.woff2", "jetbrains-mono-latin.woff2"} {
+	for _, name := range []string{"inter-latin.woff2", "jetbrains-mono-latin.woff2", "departure-mono.woff2"} {
 		resp, body := get(t, "http://"+srv.Addr()+"/fonts/"+name)
 		if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "font/woff2" || len(body) < 10000 {
 			t.Errorf("%s: status %d, type %q, %d bytes", name, resp.StatusCode, resp.Header.Get("Content-Type"), len(body))

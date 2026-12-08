@@ -1,0 +1,279 @@
+/* The panel of key numbers and the dot-matrix charts (views/charts.js),
+   shared by the overview and the spend page.
+
+   Type follows one rule: names of things are set in the mono face, figures
+   in the pixel face, and sentences in the sans face. */
+
+/* ---- a panel's name -------------------------------------------------------- */
+
+.panel__title {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* ---- the four key numbers ------------------------------------------------------ */
+
+/* Four tiles in one panel. The rules between them stop short of the panel's
+   edge, so the row reads as one instrument rather than four boxes. */
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  padding: var(--space-2) 0;
+}
+
+.kpi {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+}
+
+.kpi + .kpi {
+  border-left: 1px solid var(--hairline);
+}
+
+/* Wrapped onto a row of its own, a tile has no neighbour on its left. */
+@media (max-width: 1100px) {
+  .kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: var(--space-2);
+  }
+
+  .kpi:nth-child(odd) {
+    border-left: 0;
+  }
+}
+
+@media (max-width: 520px) {
+  .kpis {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .kpi + .kpi {
+    border-left: 0;
+    border-top: 1px solid var(--hairline);
+  }
+}
+
+.kpi__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.kpi__chip {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--hairline);
+  border-radius: 7px;
+  background: var(--obsidian);
+}
+
+.kpi__chip--ok {
+  color: var(--emerald);
+  border-color: rgba(16, 185, 129, 0.35);
+  background: rgba(16, 185, 129, 0.08);
+}
+
+.kpi__chip--warn {
+  color: var(--amber);
+  border-color: rgba(245, 158, 11, 0.35);
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.kpi__chip--cyan {
+  color: var(--cyan);
+  border-color: rgba(56, 189, 248, 0.35);
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.kpi__chip--bad {
+  color: var(--crimson);
+  border-color: rgba(239, 68, 68, 0.35);
+  background: rgba(239, 68, 68, 0.08);
+}
+
+.kpi__value {
+  margin: 0;
+  font-family: var(--pixel);
+  font-size: 36px;
+  font-weight: 400;
+  line-height: 1;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.kpi__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px var(--space-2);
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.kpi__delta {
+  display: inline-flex;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.kpi__delta--good {
+  color: var(--emerald);
+}
+
+.kpi__delta--bad {
+  color: var(--crimson);
+}
+
+/* ---- the dot-matrix chart ---------------------------------------------------------- */
+
+.chart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.chart__figure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+.chart__value {
+  margin: 0;
+  font-family: var(--pixel);
+  font-size: 36px;
+  line-height: 1;
+  color: var(--text);
+}
+
+.chart__aside {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.chart__body {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.chart__scale {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 36px;
+  height: 180px;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1;
+  color: var(--dim);
+  text-align: right;
+}
+
+.chart__plot {
+  position: relative;
+}
+
+.dots {
+  display: grid;
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+  gap: 1px;
+  height: 180px;
+}
+
+.dots__col {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: space-between;
+  align-items: center;
+  transition-property: opacity;
+  transition-duration: 150ms;
+}
+
+/* Pointing at an hour dims the others, so its column stands out. */
+@media (hover: hover) {
+  .dots:hover .dots__col:not(:hover) {
+    opacity: 0.4;
+  }
+}
+
+.dots__dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 1px;
+  background: #18181D;
+}
+
+.dots__dot--ok {
+  background: var(--emerald);
+}
+
+.dots__dot--warn {
+  background: var(--amber);
+}
+
+/* The outline over the lit tops. It never takes the pointer, so every
+   column's hover title stays reachable through it. */
+.dots__line {
+  position: absolute;
+  inset: 0 0 auto;
+  width: 100%;
+  height: 180px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.dots__line polyline {
+  fill: none;
+  stroke-width: 1.5px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.dots__line--ok polyline {
+  stroke: var(--emerald);
+}
+
+.dots__line--warn polyline {
+  stroke: var(--amber);
+}
+
+.chart__axis {
+  display: flex;
+  justify-content: space-between;
+  padding-left: calc(36px + var(--space-3));
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--dim);
+}
+
+/* On a phone the columns are narrower than a dot: the dots shrink with
+   them rather than overlapping. */
+@media (max-width: 520px) {
+  .dots__dot {
+    width: 3px;
+    height: 3px;
+  }
+}

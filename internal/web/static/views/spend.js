@@ -7,6 +7,7 @@
 import { h, mount } from "../dom.js";
 import { icon } from "../icons.js";
 import { roll } from "../motion.js";
+import { delta, halves, kpiPanel, spendChart } from "./charts.js";
 
 // ---- formatting ----------------------------------------------------------
 
@@ -134,41 +135,42 @@ function providerState(state) {
   }
 }
 
+// providerRow is one line of the accounts table: the name, its state as a
+// pill, how many runs it has going, a tile meter of today's cap and the money.
 function providerRow(provider) {
   const state = providerState(provider.state);
   const spent = Number(provider.spent_today_usd || 0);
   const held = Number(provider.held_today_usd || 0);
   const cap = Number(provider.daily_cap_usd || 0);
+  const active = Number(provider.active || 0);
   return h(
-    "li",
-    { class: "spend-provider" },
+    "tr",
+    { class: "accounts__row" },
     h(
-      "div",
-      { class: "spend-provider__head" },
-      h("span", { class: "spend-provider__name" }, provider.name || "Provider"),
-      h("span", { class: "pill" + (state.tone ? " " + state.tone : "") }, state.mark + " " + state.word),
-      provider.detail ? h("span", { class: "spend-provider__detail muted" }, provider.detail) : null,
-      Number(provider.active || 0) > 0
-        ? h("span", { class: "spend-provider__active" }, h("span", { class: "num" }, Number(provider.active)), " working")
-        : null,
+      "th",
+      { scope: "row", class: "accounts__name" },
+      h("span", null, provider.name || "Provider"),
+      provider.detail ? h("span", { class: "accounts__detail" }, provider.detail) : null,
     ),
-    cap > 0
-      ? cells([{ key: "spent", value: spent }, { key: "held", value: held }, { key: "rest", value: Math.max(0, cap - spent - held) }], 40)
-      : null,
+    h("td", { class: "accounts__state" }, h("span", { class: "pill" + (state.tone ? " " + state.tone : "") }, state.mark + " " + state.word)),
+    h("td", { class: "accounts__active num", "data-label": "Working" }, active > 0 ? String(active) : "—"),
     h(
-      "div",
-      { class: "spend-provider__money" },
+      "td",
+      { class: "accounts__meter" },
+      cap > 0
+        ? cells([{ key: "spent", value: spent }, { key: "held", value: held }, { key: "rest", value: Math.max(0, cap - spent - held) }], 30)
+        : h("span", { class: "muted" }, "no daily cap"),
+    ),
+    h(
+      "td",
+      { class: "accounts__money" },
       h("span", { class: "num" }, money(spent)),
-      h(
-        "span",
-        { class: "spend-provider__cap muted" },
-        cap > 0 ? [" of ", h("span", { class: "num" }, money(cap)), " today"] : " spent today",
-      ),
+      cap > 0 ? h("span", { class: "accounts__cap num" }, " / " + money(cap)) : null,
       held > 0
         ? h(
             "span",
-            { class: "spend-provider__held", title: "Set aside for runs still finishing; never added to what is spent" },
-            h("span", { class: "pill" }, "◷"),
+            { class: "accounts__held", title: "Set aside for runs still finishing; never added to what is spent" },
+            "◷ ",
             h("span", { class: "num" }, money(held)),
             " set aside",
           )
@@ -188,7 +190,28 @@ function providersPanel(providers) {
       providers.length ? h("span", { class: "spend-section__note" }, providers.length + " connected") : null,
     ),
     providers.length
-      ? h("ul", { class: "spend-providers" }, providers.map(providerRow))
+      ? h(
+          "div",
+          { class: "accounts__wrap" },
+          h(
+            "table",
+            { class: "accounts" },
+            h(
+              "thead",
+              null,
+              h(
+                "tr",
+                null,
+                h("th", { scope: "col" }, "Provider"),
+                h("th", { scope: "col" }, "State"),
+                h("th", { scope: "col" }, "Working"),
+                h("th", { scope: "col" }, "Today's cap"),
+                h("th", { scope: "col" }, "Spent"),
+              ),
+            ),
+            h("tbody", null, providers.map(providerRow)),
+          ),
+        )
       : h("p", { class: "spend-empty muted" }, "No providers are connected yet. Connect one from the terminal with atrui connect."),
   );
 }
@@ -225,27 +248,51 @@ function cells(parts, total = 60) {
   return row;
 }
 
-function figure(label, value, note) {
-  return h(
-    "div",
-    { class: "spend-figure" },
-    h("p", { class: "spend-figure__label" }, label),
-    h("p", { class: "spend-figure__value num" }, typeof value === "string" ? roll(value, "figure-" + label) : value),
-    note ? h("p", { class: "spend-figure__note" }, note) : null,
-  );
-}
+// ---- the last day ------------------------------------------------------------
 
-// dayStrip is the few numbers that say how the last day went. A share or an
-// average with no commits behind it would be made up, so those wait for one.
-function dayStrip(kpis) {
-  const perHour = Number(kpis.commits_per_hour || 0);
-  const figures = [figure("Commits", count(kpis.commits), perHour > 0 ? `${perHour} an hour` : "in the last 24 hours")];
-  if (kpis.commits > 0) {
-    figures.push(figure("First pass", pct(kpis.first_pass_pct), "merged on the first try"));
-    figures.push(figure("Cost per commit", money(kpis.cost_per_commit_usd), "on average"));
-    if (kpis.has_cache_data) figures.push(figure("Cache hit", pct(kpis.cache_hit_pct), "prompt read from cache"));
-  }
-  return h("section", { class: "panel spend-strip", "aria-label": "The last 24 hours" }, figures);
+// kpiStrip is the four figures that say how the last day's money went. A
+// share or an average with no commits behind it would be made up, so those
+// say so.
+function kpiStrip(kpis) {
+  const split = halves(kpis);
+  const commits = Number(kpis.commits || 0);
+  const spent = Number(kpis.merged_usd || 0) + Number(kpis.wasted_usd || 0);
+  const failed = split ? split.before.failed + split.after.failed : null;
+  const perCommit = (half) => (half.commits > 0 ? half.spent / half.commits : 0);
+  return kpiPanel("The last 24 hours", [
+    {
+      name: "Spent",
+      iconName: "spend",
+      tone: "warn",
+      value: money(spent),
+      note: "last 24 hours",
+      change: split && delta(split.before.spent, split.after.spent, "down"),
+    },
+    {
+      name: "Cost per commit",
+      iconName: "commit",
+      tone: "ok",
+      value: commits > 0 ? money(kpis.cost_per_commit_usd) : "—",
+      note: commits > 0 ? `${count(commits)} commits` : "waits for a commit",
+      change: split && delta(perCommit(split.before), perCommit(split.after), "down"),
+    },
+    {
+      name: "First pass",
+      iconName: "check",
+      tone: "cyan",
+      value: commits > 0 ? pct(kpis.first_pass_pct) : "—",
+      note: commits > 0 ? "merged on the first try" : "waits for a commit",
+      change: null,
+    },
+    {
+      name: "Failed tries",
+      iconName: "cross",
+      tone: "bad",
+      value: failed === null ? "—" : count(failed),
+      note: "did not pass the tests",
+      change: split && delta(split.before.failed, split.after.failed, "down"),
+    },
+  ]);
 }
 
 // moneyPanel is where the last day's money went: into commits, into tries
@@ -364,7 +411,8 @@ export function render(el, ctx) {
         h("p", { class: "spend__sub muted" }, "Today's money, how the last day went, and the providers."),
       ),
       hero(budget),
-      kpis ? dayStrip(kpis) : null,
+      kpis ? kpiStrip(kpis) : null,
+      kpis ? spendChart(kpis) : null,
       h(
         "div",
         { class: "spend__grid" },

@@ -1,16 +1,11 @@
-// The goals rail: one row per goal with its state, title and progress line,
-// and the tasks of the goal that is open.
-//
-// A goal is a disclosure button: clicking it (Enter and Space already work on
-// a button) opens its tasks, and clicking it again closes them. Arrow Up and
-// Arrow Down move the selection. A re-render replaces the list, so the row
-// that had the keyboard is focused again afterwards.
+// A goal: its state, its tasks and the controls that act on it. The overview
+// lists goals in a table (views/overview.js); the one that is opened is drawn
+// here, in the drawer on the right.
 //
 // The view only reads the daemon's picture (ctx.state) and asks the shell to
 // change things through ctx.actions; it never touches the state itself.
 
 import { h, mount } from "../dom.js";
-import { visibleThreads } from "../store.js";
 
 // The daemon's words for a goal's state, with the symbol that carries them.
 // Planning and working share the filled circle; the word and the colour tell
@@ -313,218 +308,67 @@ function goalActions(ctx, goal) {
   return h("div", { class: "goal__actions" }, shown);
 }
 
-// goalRow is one goal and, when it is open, its tasks. The tasks stay in the
-// DOM only while the goal is open, so a stuck task's note is never shown (or
-// read out) behind a closed row.
-function goalRow(ctx, goal, expanded) {
+// ---- what other views use ----------------------------------------------------
+
+export { goalState, slug, progressLine };
+
+// goalBar is a goal's tasks as a row of small cells, one per task, coloured
+// by state: emerald done, amber working, crimson stuck, dark waiting. The
+// "3 of 7" beside it carries the same facts in words.
+export function goalBar(goal, cells = 20) {
+  const tasks = goal.tasks || [];
+  const bar = h("span", { class: "goal-bar", "aria-hidden": "true" });
+  if (!tasks.length) {
+    for (let i = 0; i < cells; i++) bar.appendChild(h("span", { class: "goal-bar__seg goal-bar__seg--waiting" }));
+    return bar;
+  }
+  // Each task gets an equal share of the cells, so a goal of 3 tasks and one
+  // of 30 draw bars of the same length.
+  for (let i = 0; i < cells; i++) {
+    const task = tasks[Math.min(tasks.length - 1, Math.floor((i * tasks.length) / cells))];
+    bar.appendChild(h("span", { class: `goal-bar__seg goal-bar__seg--${slug(task.state)}` }));
+  }
+  return bar;
+}
+
+// doneCount is "3 of 7", or "" for a goal with no tasks yet.
+export function doneCount(goal) {
+  const tasks = goal.tasks || [];
+  if (!tasks.length) return "";
+  return `${tasks.filter((t) => t.state === "done").length} of ${tasks.length}`;
+}
+
+// renderGoal draws one goal in the drawer: its state, where it stands, its
+// tasks (a stuck one with its note) and the controls that make sense now.
+export function renderGoal(el, ctx, goal) {
   const state = goalState(goal);
   const progress = progressLine(goal);
-  const tasksId = `goal-tasks-${safeId(goal.id)}`;
-  return h(
-    "li",
-    { class: "goal" },
-    h(
-      "button",
-      {
-        type: "button",
-        class: "goal__button" + (expanded ? " goal__button--selected" : ""),
-        "aria-expanded": expanded ? "true" : "false",
-        "aria-controls": tasksId,
-        "data-goal": goal.id,
-        onclick: () => ctx.actions.selectGoal(expanded ? "" : goal.id),
-      },
-      h(
-        "span",
-        { class: "goal__top" },
-        h(
-          "span",
-          { class: `goal__state pill pill--${state.tone || "warn"} goal__state--${slug(goal.state)}` },
-          h("span", { "aria-hidden": "true" }, state.glyph),
-          " " + state.word
-        )
-      ),
-      h("span", { class: "goal__title" }, goal.title || goal.id),
-      taskBar(goal),
-      progress ? h("span", { class: "goal__progress", title: progress }, progress) : null
-    ),
-    h(
-      "div",
-      { class: "goal__tasks", id: tasksId, hidden: !expanded },
-      expanded ? [taskList(goal), goalActions(ctx, goal)] : null
-    )
-  );
-}
-
-// countProjects says whether grouping would mean anything.
-function countProjects(threads) {
-  const names = new Set();
-  for (const thread of threads) names.add(thread.project || "");
-  return names.size;
-}
-
-// byProject keeps the order the goals arrived in and groups them by project.
-function byProject(threads) {
-  const order = [];
-  const groups = new Map();
-  for (const thread of threads) {
-    const name = thread.project || "";
-    if (!groups.has(name)) {
-      groups.set(name, []);
-      order.push(name);
-    }
-    groups.get(name).push(thread);
-  }
-  return order.map((project) => ({ project, threads: groups.get(project) }));
-}
-
-function emptyLine(ctx) {
-  if (!ctx.state.status) return "Waiting for the daemon…";
-  if (ctx.state.selectedProject) return "No goals in this project yet.";
-  return "No goals yet. Type what you want built below.";
-}
-
-// isTextField says whether the keyboard belongs to something a person is
-// typing in. The rail has no field today, but a control added later must not
-// lose its arrow keys (moving the caret, choosing in a select) to this list.
-function isTextField(node) {
-  if (!node) return false;
-  const tag = node.tagName;
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
-  return !!node.isContentEditable;
-}
-
-// onKeyDown moves the selection with the arrow keys, from whichever row has
-// the keyboard (or from the selected goal when focus is elsewhere).
-function onKeyDown(event, ctx) {
-  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-  // Another handler already used this key.
-  if (event.defaultPrevented) return;
-  // A modified arrow belongs to the browser or the operating system
-  // (Alt+Left is Back, Cmd+Arrow jumps, Shift+Arrow selects), not to the list.
-  if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-  const active = document.activeElement;
-  if (isTextField(active)) return;
-  // Arrow keys belong to the goal list. Inside the controls of an open goal
-  // they would collapse the row the person is working in.
-  if (active && active.closest && active.closest(".goal__actions")) return;
-  const buttons = Array.from(event.currentTarget.querySelectorAll(".goal__button"));
-  if (!buttons.length) return;
-  event.preventDefault();
-  const selected = ctx.state.selectedGoal || "";
-  let index = buttons.indexOf(active);
-  if (index < 0) index = buttons.findIndex((button) => button.dataset.goal === selected);
-  if (index < 0) index = event.key === "ArrowDown" ? -1 : buttons.length;
-  const step = event.key === "ArrowDown" ? 1 : -1;
-  const next = buttons[Math.min(Math.max(index + step, 0), buttons.length - 1)];
-  if (next) ctx.actions.selectGoal(next.dataset.goal);
-}
-
-// filter is what the rail's search field holds. It lives outside the DOM
-// because a stream frame rebuilds the rail, and a filter that forgot itself
-// would put every goal back a few seconds after someone typed.
-let filter = "";
-let redrawRail = () => {};
-
-// The search field is built once and moved back in on every render, so what
-// was typed (and the caret) survives a frame.
-const searchField = h("input", {
-  type: "search",
-  id: "rail-search",
-  class: "field rail__search",
-  "aria-label": "Filter goals",
-  placeholder: "Filter goals",
-  autocomplete: "off",
-  oninput: () => {
-    filter = searchField.value;
-    redrawRail();
-  },
-  onkeydown: (event) => {
-    // Escape clears the filter; the field keeps the keyboard either way.
-    if (event.key === "Escape" && filter) {
-      event.preventDefault();
-      filter = "";
-      searchField.value = "";
-      redrawRail();
-    }
-  },
-});
-
-export function render(el, ctx) {
-  const active = document.activeElement;
-  const hadFocus = active !== el && el.contains(active);
-  // The filter field is restored on its own, with its caret; the goal-button
-  // restore below must not pull the keyboard out of it.
-  const searchHadFocus = active === searchField;
-  const caret = searchHadFocus ? searchField.selectionStart : null;
-  const focusedGoal = hadFocus && active.dataset ? active.dataset.goal || "" : "";
-  // A control under an open goal is focused by id, so a stream frame that
-  // rebuilds the rail does not pull the keyboard out of it.
-  const focusedAction =
-    hadFocus && active.dataset && active.dataset.action
-      ? { goal: active.dataset.goal || "", action: active.dataset.action }
-      : null;
-  // Any other control with an id (a goal's links) is found again by that id.
-  const focusedId = hadFocus && active.id ? active.id : "";
-  const selected = ctx.state.selectedGoal || "";
-  // Arming belongs to one goal: opening another (or closing this one) lets it go.
-  if (armed.goal && armed.goal !== selected) disarm();
-  const needle = filter.trim().toLowerCase();
-  const threads = visibleThreads().filter(
-    (goal) => !needle || ((goal.title || "") + " " + (goal.project || "")).toLowerCase().includes(needle)
-  );
-  // A heading per project is only useful when goals of several projects are
-  // on screen at once.
-  const grouped = !ctx.state.selectedProject && countProjects(threads) > 1;
-
-  const items = [];
-  if (!threads.length) {
-    const line = needle ? `No goal matches "${filter.trim()}".` : emptyLine(ctx);
-    items.push(h("li", { class: "goals__empty empty muted" }, line));
-  } else if (grouped) {
-    for (const group of byProject(threads)) {
-      items.push(
-        h(
-          "li",
-          { class: "goals__group" },
-          h("h3", { class: "goals__group-title" }, group.project || "General"),
-          h(
-            "ol",
-            { class: "goals__group-list" },
-            group.threads.map((goal) => goalRow(ctx, goal, goal.id === selected))
-          )
-        )
-      );
-    }
-  } else {
-    for (const goal of threads) items.push(goalRow(ctx, goal, goal.id === selected));
-  }
-
-  if (searchField.value !== filter) searchField.value = filter;
+  // Arming belongs to one goal: opening another lets it go.
+  if (armed.goal && armed.goal !== goal.id) disarm();
   mount(
     el,
-    searchField,
-    h("ol", { class: "rail__goals", onkeydown: (event) => onKeyDown(event, ctx) }, items)
+    h(
+      "section",
+      { class: "drawer-goal", "aria-labelledby": "drawer-goal-title" },
+      h(
+        "p",
+        { class: "drawer-goal__meta" },
+        h(
+          "span",
+          { class: `pill pill--${state.tone || "warn"}` },
+          h("span", { "aria-hidden": "true" }, state.glyph),
+          " " + state.word,
+        ),
+        goal.project ? h("span", { class: "drawer-goal__project" }, goal.project) : null,
+        goal.author ? h("span", { class: "drawer-goal__project" }, "asked by " + goal.author) : null,
+      ),
+      h("h2", { class: "drawer-goal__title", id: "drawer-goal-title" }, goal.title || goal.id),
+      progress ? h("p", { class: "drawer-goal__progress" }, progress) : null,
+      goal.tasks && goal.tasks.length ? h("div", { class: "drawer-goal__bar" }, goalBar(goal, 40), h("span", { class: "num" }, doneCount(goal))) : null,
+      goal.needs_you ? h("p", { class: "drawer-goal__needs" }, goal.needs_you) : null,
+      goalActions(ctx, goal),
+      h("h3", { class: "drawer-goal__label" }, "Tasks"),
+      taskList(goal),
+    ),
   );
-  redrawRail = () => render(el, ctx);
-
-  if (searchHadFocus) {
-    searchField.focus();
-    searchField.setSelectionRange(caret, caret);
-  } else if (hadFocus) {
-    const buttons = Array.from(el.querySelectorAll(".goal__button"));
-    const actionTarget = focusedAction
-      ? document.getElementById(actionId(focusedAction.goal, focusedAction.action))
-      : null;
-    const idTarget = focusedId ? document.getElementById(focusedId) : null;
-    // What had the keyboard wins over what is merely expanded: tabbing to
-    // another goal's link and pressing Enter must follow the link, not
-    // collapse the goal.
-    const wanted = focusedGoal || selected;
-    const target =
-      (actionTarget && el.contains(actionTarget) ? actionTarget : null) ||
-      (idTarget && el.contains(idTarget) ? idTarget : null) ||
-      buttons.find((button) => button.dataset.goal === wanted) ||
-      buttons[0];
-    if (target) target.focus();
-  }
 }

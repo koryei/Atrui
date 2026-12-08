@@ -36,9 +36,12 @@ function safely(run) {
 // The marker is one block behind the current tab that glides to the next one
 // on a route change, so the eye follows where it went. Its last place is kept
 // here because the tab row is rebuilt on every route change.
-let lastTab = null;
+// One remembered place per marker: the header tabs and the sidebar each have
+// their own, keyed by the name the caller gives.
+const lastPlace = new Map();
 
-export function glideTabs(nav) {
+export function glideTabs(nav, key = "tabs") {
+  const lastTab = lastPlace.get(key) || null;
   const current = nav.querySelector(".tab--on");
   let marker = nav.querySelector(".tabs__marker");
   if (!marker) {
@@ -68,7 +71,7 @@ export function glideTabs(nav) {
       ),
     );
   }
-  lastTab = place;
+  lastPlace.set(key, place);
 }
 
 // ---- rolling digits ---------------------------------------------------------
@@ -156,16 +159,29 @@ export function enter(parts) {
   for (const part of list) wave(part);
 }
 
-// wave fills the lit tiles and ticks inside a part, left to right.
+// wave fills the lit tiles and ticks inside a part, left to right, and draws
+// a chart's outline along the same path.
 export function wave(root) {
   if (calm()) return;
-  const lit = root.querySelectorAll(
-    ".cells__cell[class*='cells__cell--'], .meter__dot--on, .pulse-gauge__tick--on, .goal__seg:not(.goal__seg--waiting)",
-  );
-  if (!lit.length) return;
-  safely(() =>
-    animate(Array.from(lit), { opacity: [0, 1] }, { duration: 0.25, ease: "easeOut", delay: stagger(0.008, { startDelay: 0.15 }) }),
-  );
+  for (const line of root.querySelectorAll(".dots__line polyline")) {
+    // pathLength="1" on the line makes one dash its whole length.
+    line.style.strokeDasharray = "1";
+    safely(() =>
+      animate(line, { strokeDashoffset: [1, 0] }, { duration: 0.9, ease: EASE, delay: 0.2 }).finished.then(() => {
+        line.style.strokeDasharray = "";
+      }),
+    );
+  }
+  // A chart fills column by column (a dense chart has well over a thousand
+  // dots, too many to move one by one); meters fill cell by cell.
+  const parts = [
+    ...root.querySelectorAll(".dots__col"),
+    ...root.querySelectorAll(".cells__cell[class*='cells__cell--'], .meter__dot--on, .goal-bar__seg:not(.goal-bar__seg--waiting)"),
+  ];
+  if (!parts.length) return;
+  // However many parts there are, the whole wave takes at most 0.6 s.
+  const step = Math.min(0.008, 0.6 / parts.length);
+  safely(() => animate(parts, { opacity: [0, 1] }, { duration: 0.25, ease: "easeOut", delay: stagger(step, { startDelay: 0.15 }) }));
 }
 
 // ---- new lines --------------------------------------------------------------

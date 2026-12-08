@@ -23,16 +23,17 @@
     <link rel="stylesheet" href="static/views/needs.css" />
     <link rel="stylesheet" href="static/views/spend.css" />
     <link rel="stylesheet" href="static/views/swarm.css" />
-    <link rel="stylesheet" href="static/views/pulse.css" />
+    <link rel="stylesheet" href="static/views/charts.css" />
+    <link rel="stylesheet" href="static/views/overview.css" />
     <script type="module" src="static/app.js"></script>
   </head>
   <body>
     <div id="app" class="app">
       <header id="header" class="app__header"></header>
       <div class="app__body">
-        <nav id="rail" class="rail" tabindex="-1" aria-label="Goals"></nav>
-        <main id="main" class="main scroll"></main>
-        <aside id="inspector" class="inspector scroll" tabindex="-1" aria-label="Details"></aside>
+        <aside id="rail" class="rail" aria-label="Views"></aside>
+        <main id="main" class="main scroll" tabindex="-1"></main>
+        <aside id="inspector" class="inspector drawer scroll" tabindex="-1" aria-label="Details" hidden></aside>
       </div>
       <section id="composer" class="composer" aria-label="Prompt"></section>
       <!-- Outside the composer region: that region is re-rendered every frame. -->

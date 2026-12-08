@@ -1,7 +1,9 @@
-Inter and JetBrains Mono are licensed under the SIL Open Font License 1.1.
+Inter, JetBrains Mono and Departure Mono are licensed under the SIL Open Font License 1.1.
 
 Inter — https://github.com/rsms/inter
 JetBrains Mono — https://github.com/JetBrains/JetBrainsMono
+Departure Mono — https://github.com/rektdeckard/departure-mono (v1.500, Copyright 2022-2024 Helena Zhang)
 
-The two .woff2 files in this folder are the latin subsets served by Google
-Fonts, self-hosted so the page has no third-party requests.
+inter-latin.woff2 and jetbrains-mono-latin.woff2 are the latin subsets served by
+Google Fonts; departure-mono.woff2 is the release's own file. All are
+self-hosted so the page has no third-party requests.

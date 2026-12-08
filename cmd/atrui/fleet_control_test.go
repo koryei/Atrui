@@ -235,3 +235,41 @@ func TestSkipAndRetryRefuseARunningTask(t *testing.T) {
 		}
 	}
 }
+
+// Talk never starts a goal, even when the model reads the line as a request
+// for code: it says how to start it instead.
+func TestTalkNeverStartsAGoal(t *testing.T) {
+	service := newFakeAgentRunService(t, "", map[string]string{"out.txt": "done\n"})
+	service.chat = "ACTION: start_goal add a login page in internal/auth\nPlanning that now."
+
+	f := newSwarmWith(t, agentRunRoster())
+	t.Setenv("AGENTRUN_BASE_URL", service.srv.URL+"/v2")
+	t.Setenv("AGENTRUN_KEY_1", "key-1")
+	f.o.agents = harness.New()
+
+	fl := chatFleet(t, f)
+	result, err := fl.Talk(context.Background(), "hello", "we need a login page", "Owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Handled || result.GoalID != "" || !strings.Contains(result.Answer, "Build") {
+		t.Errorf("result = %+v, want handled, no goal, and a pointer to Build", result)
+	}
+	if goals, _ := newGoalLog(f.repo).list(); len(goals) != 0 {
+		t.Errorf("talk started %d goal(s): %+v", len(goals), goals)
+	}
+}
+
+// Build starts the goal exactly as typed, with no model deciding.
+func TestBuildStartsTheGoalAsTyped(t *testing.T) {
+	fl, f := controlFleet(t)
+
+	result, err := fl.Build(context.Background(), "hello", "what if the footer had a link?", "Owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	goals, _ := newGoalLog(f.repo).list()
+	if result.GoalID == "" || len(goals) != 1 || goals[0].Text != "what if the footer had a link?" {
+		t.Errorf("result = %+v goals = %+v, want one goal with the typed text", result, goals)
+	}
+}

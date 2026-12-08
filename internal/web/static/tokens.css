@@ -1,4 +1,27 @@
 /* Obsidian Forge design tokens (BRAND_KIT.md). Dark only. */
+
+/* The faces ship inside the binary (served at /fonts/). The paths are relative
+   to this file, so they also work behind the relay's /r/<room>/ prefix. */
+@font-face {
+  font-family: "Inter";
+  src: url("../fonts/inter-latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../fonts/jetbrains-mono-latin.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Departure Mono";
+  src: url("../fonts/departure-mono.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
 :root {
   --obsidian: #09090B;
   --panel: #111114;
@@ -12,6 +35,8 @@
   --crimson: #EF4444;
   --sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  /* The pixel face: large figures and page titles, nothing you read at length. */
+  --pixel: "Departure Mono", "JetBrains Mono", ui-monospace, monospace;
   /* Shape and spacing steps. */
   --radius: 10px;
   --radius-pill: 999px;
