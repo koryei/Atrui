@@ -34,10 +34,10 @@ the work that passes.
 - **Cannot run away with your money.** Every request is paid through a ledger
   that refuses to pass a daily or total limit, and a single run is stopped after
   15 turns or $1.00.
-- **Live dashboard** on `http://localhost:28784`: the same three views as the
-  terminal (workspace, providers, projects), a prompt box, a diff viewer for
-  each task and a 24-hour scorecard. Other computers need an invite link
-  (`atrui share`).
+- **Web console** on `http://localhost:28784`: the workspace in the browser
+  (goals, live feed, details, prompt bar) with Swarm, Spend and Settings tabs,
+  a six-digit passcode, and a 24-hour scorecard. Other computers need an invite
+  link (`atrui share`) or the passcode (`atrui passcode`).
 
 ## How it works
 
@@ -76,7 +76,7 @@ the work that passes.
                                                | Telegram |
                                                +----------+
 
-   web: dashboard on :28784 (invite links for other computers), refreshed every 2 seconds
+   web: console on :28784 (invite links or a passcode for other computers), streamed live
 ```
 
 Each box is a Go package under `internal/` that exposes one small
@@ -921,7 +921,7 @@ go vet ./... && gofmt -l .      # should print nothing
 | `internal/harness`   | Runs Codex, Claude, OpenCode, an OpenAI-compatible API account or AgentRun Cloud; detects rate limits and enforces run limits |
 | `internal/blackboard`| Ticket queue, acceptance gate, fast-forward merge, revert         |
 | `internal/notify`    | Discord and Telegram alerts with two-way replies                  |
-| `internal/web`       | The dashboard (three views, prompt, diff viewer) with invite access |
+| `internal/web`       | The console: embedded app, JSON and SSE API, goals and controls, invite and passcode access |
 | `cmd/atrui`          | The command line and the loop that connects everything            |
 
 The tickets in this repository's own `swarm/TASKS.jsonl` are Atrui's v1.0 plan
