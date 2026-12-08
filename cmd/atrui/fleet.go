@@ -168,7 +168,6 @@ func projectSettings(p projects.Project, a *app, cache contract.Cache, accounts,
 // run starts the command socket and every project's work loop, and returns
 // when all loops have ended (when ctx ends, or they ran out of work).
 func (sw *fleet) run(ctx context.Context, sock string) error {
-	sw.ctx = ctx
 	d := newDaemon(sw.bus)
 	d.fleet = sw
 	for _, r := range sw.runs {
@@ -182,8 +181,6 @@ func (sw *fleet) run(ctx context.Context, sock string) error {
 	d.register(srv)
 	go srv.Serve(ctx)
 	defer srv.Close()
-	sw.ipc = bus.NewLatencyMonitor()
-	go sw.ipc.Run(ctx, sock, ipcProbeEvery, ipcProbeRoundTrips)
 
 	go sw.writePortfoliosOnMilestone(ctx)
 	sw.swarm.start(ctx, sw.bus)

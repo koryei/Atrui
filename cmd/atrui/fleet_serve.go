@@ -95,6 +95,11 @@ func serveFleet(ctx context.Context, a *app, dir string, opts fleetOptions, cfg 
 	if f.timeline != nil {
 		dashboard.Replay = f
 	}
+	// Set before the dashboard can answer: a handler reading these fields while
+	// the work loop wrote them was a data race.
+	f.ctx = ctx
+	f.ipc = bus.NewLatencyMonitor()
+	go f.ipc.Run(ctx, sock, ipcProbeEvery, ipcProbeRoundTrips)
 	srv, err := web.StartServerWith(ctx, opts.addr, f, dashboard)
 	if err != nil {
 		return err
