@@ -190,6 +190,11 @@ func tokenOf(r *http.Request) (token string, fromLink bool) {
 	return "", false
 }
 
+// isLocal says whether the request came from this computer over a loopback
+// address. The Host must name this computer too: a page from another site can
+// rebind its own DNS name to 127.0.0.1, and then the connection is loopback
+// while Host (and Origin) still carry the attacker's name - which would make
+// that page the owner.
 func isLocal(r *http.Request) bool {
 	for _, h := range []string{"X-Forwarded-For", "Forwarded", "X-Real-Ip"} {
 		if r.Header.Get(h) != "" {
@@ -201,6 +206,23 @@ func isLocal(r *http.Request) bool {
 		return false
 	}
 	ip := net.ParseIP(host)
+	if ip == nil || !ip.IsLoopback() {
+		return false
+	}
+	return loopbackHost(r.Host)
+}
+
+// loopbackHost says whether a Host header names this computer: localhost or a
+// loopback address, with or without the port.
+func loopbackHost(hostport string) bool {
+	name := hostport
+	if host, _, err := net.SplitHostPort(hostport); err == nil {
+		name = host
+	}
+	if strings.EqualFold(name, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(strings.Trim(name, "[]"))
 	return ip != nil && ip.IsLoopback()
 }
 

@@ -43,7 +43,10 @@ func TestWithoutAnAddressTheDashboardFindsAFreePort(t *testing.T) {
 	if want, _ := strconv.Atoi(DefaultPort); a < want {
 		t.Errorf("first dashboard on port %d, below the default %d", a, want)
 	}
-	if body := mustGet(t, "http://"+second.Addr()+"/api/status"); !strings.Contains(body, "{") {
+	// Through loopback, as a person on this computer would reach it: the
+	// listener's own address can be the wildcard, which is not a Host the
+	// dashboard trusts as local.
+	if body := mustGet(t, "http://127.0.0.1:"+strconv.Itoa(b)+"/api/status"); !strings.Contains(body, "{") {
 		t.Errorf("the fallback dashboard does not answer: %q", body)
 	}
 }
