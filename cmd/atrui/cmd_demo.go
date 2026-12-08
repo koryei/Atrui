@@ -391,6 +391,14 @@ func demoStatus(now time.Time, swarm web.SwarmView) web.Status {
 		Swarm:     swarm,
 		KPIs:      demoKPIs(),
 		IPC:       &web.IPCView{Samples: 10, P50Micros: 24, P95Micros: 74, WithinBudget: true},
+		// A goal that could not start because the project's own tests already
+		// fail, so the two ways out can be seen and tried.
+		Recovery: &web.RecoveryView{
+			Goal: "g-6b12", Project: "Remy",
+			Message:  "A goal could not start: the project's own tests fail before any work begins (2 tests in the settings suite).",
+			Detail:   "FAIL src/settings/settings.test.ts\n  ● settings > saves the theme\n    expected 'dark' to be 'light'\n\nTest Suites: 1 failed, 12 passed\nTests:       2 failed, 240 passed",
+			BuildCmd: "pnpm build",
+		},
 		Commits: []web.CommitView{
 			{SHA: demoCommit, Subject: "feat(upload): retry a failed upload", TicketID: "T-040", At: now.Add(-6 * time.Minute)},
 			{SHA: "e2a9d5f36b1c4a80d9e7f2b5c6a1d0e8f4b3c2a1", Subject: "perf(settings): debounce the search box", TicketID: "T-031", At: now.Add(-14 * time.Minute)},
@@ -511,6 +519,7 @@ func demoActivity(now time.Time) []web.ActivityView {
 			Detail: "ERROR: deadlock detected while updating invoices (SQLSTATE 40P01)", Thread: "g-7c21",
 		},
 		{At: now.Add(-3 * time.Minute), Kind: "info", Text: "Waiting for you: Add Stripe webhooks to billing", Thread: "g-7c21"},
+		{At: now.Add(-4 * time.Minute), Kind: "problem", Text: "A goal could not start: the settings tests fail before any work begins", Thread: "g-6b12"},
 		{At: now.Add(-6 * time.Minute), Kind: "done", Text: "T-040 merged: Add retry with backoff", CostUSD: 0.08, Commit: demoCommit[:7], Thread: "g-5e44"},
 		{At: now.Add(-8 * time.Minute), Kind: "plan", Text: "Planned Wave 3 for Make the settings page faster: 2 tasks", Thread: "g-3b90"},
 		{At: now.Add(-9 * time.Minute), Kind: "work", Text: "T-032 started on Sol (tier 2)", Thread: "g-3b90"},

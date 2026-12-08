@@ -139,6 +139,10 @@ func TestDemoStatusIsABelievableBadDay(t *testing.T) {
 	if status.KPIs == nil || status.IPC == nil {
 		t.Error("the scorecard or the socket speed is missing")
 	}
+	// The baseline recovery card offers both ways out, so both must be here.
+	if status.Recovery == nil || status.Recovery.Message == "" || status.Recovery.Detail == "" || status.Recovery.BuildCmd == "" {
+		t.Errorf("the recovery card is incomplete: %+v", status.Recovery)
+	}
 	if status.UpdateAvailable != "" {
 		t.Errorf("the demo offers an update (%q); it must be quiet", status.UpdateAvailable)
 	}
