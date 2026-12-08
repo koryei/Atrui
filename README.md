@@ -172,13 +172,16 @@ To do it for a whole kind of work in one project, list words in
 
 ## The web dashboard
 
-While Atrui runs, open <http://localhost:28784> (if another program already uses that port, Atrui takes the next free one and prints the exact address). It shows the same four views
-as the terminal, and you can type goals into it from your phone or another
-computer.
+While Atrui runs, open <http://localhost:28784> (if another program already uses that port, Atrui takes the next free one and prints the exact address). It is the same workspace as the terminal, in a browser: goals on the left, the live feed in the middle, details on the right and the prompt bar at the bottom. Type a goal, ask a question or answer what needs you, from your phone or another computer.
 
-![The web dashboard's workspace: goals and tasks, a live feed and a prompt box](docs/images/web-workspace.png)
+![The web workspace: goals on the left, the needs-you card and live feed in the middle, the prompt at the bottom](docs/images/web-workspace.png)
 
-For every finished task there is a **See changes** button that shows exactly
+On a phone the goals and the details become sheets over the feed, opened from
+the header.
+
+<img src="docs/images/web-mobile.png" alt="The goals sheet on a phone" width="300">
+
+For every finished task there is a **View change** button that shows exactly
 what changed.
 
 ![The change viewer showing what one task added and removed](docs/images/web-changes.png)
@@ -195,17 +198,15 @@ its edits (with lines added and removed) and test results as they happen. Click
 one to open it full screen. The page only shows counts and test output, never
 the code itself.
 
-![The web Swarm tab: the topology map above a grid of live worker terminals](docs/images/web-swarm.png)
-![One worker's live terminal, opened full screen](docs/images/web-swarm-drawer.png)
+![The web Swarm tab: the topology map above the agent cards and the handoffs between them](docs/images/web-swarm.png)
+<img src="docs/images/web-swarm-mobile.png" alt="The Swarm view on a phone" width="300">
 
-The **Providers** and **Projects** views match the terminal, and the page
-works on a phone. Raw technical text stays behind a **Details** button.
+The **Spend** tab has the budget, a card for each provider and the day's
+scorecard; **Settings** holds a daily budget for each project. Raw technical
+text stays behind a **Details** button.
 
-![The web Providers view with a spending bar and a card for each service](docs/images/web-providers.png)
-![The web Projects view with share links](docs/images/web-projects.png)
-
-<img src="docs/images/web-mobile.png" alt="The dashboard on a phone" width="300">
-<img src="docs/images/web-swarm-mobile.png" alt="The Swarm map on a phone" width="300">
+![The web Spend view with the budget, a card for each provider and the day's scorecard](docs/images/web-spend.png)
+![The web Settings view with a daily budget per project](docs/images/web-settings.png)
 
 ![A task's technical details, opened from the feed](docs/images/web-details.png)
 
@@ -224,6 +225,10 @@ collaborator). Links expire after a week unless you choose otherwise. Opening
 the dashboard on the same computer needs no link. From any other computer,
 anyone without a link is refused, and anyone with one can see your project, so
 send it only to people you trust.
+
+If you set a six-digit passcode (`atrui passcode`), a browser with no link can
+sign in with that code instead. Wrong codes are throttled, and anything reachable
+from outside this computer should sit behind HTTPS - see `docs/DEPLOY.md`.
 
 ### Watch a build again
 
@@ -255,7 +260,7 @@ look-only guests). Both ask you to tap twice, so a slip does not do anything.
   other goals still waiting do not go along with it. It needs a GitHub remote.
   If the project's `promote` setting is `merge`, the pull request is merged too.
 
-![A finished goal with Replay build, Open preview, Ship to main and the second tap to undo](docs/images/web-safety.png)
+![A finished goal with Ship to main, Roll back, its pull request and preview links and Replay build](docs/images/web-safety.png)
 
 A goal that was sent to main cannot be undone from here (undo it on GitHub), and
 a goal that was undone cannot be sent.
