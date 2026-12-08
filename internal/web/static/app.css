@@ -93,9 +93,10 @@
   font-weight: 600;
 }
 
+/* A lighter amber for hover, mixed from the tokens rather than a new hex. */
 .btn--primary:hover {
-  background: #FBAF33;
-  border-color: #FBAF33;
+  background: color-mix(in srgb, var(--amber) 85%, var(--text));
+  border-color: color-mix(in srgb, var(--amber) 85%, var(--text));
 }
 
 .btn--danger {

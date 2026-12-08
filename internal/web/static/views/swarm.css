@@ -88,7 +88,6 @@
 
 .topo-node {
   cursor: pointer;
-  outline: none;
 }
 
 .topo-node__body {
@@ -96,10 +95,16 @@
   stroke: var(--hairline);
 }
 
-.topo-node:hover .topo-node__body,
-.topo-node:focus-visible .topo-node__body {
+.topo-node:hover .topo-node__body {
   stroke: var(--text);
   stroke-width: 1.5;
+}
+
+/* Keyboard focus gets the app's amber ring, not a recoloured body: a focus
+   indicator that is only a hue change is easy to miss. */
+.topo-node:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
 }
 
 .topo-node--working .topo-node__body {

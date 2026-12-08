@@ -162,10 +162,10 @@
   color: var(--amber);
 }
 
-/* Removed lines sit back from the rest, as a diff's removals should. */
+/* Removed lines are crimson at full strength: crimson on obsidian is 5.3:1,
+   and the 85% opacity this used to have brought it under 4.5:1. */
 .diff-line--del {
   color: var(--crimson);
-  opacity: 0.85;
 }
 
 .diff-line--hunk {
