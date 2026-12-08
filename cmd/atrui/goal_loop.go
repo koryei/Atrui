@@ -60,21 +60,22 @@ func (s *goalLoopState) rest(thread string, until time.Time) {
 	s.retryAt[thread] = until
 }
 
-// goalSettled says a wave is over: nothing of the goal is waiting or running,
-// nothing is held back for a person, and something was built.
-func goalSettled(tickets []blackboard.Ticket) bool {
-	done := 0
+// waveState says whether a wave is over (nothing of the goal is waiting or
+// running, and nothing is held back for a person), and how many of its tasks
+// merged. A wave that is over with nothing merged still counts as over: the
+// caller must stall it, not wait on it forever.
+func waveState(tickets []blackboard.Ticket) (settled bool, merged int) {
 	for _, t := range tickets {
 		switch {
 		case t.Status == blackboard.StatusTodo || t.Status == blackboard.StatusInProgress:
-			return false
+			return false, merged
 		case t.Status == blackboard.StatusBlocked && strings.HasPrefix(t.Note, pausedNote):
-			return false // held back by the breaker until a person replies
+			return false, merged // held back by the breaker until a person replies
 		case t.Status == blackboard.StatusDone:
-			done++
+			merged++
 		}
 	}
-	return done > 0
+	return true, merged
 }
 
 func (o *orchestrator) threadTickets(thread string) []blackboard.Ticket {
@@ -132,7 +133,14 @@ func (o *orchestrator) advanceGoal(ctx context.Context, thread string) {
 		return
 	}
 	tickets := o.threadTickets(thread)
-	if !goalSettled(tickets) || o.hold.holding() != "" {
+	settled, merged := waveState(tickets)
+	if !settled || o.hold.holding() != "" {
+		return
+	}
+	if merged == 0 {
+		// Every task got stuck: auditing an unchanged project would either
+		// loop or (worse) call an untouched goal complete.
+		o.stallGoal(rec, "nothing of this wave could be finished: every task got stuck")
 		return
 	}
 	o.runPass(ctx, rec, tickets)
