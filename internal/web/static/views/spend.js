@@ -5,6 +5,7 @@
 // a budget Save, which goes through ctx.actions.
 
 import { h, mount } from "../dom.js";
+import { icon } from "../icons.js";
 
 // ---- formatting ----------------------------------------------------------
 
@@ -31,22 +32,12 @@ function days(value) {
   return String(n >= 10 ? Math.round(n) : Math.round(n * 10) / 10);
 }
 
-function fact(label, value) {
+function fact(label, value, iconName) {
   return h(
     "span",
     { class: "spend-fact" },
-    h("span", { class: "spend-fact__label" }, label),
+    h("span", { class: "spend-fact__label" }, icon(iconName || "dot", 13), label),
     h("span", { class: "spend-fact__value num" }, value),
-  );
-}
-
-function kpi(label, value, note) {
-  return h(
-    "div",
-    { class: "spend-kpi" },
-    h("p", { class: "spend-kpi__label" }, label),
-    h("p", { class: "spend-kpi__value num" }, value),
-    note ? h("p", { class: "spend-kpi__note muted" }, note) : null,
   );
 }
 
@@ -59,25 +50,27 @@ function hero(budget) {
   const ratio = cap > 0 ? Math.min(1, spent / cap) : 0;
   const over = cap > 0 && spent > cap;
 
-  // The bar's width comes from the ratio, applied as a transform so a live
-  // update never re-lays-out the row.
+  // A meter of separate segments rather than one solid bar: the filled count
+  // is what changes, so an update never re-lays-out the row.
+  const segments = 48;
+  const filled = Math.round(ratio * segments);
   const bar = h("div", {
-    class: "spend__bar",
+    class: "meter" + (over ? " meter--over" : ""),
     role: "progressbar",
     "aria-label": "Spent today of the daily budget",
     "aria-valuemin": "0",
     "aria-valuemax": String(Math.max(cap, spent)),
     "aria-valuenow": String(Math.round(spent * 100) / 100),
   });
-  const fill = h("span", { class: "spend__bar-fill" + (over ? " spend__bar-fill--over" : "") });
-  fill.style.transform = "scaleX(" + ratio.toFixed(4) + ")";
-  bar.append(fill);
+  for (let i = 0; i < segments; i++) {
+    bar.appendChild(h("span", { class: i < filled ? "meter__dot meter__dot--on" : "meter__dot" }));
+  }
 
   const facts = [];
-  if (cap > 0) facts.push(fact("Left today", money(budget.remaining_today_usd)));
-  if (Number(budget.burn_per_day_usd) > 0) facts.push(fact("Burn", money(budget.burn_per_day_usd) + " a day"));
-  if (days(budget.days_left_at_burn)) facts.push(fact("Days left", days(budget.days_left_at_burn)));
-  if (Number(budget.total_budget_usd) > 0) facts.push(fact("Left in total", money(budget.remaining_total_usd)));
+  if (cap > 0) facts.push(fact("Left today", money(budget.remaining_today_usd), "spend"));
+  if (Number(budget.burn_per_day_usd) > 0) facts.push(fact("Burn a day", money(budget.burn_per_day_usd), "wave"));
+  if (days(budget.days_left_at_burn)) facts.push(fact("Days left", days(budget.days_left_at_burn), "clock"));
+  if (Number(budget.total_budget_usd) > 0) facts.push(fact("Left in total", money(budget.remaining_total_usd), "spend"));
 
   return h(
     "section",
@@ -158,6 +151,9 @@ function providerRow(provider) {
         ? h("span", { class: "spend-provider__active" }, h("span", { class: "num" }, Number(provider.active)), " working")
         : null,
     ),
+    cap > 0
+      ? cells([{ key: "spent", value: spent }, { key: "held", value: held }, { key: "rest", value: Math.max(0, cap - spent - held) }], 40)
+      : null,
     h(
       "div",
       { class: "spend-provider__money" },
@@ -196,7 +192,7 @@ function providersPanel(providers) {
   );
 }
 
-// ---- the scorecard -------------------------------------------------------
+// ---- the last 24 hours -------------------------------------------------
 
 // projectSpend prefers the scorecard's own split, and falls back to each
 // project's spent-today figure when there is no scorecard.
@@ -208,73 +204,129 @@ function projectSpend(kpis, projects) {
   return rows.filter(([, usd]) => Number(usd) > 0).sort((a, b) => Number(b[1]) - Number(a[1]));
 }
 
-function scorecardPanel(kpis, projects) {
-  const body = [];
-  if (!kpis) {
-    body.push(h("p", { class: "spend-empty muted" }, "No scorecard yet. It appears once the daemon has recorded some work."));
-  } else {
-    const tiles = [];
-    // A share or an average with no commits behind it is a made-up number, so
-    // those are only shown once there is something to average.
-    if (kpis.commits > 0) {
-      tiles.push(kpi("First pass", pct(kpis.first_pass_pct), "merged on the first try"));
-      if (kpis.has_cache_data) tiles.push(kpi("Cache hit", pct(kpis.cache_hit_pct), "prompt tokens from cache"));
-      tiles.push(kpi("Cost per commit", money(kpis.cost_per_commit_usd), "last 24 hours"));
-    }
-    tiles.push(kpi("Merged", money(kpis.merged_usd), "behind a commit"));
-    tiles.push(
-      kpi(
-        "Wasted",
-        money(kpis.wasted_usd),
-        Number(kpis.merged_usd) + Number(kpis.wasted_usd) > 0 ? pct(kpis.waste_pct) + " of spend" : "nothing wasted",
-      ),
-    );
-    tiles.push(kpi("Held", money(kpis.held_usd), "set aside, not spent"));
-    tiles.push(
-      kpi(
-        "Lines",
-        [
-          h("span", { class: "spend-plus" }, "+" + count(kpis.lines_added)),
-          " ",
-          h("span", { class: "spend-minus" }, "−" + count(kpis.lines_removed)),
-        ],
-        "added and removed",
-      ),
-    );
-    body.push(h("div", { class: "spend-kpis" }, tiles));
-
-    const byProject = projectSpend(kpis, projects);
-    if (byProject.length) {
-      body.push(h("h3", { class: "spend-section__subhead" }, "By project"));
-      body.push(
-        h(
-          "div",
-          { class: "spend-projects" },
-          byProject.map(([name, usd]) =>
-            h(
-              "div",
-              { class: "spend-project" },
-              h("span", { class: "spend-project__name" }, name),
-              h("span", { class: "spend-project__value num" }, money(usd)),
-            ),
-          ),
-        ),
-      );
-    }
+// cells draws a row of small tiles split by share, a meter you can count.
+// parts is [{ key, value }]; each part gets its share of the tiles, and a part
+// with any value at all gets at least one, so a small amount never vanishes.
+function cells(parts, total = 60) {
+  const row = h("span", { class: "cells", "aria-hidden": "true" });
+  const sum = parts.reduce((acc, p) => acc + Math.max(0, Number(p.value) || 0), 0);
+  const counts = parts.map((p) => (sum > 0 && p.value > 0 ? Math.max(1, Math.round((p.value / sum) * total)) : 0));
+  // Rounding can overshoot by a tile or two; take them back from the largest.
+  let over = counts.reduce((a, b) => a + b, 0) - total;
+  while (over > 0) {
+    counts[counts.indexOf(Math.max(...counts))] -= 1;
+    over -= 1;
   }
+  parts.forEach((p, i) => {
+    for (let n = 0; n < counts[i]; n++) row.appendChild(h("span", { class: `cells__cell cells__cell--${p.key}` }));
+  });
+  for (let n = counts.reduce((a, b) => a + b, 0); n < total; n++) row.appendChild(h("span", { class: "cells__cell" }));
+  return row;
+}
 
+function figure(label, value, note) {
+  return h(
+    "div",
+    { class: "spend-figure" },
+    h("p", { class: "spend-figure__label" }, label),
+    h("p", { class: "spend-figure__value num" }, value),
+    note ? h("p", { class: "spend-figure__note" }, note) : null,
+  );
+}
+
+// dayStrip is the few numbers that say how the last day went. A share or an
+// average with no commits behind it would be made up, so those wait for one.
+function dayStrip(kpis) {
+  const perHour = Number(kpis.commits_per_hour || 0);
+  const figures = [figure("Commits", count(kpis.commits), perHour > 0 ? `${perHour} an hour` : "in the last 24 hours")];
+  if (kpis.commits > 0) {
+    figures.push(figure("First pass", pct(kpis.first_pass_pct), "merged on the first try"));
+    figures.push(figure("Cost per commit", money(kpis.cost_per_commit_usd), "on average"));
+    if (kpis.has_cache_data) figures.push(figure("Cache hit", pct(kpis.cache_hit_pct), "prompt read from cache"));
+  }
+  return h("section", { class: "panel spend-strip", "aria-label": "The last 24 hours" }, figures);
+}
+
+// moneyPanel is where the last day's money went: into commits, into tries
+// that did not merge, or set aside for runs that have not settled.
+function moneyPanel(kpis) {
+  const merged = Number(kpis.merged_usd || 0);
+  const wasted = Number(kpis.wasted_usd || 0);
+  const held = Number(kpis.held_usd || 0);
+  const parts = [
+    { key: "merged", value: merged, word: "Bought a commit" },
+    { key: "wasted", value: wasted, word: "Did not merge" },
+    { key: "held", value: held, word: "Set aside" },
+  ];
+  const lead =
+    merged + wasted > 0
+      ? `${pct(100 - Number(kpis.waste_pct || 0))} of the money bought a commit.`
+      : "Nothing has been spent in the last 24 hours.";
   return h(
     "section",
-    { class: "panel spend-section", "aria-label": "Scorecard" },
+    { class: "panel spend-section", "aria-label": "Where the money went" },
     h(
       "div",
       { class: "spend-section__head" },
-      h("h2", { class: "spend-section__title" }, "Scorecard"),
-      kpis
-        ? h("span", { class: "spend-section__note" }, "last 24 hours · " + count(kpis.commits) + (kpis.commits === 1 ? " commit" : " commits"))
-        : null,
+      h("h2", { class: "spend-section__title" }, "Where the money went"),
+      h("span", { class: "spend-section__note" }, "last 24 hours"),
     ),
-    ...body,
+    h("p", { class: "spend-section__lead" }, lead),
+    cells(parts),
+    h(
+      "ul",
+      { class: "spend-legend" },
+      parts.map((p) =>
+        h(
+          "li",
+          { class: "spend-legend__row" },
+          h("span", { class: `spend-legend__key cells__cell--${p.key}`, "aria-hidden": "true" }),
+          h("span", { class: "spend-legend__word" }, p.word),
+          h("span", { class: "spend-legend__value num" }, money(p.value)),
+        ),
+      ),
+    ),
+  );
+}
+
+// projectsPanel is the day's money per project as tile meters on one scale,
+// with the lines the merged commits changed underneath.
+function projectsPanel(kpis, projects) {
+  const rows = projectSpend(kpis, projects);
+  const top = rows.length ? Number(rows[0][1]) : 0;
+  return h(
+    "section",
+    { class: "panel spend-section", "aria-label": "By project" },
+    h(
+      "div",
+      { class: "spend-section__head" },
+      h("h2", { class: "spend-section__title" }, "By project"),
+      h("span", { class: "spend-section__note" }, "last 24 hours"),
+    ),
+    rows.length
+      ? h(
+          "ul",
+          { class: "spend-bars" },
+          rows.map(([name, usd]) =>
+            h(
+              "li",
+              { class: "spend-bar" },
+              h("span", { class: "spend-bar__name" }, name),
+              h("span", { class: "spend-bar__value num" }, money(usd)),
+              cells([{ key: "spent", value: Number(usd) }, { key: "rest", value: Math.max(0, top - Number(usd)) }], 40),
+            ),
+          ),
+        )
+      : h("p", { class: "spend-empty muted" }, "No project has spent anything yet."),
+    kpis
+      ? h(
+          "p",
+          { class: "spend-lines" },
+          h("span", { class: "spend-plus num" }, "+" + count(kpis.lines_added)),
+          h("span", { class: "spend-minus num" }, "−" + count(kpis.lines_removed)),
+          h("span", { class: "muted" }, "lines changed by merged commits"),
+        )
+      : null,
   );
 }
 
@@ -308,10 +360,23 @@ export function render(el, ctx) {
         "header",
         { class: "spend__head" },
         h("h1", { class: "view__title spend__title" }, "Spend"),
-        h("p", { class: "spend__sub muted" }, "Today's money, the providers, and the last 24 hours."),
+        h("p", { class: "spend__sub muted" }, "Today's money, how the last day went, and the providers."),
       ),
       hero(budget),
-      h("div", { class: "spend__grid" }, providersPanel(providers), scorecardPanel(kpis, status.projects || [])),
+      kpis ? dayStrip(kpis) : null,
+      h(
+        "div",
+        { class: "spend__grid" },
+        kpis
+          ? moneyPanel(kpis)
+          : h(
+              "section",
+              { class: "panel spend-section" },
+              h("p", { class: "spend-empty muted" }, "No scorecard yet. It appears once the daemon has recorded some work."),
+            ),
+        projectsPanel(kpis, status.projects || []),
+      ),
+      providersPanel(providers),
     ),
   );
 }

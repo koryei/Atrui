@@ -60,25 +60,26 @@
   font-size: 15px;
 }
 
-.spend__bar {
-  height: 4px;
-  border-radius: var(--radius-pill);
+/* The day's budget as separate segments: the filled count is the number that
+   changes, so a live update never re-lays-out the row. */
+.meter {
+  display: flex;
+  gap: 3px;
+  height: 6px;
+}
+
+.meter__dot {
+  flex: 1 1 0;
+  min-width: 0;
+  border-radius: 1px;
   background: var(--hairline);
-  overflow: hidden;
 }
 
-.spend__bar-fill {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: inherit;
+.meter__dot--on {
   background: var(--amber);
-  transform: scaleX(0);
-  transform-origin: left center;
-  transition: transform 240ms ease-out;
 }
 
-.spend__bar-fill--over {
+.meter--over .meter__dot--on {
   background: var(--crimson);
 }
 
@@ -89,12 +90,18 @@
 
 /* The day's numbers as a row of tiles, the way an overview reads: a small
    name, a large figure. */
+/* Each fact draws a rule on its left, shifted one pixel out; the row clips
+   whatever falls outside it. So whichever fact starts a line, on any width,
+   has no stray rule on its left. */
 .spend__facts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
   gap: var(--space-3) 0;
+  margin-left: calc(var(--space-3) * -1);
   padding-top: var(--space-3);
   border-top: 1px solid var(--hairline);
+  /* Clip the borrowed left margin, so the top rule starts where the text does. */
+  clip-path: inset(0 0 0 var(--space-3));
 }
 
 .spend-fact {
@@ -102,20 +109,17 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+  margin-left: -1px;
   padding: 0 var(--space-3);
   border-left: 1px solid var(--hairline);
 }
 
-.spend-fact:first-child {
-  padding-left: 0;
-  border-left: 0;
-}
-
 .spend-fact__label {
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--dim);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font: 400 12px/1.4 var(--mono);
+  color: var(--muted);
 }
 
 .spend-fact__value {
@@ -156,7 +160,8 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
   gap: var(--space-3);
-  align-items: start;
+  align-items: stretch;
+  margin-bottom: var(--space-3);
 }
 
 .spend-section {
@@ -254,36 +259,146 @@
   color: var(--muted);
 }
 
-/* ---- the scorecard ----------------------------------------------------- */
+/* ---- the last 24 hours ------------------------------------------------ */
 
-.spend-kpis {
+/* Four figures in one panel, divided by hairlines rather than boxed one by
+   one: boxes inside a box read as clutter, rules read as a row. */
+.spend-strip {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-  gap: var(--space-2);
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  margin-bottom: var(--space-3);
+  padding: 0;
+  /* clip, not hidden: it rounds the corners without making this a scroll
+     box, which a flex column would then squash to nothing. */
+  overflow: clip;
 }
 
-.spend-kpi {
-  padding: var(--space-2);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-chip);
-  background: var(--obsidian);
+/* Each figure's rules sit one pixel out, on top of the panel's own border in
+   the same colour, so a figure that starts a row or a column shows no extra
+   line, however the four wrap. */
+.spend-figure {
+  margin: -1px 0 0 -1px;
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--hairline);
+  border-left: 1px solid var(--hairline);
 }
 
-.spend-kpi__label {
+.spend-figure__label {
   margin: 0;
-  font-size: 11px;
+  font: 400 12px/1.4 var(--mono);
+  color: var(--muted);
+}
+
+.spend-figure__value {
+  margin: 6px 0 2px;
+  font: 600 26px/1.1 var(--sans);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.spend-figure__note {
+  margin: 0;
+  font-size: 12px;
   color: var(--dim);
 }
 
-.spend-kpi__value {
-  margin: 2px 0 0;
-  font-size: 17px;
-  font-weight: 600;
+.spend-section__lead {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
 }
 
-.spend-kpi__note {
-  margin: 1px 0 0;
-  font-size: 11px;
+/* A meter made of tiles: the count of lit tiles is the share. */
+.cells {
+  display: flex;
+  gap: 2px;
+  height: 14px;
+}
+
+.cells__cell {
+  flex: 1 1 0;
+  min-width: 0;
+  border-radius: 1px;
+  background: #1C1C22;
+}
+
+.cells__cell--merged,
+.cells__cell--spent {
+  background: var(--emerald);
+}
+
+.cells__cell--wasted {
+  background: var(--crimson);
+}
+
+.cells__cell--held {
+  background: var(--muted);
+}
+
+.spend-provider .cells {
+  height: 10px;
+}
+
+.spend-provider .cells__cell--spent {
+  background: var(--amber);
+}
+
+.spend-legend,
+.spend-bars {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.spend-legend__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.spend-legend__key {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.spend-legend__value {
+  margin-left: auto;
+  color: var(--text);
+}
+
+.spend-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px var(--space-2);
+  font-size: 13px;
+}
+
+.spend-bar .cells {
+  grid-column: 1 / -1;
+  height: 10px;
+}
+
+.spend-bar__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spend-lines {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--hairline);
+  font-size: 13px;
 }
 
 .spend-plus {
@@ -292,29 +407,6 @@
 
 .spend-minus {
   color: var(--crimson);
-}
-
-.spend-projects {
-  display: grid;
-  gap: 2px;
-}
-
-.spend-project {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  font-size: 13px;
-}
-
-.spend-project__name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.spend-project__value {
-  margin-left: auto;
 }
 
 .spend-empty {
