@@ -88,17 +88,6 @@ func (sw *fleet) SubmitGoal(_ context.Context, text, by string) error {
 	return err
 }
 
-// DispatchGoal is SubmitGoal for callers (Remy.plus) that need to know which
-// goal their request became, so they can ask about it later.
-func (sw *fleet) DispatchGoal(_ context.Context, text, by string) (web.DispatchedGoal, error) {
-	project, text := sw.splitProject(text)
-	started, err := sw.startGoal(project, text, by)
-	if err != nil {
-		return web.DispatchedGoal{}, err
-	}
-	return web.DispatchedGoal{ID: started.rec.ID, Project: started.project, Title: started.rec.Title}, nil
-}
-
 // startedGoal is a goal that was accepted, and the project it went to.
 type startedGoal struct {
 	rec     goalRecord

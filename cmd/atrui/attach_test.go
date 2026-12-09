@@ -166,26 +166,6 @@ func TestAFailedGoalActionIsReported(t *testing.T) {
 	}
 }
 
-// An attached screen keeps the look in the file the daemon reads, so a choice
-// made in one screen is the choice the next one opens with.
-func TestAnAttachedScreenSharesItsLookWithTheDaemon(t *testing.T) {
-	t.Setenv("ATRUI_HOME", t.TempDir())
-	src := socketSource{}
-
-	if err := src.SavePreferences("braille", "Slant"); err != nil {
-		t.Fatalf("save: %v", err)
-	}
-	look, font := src.Preferences()
-	if look != "braille" || font != "Slant" {
-		t.Errorf("the screen reads back %q/%q", look, font)
-	}
-	// The screen inside the daemon reads the same choice.
-	daemonLook, daemonFont := (&fleet{}).Preferences()
-	if daemonLook != "braille" || daemonFont != "Slant" {
-		t.Errorf("the daemon's screen reads %q/%q, want the same choice", daemonLook, daemonFont)
-	}
-}
-
 // An action that names no goal is refused, rather than acting on whichever goal
 // happened to come first.
 func TestAScreenActionNeedsTheGoalItActsOn(t *testing.T) {

@@ -15,12 +15,12 @@ type dispatcher struct {
 	adapters map[Agent]Adapter
 }
 
-// New returns a Harness with every built-in adapter: Codex, Claude and
-// OpenCode, which run the `codex`, `claude` and `opencode` programs found on
-// PATH, the gateway, which talks to OpenAI-compatible HTTP APIs, and AgentRun,
-// which hands the whole run to AgentRun Cloud.
+// New returns a Harness with every built-in adapter: Codex and Claude, which
+// run the `codex` and `claude` programs found on PATH, the gateway, which talks
+// to OpenAI-compatible HTTP APIs, and AgentRun, which hands the whole run to
+// AgentRun Cloud.
 func New() Harness {
-	return NewWith(codexAdapter{bin: "codex"}, claudeAdapter{bin: "claude"}, opencodeAdapter{bin: "opencode"}, newGatewayAdapter(), newAnthropicAdapter(), newAgentRunAdapter())
+	return NewWith(codexAdapter{bin: "codex"}, claudeAdapter{bin: "claude"}, newGatewayAdapter(), newAnthropicAdapter(), newAgentRunAdapter())
 }
 
 // NewWith returns a Harness that only knows the given adapters. It is how
@@ -55,10 +55,9 @@ func (d *dispatcher) Agents() []Agent {
 
 // validateRequest checks the fields each kind of agent relies on. Command-line
 // agents need a seat home, because running without it would fall back to
-// whatever login the machine happens to have, defeating seat isolation (OpenCode
-// is the exception: it always uses the machine's own setup). The gateway and
-// AgentRun have no seat; they need an address, a key, a model and a meter
-// instead.
+// whatever login the machine happens to have, defeating seat isolation. The
+// gateway and AgentRun have no seat; they need an address, a key, a model and
+// a meter instead.
 func validateRequest(req Request) error {
 	required := map[string]string{
 		"ticket id": req.TicketID,
@@ -84,7 +83,7 @@ func validateRequest(req Request) error {
 		if _, err := normalizeAgentRunBase(req.Endpoint); err != nil {
 			return err
 		}
-	} else if req.Agent != AgentOpenCode {
+	} else {
 		required["seat home"] = req.SeatHome
 	}
 	for _, name := range slices.Sorted(maps.Keys(required)) {

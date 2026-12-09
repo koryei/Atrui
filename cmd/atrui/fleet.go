@@ -207,11 +207,6 @@ func (sw *fleet) run(ctx context.Context, agentSock, controlSock string) error {
 		_ = control.Serve(bgCtx)
 	}()
 
-	bg.Add(1)
-	go func() {
-		defer bg.Done()
-		sw.writePortfoliosOnMilestone(bgCtx)
-	}()
 	waitSwarm := sw.swarm.start(bgCtx, sw.bus)
 	defer waitSwarm()
 	defer stopBg()

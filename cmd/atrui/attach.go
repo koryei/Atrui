@@ -46,12 +46,11 @@ type socketSource struct {
 }
 
 var (
-	_ tui.Source      = socketSource{}
-	_ tui.FileLister  = socketSource{}
-	_ tui.Differ      = socketSource{}
-	_ tui.Starter     = socketSource{}
-	_ tui.Rollbacker  = socketSource{}
-	_ tui.Preferencer = socketSource{}
+	_ tui.Source     = socketSource{}
+	_ tui.FileLister = socketSource{}
+	_ tui.Differ     = socketSource{}
+	_ tui.Starter    = socketSource{}
+	_ tui.Rollbacker = socketSource{}
 )
 
 // Snapshot asks the daemon for the status the dashboard is served.
@@ -149,17 +148,6 @@ func (s socketSource) actOnGoal(ctx context.Context, wait time.Duration, req bus
 	}
 	return reply.Output, nil
 }
-
-// Preferences makes an attached screen a tui.Preferencer too. The look and the
-// font are kept in Atrui's own settings folder rather than in the daemon, and
-// both screens run as the same person on the same computer, so there is nothing
-// to ask over the socket: the file is read here.
-func (s socketSource) Preferences() (look, font string) { return readUIPrefs() }
-
-// SavePreferences remembers the choice for next time, in the same file the
-// daemon reads, so a look picked in an attached screen is the look the next
-// screen opens with.
-func (s socketSource) SavePreferences(look, font string) error { return writeUIPrefs(look, font) }
 
 // attachToRunning shows the running swarm when a daemon already holds the
 // socket. It reports whether it attached; when nothing is listening it returns

@@ -22,11 +22,10 @@ const maxPickerFiles = 2000
 // commands, the connect program, the project's files, and the change behind a
 // commit.
 var (
-	_ tui.Source      = (*fleet)(nil)
-	_ tui.Connector   = (*fleet)(nil)
-	_ tui.FileLister  = (*fleet)(nil)
-	_ tui.Differ      = (*fleet)(nil)
-	_ tui.Preferencer = (*fleet)(nil)
+	_ tui.Source     = (*fleet)(nil)
+	_ tui.Connector  = (*fleet)(nil)
+	_ tui.FileLister = (*fleet)(nil)
+	_ tui.Differ     = (*fleet)(nil)
 )
 
 // runTerminalUI shows the full-screen view on the terminal until the person

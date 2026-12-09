@@ -75,8 +75,6 @@ Atrui opens a full-screen workspace with four views. Press `1`, `2` or `3`
 | **3 Projects** | Switch between projects, and make a link so a teammate can watch. |
 | **4 Swarm** | Every AI worker at work, side by side, and the messages they send each other. |
 
-![The Atrui workspace in the terminal: goals and their tasks on the left, a plain-English feed on the right, the prompt at the bottom](docs/images/terminal-workspace.png)
-
 The feed reads like this:
 
 ```text
@@ -94,12 +92,8 @@ Errors and other technical text stay hidden so the feed stays calm. Press
 **Providers** shows what is connected, today's spending against the limit, and
 what each connection is doing right now. Press `+` to connect another.
 
-![The Providers view: connected services, a spending bar and what each one is doing](docs/images/terminal-providers.png)
-
 **Projects** lists every project Atrui is working on, and is where you make a
 share link.
-
-![The Projects view: your projects and the share-link keys](docs/images/terminal-projects.png)
 
 **Swarm** is a live control room. A bar across the top shows the orchestrator,
 the planner that hands out the work, and whether the screen is live. Under it
@@ -110,22 +104,13 @@ you can read the workers talking: the orchestrator handing out a task, a worker
 asking for another part's interface, a hand-off to the tester and the tester's
 verdict. Press `p` to look at one project at a time, or all of them.
 
-![The Swarm view: the orchestrator bar, four worker panes side by side and the messages between the workers](docs/images/terminal-swarm.png)
-
 Press `r` to **replay** the recent past: it steps through 1x, 5x and 20x and then
 back to live. The bar shows `REPLAY` and the moment being shown, and the panes
 fill up again as the workers started, edited, tested and handed off. Replay
 covers the workers that finished lately (the last dozen), not the whole history.
 
-![The same view in replay at 5x: only what had happened by that moment is shown](docs/images/terminal-swarm-replay.png)
-
 The first time you run `atrui` without any keys, a short guide connects a
 service for you.
-
-![The connect guide asking which service you use](docs/images/terminal-connect.png)
-
-> These pictures show sample goals and sample spending, so you can see the
-> layout without a real run. They are drawn by the real screen code.
 
 ## Attach files and links
 
@@ -172,7 +157,7 @@ To do it for a whole kind of work in one project, list words in
 
 ## The web dashboard
 
-While Atrui runs, open <http://localhost:28784> (if another program already uses that port, Atrui takes the next free one and prints the exact address). It is the same workspace as the terminal, in a browser: goals on the left, the live feed in the middle, details on the right and the prompt bar at the bottom. Type a goal, ask a question or answer what needs you, from your phone or another computer.
+While Atrui runs, open <http://localhost:28784> (if another program already uses that port, Atrui takes the next free one and prints the exact address). It is the same workspace as the terminal, in a browser. The first page is the **Overview**, read top to bottom: the key numbers (agents working, commits, what needs you, spent today), the needs-you cards, charts of the last day, a searchable goals table and the latest activity. Opening a goal slides out a drawer on the right with its tasks and details; Escape closes it. The prompt bar at the bottom has two modes — **Talk** answers questions and steers the work, **Build** starts a goal. Type a goal, ask a question or answer what needs you, from your phone or another computer.
 
 ![The web workspace: goals on the left, the needs-you card and live feed in the middle, the prompt at the bottom](docs/images/web-workspace.png)
 
@@ -305,27 +290,10 @@ that has not been used yet can get in, so send it only to the person it is for.
 Be honest with yourself about what a relay is: it is a middleman that can see the
 traffic passing through it, because the traffic is not encrypted end to end. It
 cannot let anyone in (that is still the invite's job), but use a relay you run
-yourself or trust. To run your own: `atrui serve-relay` (it reads `$PORT`, so it
-runs on Heroku with the included `Procfile`). Step-by-step hosting for the site
+yourself or trust. To run your own: `atrui serve-relay` (it reads `$PORT`; the
+included `Dockerfile` packages it for any container host). Step-by-step hosting
+for the site
 and the relay is in `docs/DEPLOY.md`; the details are in `docs/ADVANCED.md`.
-
-### Let Remy.plus (or any helper) start and follow goals
-
-Make a long-lived collaborator invite for the assistant, then it can call two
-plain web addresses:
-
-```bash
-atrui share --collaborator --label Remy --for 0
-curl -H "Authorization: Bearer <token>" -H "Content-Type: application/json" \
-     -d '{"text":"Add a sign-in page","project":"my-site","request_id":"abc"}' \
-     http://localhost:28784/api/v1/remy/dispatch
-curl -H "Authorization: Bearer <token>" \
-     "http://localhost:28784/api/v1/remy/digest?goal=<goal_id>"
-```
-
-The digest answers in plain sentences (a `summary`, and a shorter `speech` that
-is comfortable to read aloud) along with the numbers behind them. Without
-`goal=` it summarises the latest goals and today's spending.
 
 ## Connecting more services
 
