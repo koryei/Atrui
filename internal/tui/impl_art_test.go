@@ -90,17 +90,17 @@ func runeAt(s string, i int) rune {
 	return r[i]
 }
 
-// The colour ramp runs from the orchestrator's amber to the workers' cyan, so
+// The colour ramp runs from the orchestrator's accent to the workers' muted, so
 // its ends are the two colours it was built from.
-func TestTheColourRampRunsFromAmberToCyan(t *testing.T) {
-	ramp := hexRamp("#7A4A05", "#0E7490", 5)
+func TestTheColourRampRunsFromAccentToMuted(t *testing.T) {
+	ramp := hexRamp("#34C46F", "#8A948C", 5)
 	if len(ramp) != 5 {
 		t.Fatalf("ramp has %d steps", len(ramp))
 	}
-	if got := ramp[0].Dark; got != "#7a4a05" {
+	if got := ramp[0].Dark; got != "#34c46f" {
 		t.Errorf("the ramp starts at %q", got)
 	}
-	if got := ramp[4].Dark; got != "#0e7490" {
+	if got := ramp[4].Dark; got != "#8a948c" {
 		t.Errorf("the ramp ends at %q", got)
 	}
 	// The middle is neither end, or the gradient is not a gradient.
@@ -112,7 +112,7 @@ func TestTheColourRampRunsFromAmberToCyan(t *testing.T) {
 // A colour that cannot be read comes back unchanged rather than crashing the
 // screen, because a typo in a hex value is not worth a panic.
 func TestABadColourIsLeftAlone(t *testing.T) {
-	if got := blendHex("not-a-colour", "#0E7490", 0.5); got != "not-a-colour" {
+	if got := blendHex("not-a-colour", "#8A948C", 0.5); got != "not-a-colour" {
 		t.Errorf("blendHex = %q", got)
 	}
 	if _, _, _, ok := parseHex("#12345"); ok {

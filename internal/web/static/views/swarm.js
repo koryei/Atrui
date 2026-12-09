@@ -282,7 +282,7 @@ function workerNode(node, pick) {
     svg("text", { class: "topo-node__file", x: node.x + 14, y: node.y + 46, text: file }),
     svg("text", { class: "topo-node__sub num", x: node.x + 14, y: node.y + 65, text: sub }),
   );
-  // A running worker carries a short amber line that sweeps along its foot,
+  // A running worker carries a short green line that sweeps along its foot,
   // the "still at it" sign. Its phase comes from the clock, like the dots.
   if (running) {
     const travel = Math.max(0, node.w - 56);

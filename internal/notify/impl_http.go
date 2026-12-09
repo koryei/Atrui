@@ -104,16 +104,16 @@ func alertTitle(kind AlertKind) string {
 	}[kind]
 }
 
-// alertColour is the card's edge: crimson when someone has to act, emerald
-// when something finished, amber when it is only worth knowing.
+// alertColour is the card's edge: the alert red when someone has to act, the
+// accent green when something finished, grey when it is only worth knowing.
 func alertColour(kind AlertKind) string {
 	switch kind {
 	case KindTicketFailed:
-		return ColourCrimson
+		return ColourAlert
 	case KindMilestone:
-		return ColourEmerald
+		return ColourAccent
 	}
-	return ColourAmber
+	return ColourNeutral
 }
 
 // alertText is the message people see in the chat, for the providers that

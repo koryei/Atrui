@@ -113,7 +113,7 @@ func (m model) homeArt(room int) []string {
 	}
 	// Too narrow even for the banner: the name, in the same shape the header
 	// uses, so the screen still says whose it is.
-	return []string{center(amberStyle.Render("◈")+" "+boldStyle.Render("Atrui"), m.width)}
+	return []string{center(accentStyle.Render("◈")+" "+boldStyle.Render("Atrui"), m.width)}
 }
 
 // artBesideBanner puts the picture and the banner on the same rows, each
@@ -164,7 +164,7 @@ func (m model) tagline() string {
 }
 
 // starterChips are the three ways to start, on one row when they fit and one
-// per row when they do not. The picked one is amber and carries a marker, so
+// per row when they do not. The picked one is accent and carries a marker, so
 // the arrow keys have something to show for themselves even without colour.
 func (m model) starterChips(width int) []string {
 	chips := make([]string, len(starterPrompts))
@@ -172,10 +172,10 @@ func (m model) starterChips(width int) []string {
 		// Each part carries the chip's fill itself. A nested style ends with a
 		// reset, so a fill applied only to the outside would stop at the first
 		// coloured word and leave the rest of the chip on the canvas.
-		bg, mark, number, text := panel, " ", amber, ink
+		bg, mark, number, text := panel, " ", accent, ink
 		bold := false
 		if i == m.starter {
-			bg, mark, number, text, bold = amberTint, "▸", amber, amber, true
+			bg, mark, number, text, bold = accentTint, "▸", accent, accent, true
 		}
 		on := func(colour lipgloss.AdaptiveColor, s string) string {
 			style := lipgloss.NewStyle().Background(bg).Foreground(colour)
@@ -184,7 +184,7 @@ func (m model) starterChips(width int) []string {
 			}
 			return style.Render(s)
 		}
-		chips[i] = on(amber, " "+mark+" ") + on(number, fmt.Sprintf("%d", i+1)) + on(text, " "+prompt+" ")
+		chips[i] = on(accent, " "+mark+" ") + on(number, fmt.Sprintf("%d", i+1)) + on(text, " "+prompt+" ")
 	}
 	if row := strings.Join(chips, "  "); lipgloss.Width(row) <= width-2 {
 		return []string{center(row, width)}
@@ -229,11 +229,11 @@ func (m model) budgetPill() string {
 func providerPill(p web.ProviderView) string {
 	switch p.State {
 	case "ready":
-		return pill("●", p.Name+" ready", emerald, emeraldTint)
+		return pill("●", p.Name+" ready", accent, accentTint)
 	case "busy":
-		return pill("◐", p.Name+" busy", amber, amberTint)
+		return pill("◐", p.Name+" busy", accent, accentTint)
 	case "out of budget":
-		return pill("✗", p.Name+" out of budget", crimson, crimsonTint)
+		return pill("✗", p.Name+" out of budget", alert, alertTint)
 	}
 	return pill("○", p.Name+" resting", muted, panel)
 }

@@ -20,7 +20,7 @@ const homePage = `<!doctype html>
 <meta name="description" content="Open an Atrui dashboard from any browser with a six-digit code. Atrui is an unlimited autonomous AI engineering factory in one open-source Go binary.">
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#09090B">
+<meta name="theme-color" content="#252A26">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Atrui">
 <meta property="og:title" content="Open an Atrui dashboard">
@@ -43,8 +43,8 @@ const homePage = `<!doctype html>
     font-weight: 100 800; font-style: normal; font-display: swap; }
   :root {
     color-scheme: dark;
-    --bg: #09090B; --panel: #111114; --line: #222228; --text: #ECECEF;
-    --muted: #9B9BA6; --dim: #858590; --amber: #F59E0B; --crimson: #EF4444;
+    --bg: #252A26; --panel: #232824; --line: #303531; --text: #ECEFEC;
+    --muted: #A6B0A8; --dim: #8A948C; --accent: #34C46F; --alert: #F4736F;
     --sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -69,19 +69,19 @@ const homePage = `<!doctype html>
   input { flex: 1 1 0; width: 0; min-width: 0; min-height: 56px; padding: 0 16px; border: 1px solid var(--line);
     border-radius: 12px; background: var(--panel); color: var(--text); font: inherit;
     transition: border-color 0.2s var(--ease); }
-  input::placeholder { color: #4A4A53; }
-  input:hover { border-color: #2E2E36; }
+  input::placeholder { color: #8A948C; }
+  input:hover { border-color: #303531; }
   input:focus-visible, button:focus-visible, summary:focus-visible, a:focus-visible {
-    outline: 2px solid var(--amber); outline-offset: 2px; }
+    outline: 2px solid var(--accent); outline-offset: 2px; }
   #code { text-align: center; padding-left: calc(16px + 0.3em); letter-spacing: 0.3em;
     font: 500 28px/1 var(--mono); font-variant-numeric: tabular-nums; }
   #code::placeholder { letter-spacing: 0.3em; }
-  button { min-height: 56px; padding: 0 22px; border: 0; border-radius: 12px; background: var(--amber);
-    color: var(--bg); font: inherit; font-weight: 600; cursor: pointer;
+  button { min-height: 56px; padding: 0 22px; border: 0; border-radius: 12px; background: var(--accent);
+    color: #0B120D; font: inherit; font-weight: 600; cursor: pointer;
     transition: opacity 0.2s var(--ease), transform 0.2s var(--ease); }
   button:hover { opacity: 0.88; }
   button:active { transform: translateY(1px); }
-  #problem { min-height: 1.6em; margin: 12px 0 0; color: var(--crimson); font-size: 14px; }
+  #problem { min-height: 1.6em; margin: 12px 0 0; color: var(--alert); font-size: 14px; }
   details { margin: 8px 0 40px; }
   summary { display: flex; align-items: center; min-height: 44px; width: fit-content; cursor: pointer;
     color: var(--muted); font-size: 14px; border-radius: 6px; transition: color 0.2s var(--ease); }
@@ -91,10 +91,10 @@ const homePage = `<!doctype html>
   section { padding-top: 32px; border-top: 1px solid var(--line); }
   code { display: block; margin: 0 0 8px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 10px;
     background: var(--panel); color: var(--text); font: 14px/1.5 var(--mono); }
-  code::before { content: "$ "; color: var(--amber); }
-  a { color: var(--amber); text-decoration: none; border-bottom: 1px solid var(--line);
+  code::before { content: "$ "; color: var(--accent); }
+  a { color: var(--accent); text-decoration: none; border-bottom: 1px solid var(--line);
     transition: border-color 0.2s var(--ease); }
-  a:hover { border-bottom-color: var(--amber); }
+  a:hover { border-bottom-color: var(--accent); }
   header a.quiet { display: inline-flex; align-items: center; min-height: 44px; color: var(--muted); font-size: 14px; border: 0; }
   header a.quiet:hover { color: var(--text); }
   small { display: block; margin-top: 24px; color: var(--dim); font-size: 12px; line-height: 1.5; }
@@ -111,9 +111,9 @@ const homePage = `<!doctype html>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-mark" viewBox="0 0 32 32">
-    <path d="M11 16h5M16 7v18M16 7h6M16 16h6M16 25h6" fill="none" stroke="#858590" stroke-width="1.9" stroke-linecap="round"/>
-    <circle cx="7.5" cy="16" r="4" fill="#F59E0B"/>
-    <circle cx="25" cy="7" r="2.8" fill="#ECECEF"/><circle cx="25" cy="16" r="2.8" fill="#ECECEF"/><circle cx="25" cy="25" r="2.8" fill="#ECECEF"/>
+    <path d="M11 16h5M16 7v18M16 7h6M16 16h6M16 25h6" fill="none" stroke="#8A948C" stroke-width="1.9" stroke-linecap="round"/>
+    <circle cx="7.5" cy="16" r="4" fill="#34C46F"/>
+    <circle cx="25" cy="7" r="2.8" fill="#ECEFEC"/><circle cx="25" cy="16" r="2.8" fill="#ECEFEC"/><circle cx="25" cy="25" r="2.8" fill="#ECEFEC"/>
   </symbol>
 </svg>
 <header>

@@ -27,8 +27,8 @@ func TestACardBecomesAnEmbed(t *testing.T) {
 	if got, _ := embed["description"].(string); got != "✓ Committed “Add retries”" {
 		t.Errorf("description = %q", got)
 	}
-	if got, _ := embed["color"].(int); got != 0x10B981 {
-		t.Errorf("colour = %#x, want emerald", got)
+	if got, _ := embed["color"].(int); got != 0x34C46F {
+		t.Errorf("colour = %#x, want the accent green", got)
 	}
 	if got, _ := embed["timestamp"].(string); got != "2026-12-06T14:35:00.000Z" {
 		t.Errorf("timestamp = %q", got)
@@ -128,19 +128,19 @@ func TestEmptyFieldsAreDropped(t *testing.T) {
 	}
 }
 
-// A colour that cannot be read becomes the brand's amber rather than nothing,
+// A colour that cannot be read becomes the brand's accent rather than nothing,
 // because a card with no edge looks like an error.
-func TestABadColourBecomesAmber(t *testing.T) {
-	amber := 0xF59E0B
+func TestABadColourBecomesTheAccent(t *testing.T) {
+	accent := 0x34C46F
 	for _, hex := range []string{"", "not-a-colour", "#12345", "#zzzzzz"} {
-		if got := discordColour(hex); got != amber {
-			t.Errorf("discordColour(%q) = %#x, want amber", hex, got)
+		if got := discordColour(hex); got != accent {
+			t.Errorf("discordColour(%q) = %#x, want the accent green", hex, got)
 		}
 	}
-	if got := discordColour("#EF4444"); got != 0xEF4444 {
-		t.Errorf("discordColour(crimson) = %#x", got)
+	if got := discordColour("#F4736F"); got != 0xF4736F {
+		t.Errorf("discordColour(alert) = %#x", got)
 	}
-	if got := discordColour("10B981"); got != 0x10B981 {
+	if got := discordColour("34C46F"); got != 0x34C46F {
 		t.Errorf("a colour without the hash = %#x", got)
 	}
 }
@@ -155,8 +155,8 @@ func TestTheAlertCardSeparatesTheReasonFromTheInstruction(t *testing.T) {
 	if card.Description != "failed 3 times: tests are red" {
 		t.Errorf("description = %q", card.Description)
 	}
-	if card.Colour != ColourCrimson {
-		t.Errorf("colour = %q, want crimson", card.Colour)
+	if card.Colour != ColourAlert {
+		t.Errorf("colour = %q, want the alert red", card.Colour)
 	}
 	var names []string
 	for _, field := range card.Fields {
@@ -176,8 +176,8 @@ func TestOnlyAStuckTicketAsksForAnAnswer(t *testing.T) {
 			t.Error("a milestone asked for an answer")
 		}
 	}
-	if card.Colour != ColourEmerald {
-		t.Errorf("a milestone is edged %q, want emerald", card.Colour)
+	if card.Colour != ColourAccent {
+		t.Errorf("a milestone is edged %q, want the accent green", card.Colour)
 	}
 }
 

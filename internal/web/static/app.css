@@ -6,53 +6,60 @@
   display: none !important;
 }
 
-/* A raised surface: the only card shape. */
+/* A raised surface: the only card shape. The lighter top edge is the depth -
+   no shadow does that here. */
 .panel {
   background: var(--panel);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius);
+  border: 1px solid var(--line-soft);
+  border-top-color: var(--line);
+  border-radius: var(--radius-panel);
 }
 
-/* A tinted status pill: symbol and word, never colour alone. */
+/* A status pill: symbol and word, never colour alone. Mono, outlined and
+   nearly square, like a terminal's own label. */
 .pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 1px 10px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--hairline);
+  padding: 1px 8px;
+  border-radius: var(--radius-chip);
+  border: 1px solid var(--line);
   background: transparent;
   color: var(--muted);
-  font-size: 13px;
-  line-height: 20px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 19px;
+  letter-spacing: 0.02em;
   white-space: nowrap;
 }
 
+/* Green means good or active; grey means waiting; crimson means a person
+   must act. Nothing else gets a colour. */
 .pill--ok {
-  color: var(--emerald);
-  background: rgba(16, 185, 129, 0.12);
-  border-color: rgba(16, 185, 129, 0.5);
+  color: var(--accent);
+  background: var(--accent-dim);
+  border-color: var(--accent-soft);
 }
 
 .pill--warn {
-  color: var(--amber);
-  background: rgba(245, 158, 11, 0.12);
-  border-color: rgba(245, 158, 11, 0.5);
+  color: var(--muted);
+  background: var(--panel-2);
+  border-color: var(--line);
 }
 
 .pill--bad {
-  color: var(--crimson);
-  background: rgba(239, 68, 68, 0.08);
-  border-color: rgba(239, 68, 68, 0.5);
+  color: var(--alert);
+  background: var(--alert-soft);
+  border-color: color-mix(in srgb, var(--alert) 40%, transparent);
 }
 
 .pill--live {
-  color: var(--cyan);
-  background: rgba(56, 189, 248, 0.12);
-  border-color: rgba(56, 189, 248, 0.5);
+  color: var(--accent);
+  background: var(--accent-dim);
+  border-color: var(--accent-soft);
 }
 
-/* Buttons. Amber is the one primary action on a screen. */
+/* Buttons. The accent marks the one primary action on a screen. */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -60,9 +67,9 @@
   gap: 6px;
   min-height: 36px;
   padding: 6px 14px;
-  border: 1px solid var(--hairline);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: var(--panel);
+  background: transparent;
   color: var(--text);
   font-size: 14px;
   cursor: pointer;
@@ -114,42 +121,42 @@
 .btn:disabled {
   color: var(--dim);
   cursor: not-allowed;
-  border-color: var(--hairline);
+  border-color: var(--line-soft);
 }
 
-/* A disabled primary keeps no amber: an amber button that does nothing when
-   pressed reads as broken, and dim text on amber is unreadable (1.7:1). */
+/* A disabled primary keeps no fill: a filled button that does nothing when
+   pressed reads as broken. */
 .btn--primary:disabled {
-  background: var(--panel);
-  border-color: var(--hairline);
+  background: transparent;
+  border-color: var(--line-soft);
   color: var(--dim);
 }
 
 .btn--primary {
-  background: var(--amber);
-  border-color: var(--amber);
-  color: var(--obsidian);
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
   font-weight: 600;
 }
 
-/* A lighter amber for hover, mixed from the tokens rather than a new hex.
+/* A brighter accent for hover, mixed from the tokens rather than a new hex.
    Hover only where there is a pointer that hovers: on a touch screen a
    hover style sticks after the tap and reads as a pressed state. */
 @media (hover: hover) {
   .btn--primary:not(:disabled):hover {
-    background: color-mix(in srgb, var(--amber) 85%, var(--text));
-    border-color: color-mix(in srgb, var(--amber) 85%, var(--text));
+    background: color-mix(in srgb, var(--accent) 85%, var(--text));
+    border-color: color-mix(in srgb, var(--accent) 85%, var(--text));
   }
 }
 
 .btn--danger {
-  color: var(--crimson);
-  border-color: rgba(239, 68, 68, 0.5);
+  color: var(--alert);
+  border-color: color-mix(in srgb, var(--alert) 45%, transparent);
 }
 
 @media (hover: hover) {
   .btn--danger:not(:disabled):hover {
-    border-color: var(--crimson);
+    border-color: var(--alert);
   }
 }
 
@@ -159,7 +166,7 @@
   min-width: 18px;
   margin-right: 2px;
   padding: 0 4px;
-  border: 1px solid var(--hairline);
+  border: 1px solid var(--line);
   border-bottom-width: 2px;
   border-radius: 4px;
   background: var(--panel);
@@ -175,32 +182,32 @@
    It reads like a terminal menu: every answer is drawn as an outline, and
    the highlighted one, the one Enter sends, is filled. The fill follows the
    arrow keys, so there is only ever one filled answer in the row. A cancel
-   fills crimson rather than amber, so the eye catches what Enter would do. */
+   fills crimson rather than green, so the eye catches what Enter would do. */
 .choices .choice {
   position: relative;
   background: var(--panel);
-  border-color: var(--hairline);
+  border-color: var(--line);
   color: var(--text);
   font-weight: 500;
   transition-property: scale, border-color, background-color, color;
 }
 
 .choices .choice.btn--danger {
-  color: var(--crimson);
-  border-color: rgba(239, 68, 68, 0.5);
+  color: var(--alert);
+  border-color: color-mix(in srgb, var(--alert) 45%, transparent);
 }
 
 .choices .choice--on:not(:disabled) {
-  background: var(--amber);
-  border-color: var(--amber);
-  color: var(--obsidian);
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
   font-weight: 600;
 }
 
 .choices .choice--on.btn--danger:not(:disabled) {
-  background: var(--crimson);
-  border-color: var(--crimson);
-  color: var(--obsidian);
+  background: var(--alert);
+  border-color: var(--alert);
+  color: var(--on-accent);
 }
 
 @media (hover: hover) {
@@ -210,46 +217,19 @@
   }
 
   .choices .choice--on:not(:disabled):hover {
-    background: color-mix(in srgb, var(--amber) 85%, var(--text));
-    border-color: color-mix(in srgb, var(--amber) 85%, var(--text));
+    background: color-mix(in srgb, var(--accent) 85%, var(--text));
+    border-color: color-mix(in srgb, var(--accent) 85%, var(--text));
   }
 
   .choices .choice--on.btn--danger:not(:disabled):hover {
-    background: color-mix(in srgb, var(--crimson) 85%, var(--text));
-    border-color: color-mix(in srgb, var(--crimson) 85%, var(--text));
+    background: color-mix(in srgb, var(--alert) 85%, var(--text));
+    border-color: color-mix(in srgb, var(--alert) 85%, var(--text));
   }
 }
 
-/* The Enter cap rides on the highlighted answer only. Every answer keeps
-   room for it (visibility, not display), so a label never shifts when the
-   highlight arrives and never runs under the cap on a narrow card. */
-.choice__enter {
-  flex: none;
-  visibility: hidden;
-  padding: 0 4px;
-  border: 1px solid currentColor;
-  border-radius: 4px;
-  font-family: var(--mono);
-  font-size: 11px;
-  font-weight: 400;
-  line-height: 16px;
-  opacity: 0.7;
-}
-
-.choice--on:not(:disabled) .choice__enter {
-  visibility: visible;
-}
-
-/* A label that is longer than its answer wraps beside the cap. */
+/* A label longer than its answer wraps inside the button. */
 .choice__label {
   min-width: 0;
-}
-
-/* On a narrow card the cap gives its room back to the label. */
-@container (max-width: 480px) {
-  .choice__enter {
-    display: none;
-  }
 }
 
 /* Keyboard focus on a filled answer: the ring sits outside the fill. */
@@ -259,14 +239,14 @@
 }
 
 
-/* Inputs. */
+/* Inputs. A field sinks into the panel instead of rising out of it. */
 .field {
   display: block;
   width: 100%;
   padding: 8px 12px;
-  border: 1px solid var(--hairline);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: var(--panel);
+  background: var(--side);
   color: var(--text);
   resize: none;
 }
@@ -275,12 +255,14 @@
   color: var(--dim);
 }
 
-/* The sidebar: the brand, the views and today's budget. */
+/* The sidebar: the brand, the views and today's budget. A step darker than
+   the page, as the reference's is. */
 .rail {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  border-right: 1px solid var(--hairline);
+  border-right: 1px solid var(--line-soft);
+  background: var(--side);
 }
 
 /* A region that scrolls inside itself, never the page. */
@@ -288,11 +270,11 @@
   overflow: auto;
   min-height: 0;
   scrollbar-width: thin;
-  scrollbar-color: var(--hairline) transparent;
+  scrollbar-color: var(--line) transparent;
 }
 
 .hairline {
-  border-top: 1px solid var(--hairline);
+  border-top: 1px solid var(--line-soft);
 }
 
 .muted {
@@ -350,7 +332,7 @@
   min-width: 0;
   min-height: 48px;
   padding: var(--space-2) var(--space-4);
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--line);
 }
 
 .app__body {
@@ -384,7 +366,7 @@
   display: flex;
   flex-direction: column;
   width: min(520px, 100vw);
-  border-left: 1px solid var(--hairline);
+  border-left: 1px solid var(--line-soft);
   background: var(--panel);
 }
 
@@ -417,7 +399,7 @@
   gap: var(--space-3);
   min-height: 56px;
   padding: 0 var(--space-4) 0 var(--space-5);
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--line);
 }
 
 .drawer__name {
@@ -437,7 +419,7 @@
   padding: var(--space-5);
   overflow: auto;
   scrollbar-width: thin;
-  scrollbar-color: var(--hairline) transparent;
+  scrollbar-color: var(--line) transparent;
 }
 
 .brand {
@@ -505,7 +487,7 @@
 }
 
 .tab--on {
-  color: var(--amber);
+  color: var(--accent);
 }
 
 /* The tab marker: one tinted block behind the current tab that glides to the
@@ -522,7 +504,7 @@
 }
 
 .tabs:not(:has(.tabs__marker)) .tab--on {
-  background: rgba(245, 158, 11, 0.1);
+  background: var(--accent-dim);
 }
 
 .tabs__marker {
@@ -530,8 +512,8 @@
   top: 0;
   left: 0;
   border-radius: var(--radius-chip);
-  background: rgba(245, 158, 11, 0.1);
-  border: 1px solid rgba(245, 158, 11, 0.18);
+  background: var(--accent-dim);
+  border: 1px solid var(--accent-soft);
   pointer-events: none;
 }
 
@@ -552,7 +534,7 @@
 
 .composer {
   padding: var(--space-3) var(--space-4);
-  border-top: 1px solid var(--hairline);
+  border-top: 1px solid var(--line);
 }
 
 .composer__row {
@@ -581,7 +563,7 @@
   display: flex;
   gap: var(--space-2);
   padding: 6px var(--space-4);
-  border-top: 1px solid var(--hairline);
+  border-top: 1px solid var(--line);
   font-size: 12px;
   color: var(--muted);
 }
@@ -678,7 +660,7 @@
   place-items: center;
   width: 22px;
   height: 22px;
-  border: 1px solid var(--hairline);
+  border: 1px solid var(--line);
   border-radius: 50%;
   background: var(--panel);
   color: var(--muted);
@@ -688,8 +670,8 @@
 }
 
 .people__face--you {
-  border-color: var(--amber);
-  color: var(--amber);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .people__count {
@@ -861,7 +843,7 @@
   align-items: center;
   min-height: 56px;
   padding: 0 var(--space-4);
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--line);
 }
 
 .side-nav {
@@ -899,7 +881,7 @@
 }
 
 .side-nav__item.tab--on .icon {
-  color: var(--amber);
+  color: var(--accent);
 }
 
 .side-nav__name {
@@ -909,7 +891,7 @@
 .side-nav__count {
   min-width: 22px;
   padding: 1px 6px;
-  border: 1px solid var(--hairline);
+  border: 1px solid var(--line);
   border-radius: var(--radius-chip);
   color: var(--muted);
   font-size: 12px;
@@ -917,15 +899,15 @@
 }
 
 /* The sidebar's marker: the same glide as the tabs, drawn as a raised row
-   with an amber edge on its left, the way the reference marks its page. */
+   with a green edge on its left, the way the reference marks its page. */
 .side-nav .tabs__marker {
-  border: 1px solid var(--hairline);
-  border-left: 2px solid var(--amber);
-  background: #17171B;
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--accent);
+  background: var(--panel-2);
 }
 
 .side-nav:not(:has(.tabs__marker)) .side-nav__item.tab--on {
-  background: #17171B;
+  background: var(--panel-2);
 }
 
 /* A group's name in the sidebar: small, quiet, above its views. */
@@ -946,9 +928,9 @@
 .side-budget {
   margin: var(--space-3);
   padding: var(--space-3);
-  border: 1px solid var(--hairline);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: var(--obsidian);
+  background: var(--ground);
 }
 
 .side-budget__head,
@@ -984,11 +966,11 @@
 .side-budget__cell {
   flex: 1 1 0;
   border-radius: 1px;
-  background: #1C1C22;
+  background: var(--line-soft);
 }
 
 .side-budget__cell--on {
-  background: var(--amber);
+  background: var(--accent);
 }
 
 /* ---- the page title ---- */

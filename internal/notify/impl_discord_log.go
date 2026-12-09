@@ -11,14 +11,23 @@ import (
 	"time"
 )
 
-// The brand's colours, as the hex the cards are edged in. Amber is the accent
-// and means work in progress, emerald means done, crimson means a person is
-// needed. They are the same four the terminal screen uses.
+// The brand's colours, as the hex the cards are edged in. There is one accent,
+// a green, for anything active, good or done; grey is neutral; the alert red is
+// only for what needs a person. They are the same colours the terminal screen
+// uses.
+//
+// The older names are kept because callers outside this package still ask for
+// them by name: amber (work in progress) and cyan (a handoff) are both active
+// work, so in a one-accent palette they are the same green as done.
 const (
-	ColourAmber   = "#F59E0B"
-	ColourEmerald = "#10B981"
-	ColourCyan    = "#38BDF8"
-	ColourCrimson = "#EF4444"
+	ColourAccent  = "#34C46F"
+	ColourAlert   = "#F4736F"
+	ColourNeutral = "#A6B0A8"
+
+	ColourAmber   = ColourAccent
+	ColourEmerald = ColourAccent
+	ColourCyan    = ColourAccent
+	ColourCrimson = ColourAlert
 )
 
 // Discord's own limits on one embed. A card that breaks one is rejected
@@ -131,17 +140,17 @@ func discordFields(fields []LogField) []any {
 	return out
 }
 
-// discordColour turns "#F59E0B" into the number Discord wants. A colour that
-// cannot be read becomes the brand's amber rather than nothing, because a card
+// discordColour turns "#34C46F" into the number Discord wants. A colour that
+// cannot be read becomes the brand's accent rather than nothing, because a card
 // with no edge looks like an error.
 func discordColour(hex string) int {
 	hex = strings.TrimPrefix(strings.TrimSpace(hex), "#")
 	if len(hex) != 6 {
-		hex = strings.TrimPrefix(ColourAmber, "#")
+		hex = strings.TrimPrefix(ColourAccent, "#")
 	}
 	value, err := strconv.ParseUint(hex, 16, 32)
 	if err != nil {
-		value, _ = strconv.ParseUint(strings.TrimPrefix(ColourAmber, "#"), 16, 32)
+		value, _ = strconv.ParseUint(strings.TrimPrefix(ColourAccent, "#"), 16, 32)
 	}
 	return int(value)
 }

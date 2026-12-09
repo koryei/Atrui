@@ -19,7 +19,7 @@
   gap: var(--space-2);
   align-items: baseline;
   padding: var(--space-2) var(--space-3);
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--line);
 }
 
 .feed__row:last-child {
@@ -37,15 +37,15 @@
 
 .feed__row--plan .feed__mark,
 .feed__row--work .feed__mark {
-  color: var(--amber);
+  color: var(--accent);
 }
 
 .feed__row--done .feed__mark {
-  color: var(--emerald);
+  color: var(--accent);
 }
 
 .feed__row--problem .feed__mark {
-  color: var(--crimson);
+  color: var(--alert);
 }
 
 .feed__kind {
@@ -116,7 +116,7 @@
 }
 
 .feed__control:hover {
-  color: var(--amber);
+  color: var(--accent);
 }
 
 .feed__details > summary {
@@ -143,7 +143,7 @@
   max-height: 160px;
   overflow: auto;
   background: var(--panel);
-  border: 1px solid var(--hairline);
+  border: 1px solid var(--line);
   border-radius: var(--radius-chip);
   color: var(--muted);
   font-family: var(--mono);

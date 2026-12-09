@@ -113,7 +113,7 @@ type LogCard struct {
 	Title string
 	// Description is the body: the lines themselves, one per row.
 	Description string
-	// Colour is the card's edge as #rrggbb. Empty means the brand's amber.
+	// Colour is the card's edge as #rrggbb. Empty means the brand's accent.
 	Colour string
 	// Fields are the short labelled facts under the lines.
 	Fields []LogField

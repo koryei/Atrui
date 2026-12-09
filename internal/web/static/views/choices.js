@@ -49,9 +49,6 @@ export function choiceRow(rowName, label, answers, extraClass = "") {
 
   for (const a of answers) {
     a.button.classList.add("choice");
-    // The Enter key cap shows on the highlighted answer only; it sits inside
-    // the button, so it is part of what is tapped.
-    a.button.appendChild(h("kbd", { class: "choice__enter", "aria-hidden": "true" }, "↵"));
     // A pointer or Tab that lands on an answer moves the highlight with it.
     a.button.addEventListener("focus", () => mark(a.name, false));
     row.appendChild(a.button);

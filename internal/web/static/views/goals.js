@@ -313,7 +313,7 @@ function goalActions(ctx, goal) {
 export { goalState, slug, progressLine };
 
 // goalBar is a goal's tasks as a row of small cells, one per task, coloured
-// by state: emerald done, amber working, crimson stuck, dark waiting. The
+// by state: green done, green working, crimson stuck, grey waiting. The
 // "3 of 7" beside it carries the same facts in words.
 export function goalBar(goal, cells = 20) {
   const tasks = goal.tasks || [];

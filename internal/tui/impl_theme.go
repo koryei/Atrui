@@ -7,36 +7,34 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-// The colours are the Obsidian Forge tokens from BRAND_KIT.md. Amber marks
-// what is selected or in progress, emerald what passed, cyan agents working
-// together, and crimson what needs a person. The light-background values are
-// darker versions of the same hues so text stays readable there. Everything
-// else is the terminal's own text, and with NO_COLOR the symbols alone carry
-// the meaning.
+// The colours are the Atrui tokens from BRAND_KIT.md. There is one accent:
+// green marks what is active, good or selected. Grey carries everything else
+// (waiting, costs, handoffs) and alert alert is only for what needs a
+// person. The light-background values are darker versions of the same hues so
+// text stays readable there. With NO_COLOR the symbols alone carry the
+// meaning.
 //
-// The kit's `--obsidian` base is deliberately not painted: the terminal's own
+// The kit's `--ground` base is deliberately not painted: the terminal's own
 // background is the canvas, and filling it would fight a light terminal.
 var (
 	// panel is the raised surface: the prompt composer and the popovers.
-	panel    = lipgloss.AdaptiveColor{Light: "#f4f4f5", Dark: "#111114"}
-	hairline = lipgloss.AdaptiveColor{Light: "#d4d4d8", Dark: "#222228"}
+	panel    = lipgloss.AdaptiveColor{Light: "#F1F3F1", Dark: "#232824"}
+	hairline = lipgloss.AdaptiveColor{Light: "#D5DAD6", Dark: "#303531"}
 	// ink is body text, muted secondary text, and dim the quietest text that
 	// is still allowed to be read.
-	ink   = lipgloss.AdaptiveColor{Light: "#18181b", Dark: "#ECECEF"}
-	muted = lipgloss.AdaptiveColor{Light: "#52525b", Dark: "#9B9BA6"}
-	dim   = lipgloss.AdaptiveColor{Light: "#71717a", Dark: "#858590"}
+	ink   = lipgloss.AdaptiveColor{Light: "#171B18", Dark: "#ECEFEC"}
+	muted = lipgloss.AdaptiveColor{Light: "#4E5750", Dark: "#A6B0A8"}
+	dim   = lipgloss.AdaptiveColor{Light: "#5F6961", Dark: "#8A948C"}
 
-	amber   = lipgloss.AdaptiveColor{Light: "#b45309", Dark: "#F59E0B"}
-	emerald = lipgloss.AdaptiveColor{Light: "#047857", Dark: "#10B981"}
-	cyan    = lipgloss.AdaptiveColor{Light: "#0369a1", Dark: "#38BDF8"}
-	crimson = lipgloss.AdaptiveColor{Light: "#b91c1c", Dark: "#EF4444"}
+	// accent is the one accent; alert is only for what needs a person.
+	accent = lipgloss.AdaptiveColor{Light: "#0B7A3E", Dark: "#34C46F"}
+	alert  = lipgloss.AdaptiveColor{Light: "#B91C1C", Dark: "#F4736F"}
 
 	// A pill's background is its colour at 12% over the panel. The values are
 	// worked out here rather than at run time so a terminal without truecolor
 	// still gets a flat, readable fill.
-	amberTint   = lipgloss.AdaptiveColor{Light: "#fdf0d5", Dark: "#2C2213"}
-	emeraldTint = lipgloss.AdaptiveColor{Light: "#d9f5e9", Dark: "#112521"}
-	crimsonTint = lipgloss.AdaptiveColor{Light: "#fde4e4", Dark: "#2C171A"}
+	accentTint = lipgloss.AdaptiveColor{Light: "#DDF3E5", Dark: "#12291B"}
+	alertTint  = lipgloss.AdaptiveColor{Light: "#FBE3E2", Dark: "#3B2020"}
 )
 
 var (
@@ -45,10 +43,8 @@ var (
 	mutedStyle    = lipgloss.NewStyle().Foreground(muted)
 	dimStyle      = lipgloss.NewStyle().Foreground(dim)
 	hairlineStyle = lipgloss.NewStyle().Foreground(hairline)
-	amberStyle    = lipgloss.NewStyle().Foreground(amber)
-	emeraldStyle  = lipgloss.NewStyle().Foreground(emerald)
-	cyanStyle     = lipgloss.NewStyle().Foreground(cyan)
-	crimsonStyle  = lipgloss.NewStyle().Foreground(crimson)
+	accentStyle   = lipgloss.NewStyle().Foreground(accent)
+	alertStyle    = lipgloss.NewStyle().Foreground(alert)
 )
 
 // sectionRule is a section heading with a hairline running to the edge of the
@@ -67,7 +63,7 @@ var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "�
 
 // spinner is the frame to draw now.
 func (m model) spinner() string {
-	return amberStyle.Render(spinnerFrames[m.frame%len(spinnerFrames)])
+	return accentStyle.Render(spinnerFrames[m.frame%len(spinnerFrames)])
 }
 
 // pill draws a one-row status pill: the symbol first, then the word, on the
@@ -108,14 +104,15 @@ func latencyText(ms float64) string {
 }
 
 // costPill is the money a step cost, in the mono figures the brand asks for.
+// Money is grey: only what is active, good or selected wears the accent.
 func costPill(usd float64) string {
 	if usd < 0.005 {
 		return mutedStyle.Render("under $0.01")
 	}
-	return amberStyle.Render(fmt.Sprintf("$%.2f", usd))
+	return mutedStyle.Render(fmt.Sprintf("$%.2f", usd))
 }
 
-// paneBox draws one pane of the workspace: a 1px rounded border, amber while
+// paneBox draws one pane of the workspace: a 1px rounded border, accent while
 // the keys go to it and hairline while they do not. The pane's name sits in
 // the top edge, so the eye knows what it is looking at without reading the
 // first row of the body. The body is cut to exactly the room the pane has, so
@@ -123,7 +120,7 @@ func costPill(usd float64) string {
 func paneBox(title, body string, width, height int, focused bool) string {
 	edge, titleStyle := hairline, mutedStyle
 	if focused {
-		edge, titleStyle = amber, amberStyle.Bold(true)
+		edge, titleStyle = accent, accentStyle.Bold(true)
 	}
 	edgeStyle := lipgloss.NewStyle().Foreground(edge)
 	innerW, innerH := max(width-2, 4), max(height-2, 1)
@@ -192,12 +189,12 @@ func backgroundSeq(bg lipgloss.AdaptiveColor) string {
 	return ""
 }
 
-// cardBox draws the prompt composer: the same rounded border, always amber
+// cardBox draws the prompt composer: the same rounded border, always accent
 // because the composer is where typing goes, on the raised panel surface.
 func cardBox(body string, width int) string {
 	return lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
-		BorderForeground(amber).
+		BorderForeground(accent).
 		Background(panel).
 		Width(max(width-2, 4)).
 		Render(fill(panel, body))

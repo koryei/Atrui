@@ -39,7 +39,7 @@ const (
 var viewNames = [viewCount]string{"Workspace", "Providers", "Projects", "Swarm"}
 
 // focus is which pane the next key press acts on, and so which border is
-// amber.
+// accent.
 type focus int
 
 const (

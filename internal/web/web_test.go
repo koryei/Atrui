@@ -140,12 +140,12 @@ func TestStatusJSONCarriesWorktreeAge(t *testing.T) {
 	}
 }
 
-// The dashboard must use the Obsidian Forge kit from BRAND_KIT.md, so the
-// browser, the terminal and atrui.tech read as one product.
-func TestTheDashboardUsesTheObsidianForgeKit(t *testing.T) {
+// The dashboard must use the Atrui kit from BRAND_KIT.md, so the browser,
+// the terminal and atrui.tech read as one product.
+func TestTheDashboardUsesTheAtruiKit(t *testing.T) {
 	srv := startTestServer(t, fakeProvider{})
 	_, tokens := get(t, "http://"+srv.Addr()+"/static/tokens.css")
-	for _, want := range []string{"#09090B", "#111114", "#222228", "#F59E0B", "#10B981", "#38BDF8", "#EF4444"} {
+	for _, want := range []string{"#252A26", "#1F2420", "#232824", "#ECEFEC", "#34C46F", "#F4736F"} {
 		if !strings.Contains(tokens, want) {
 			t.Errorf("the tokens are missing %q", want)
 		}
@@ -246,7 +246,7 @@ func TestTheDesignTokensAndPrimitivesAreEmbedded(t *testing.T) {
 	if tokens.StatusCode != http.StatusOK || len(body) == 0 {
 		t.Fatalf("tokens.css: %d, %d bytes", tokens.StatusCode, len(body))
 	}
-	for _, want := range []string{"--obsidian: #09090B", "--panel: #111114", "--hairline: #222228", "--text: #ECECEF", "--muted: #9B9BA6", "--dim: #858590", "--amber: #F59E0B", "--emerald: #10B981", "--cyan: #38BDF8", "--crimson: #EF4444"} {
+	for _, want := range []string{"--ground: #252A26", "--side: #1F2420", "--panel: #232824", "--panel-2: #272D29", "--line: #303531", "--text: #ECEFEC", "--muted: #A6B0A8", "--dim: #8A948C", "--accent: #34C46F", "--alert: #F4736F"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("tokens.css is missing %q", want)
 		}

@@ -8,9 +8,10 @@ import (
 )
 
 // A unified diff, cut into the lines the timeline draws. The change is shown
-// in place: added lines in emerald, removed lines in crimson, and the code
-// inside them coloured just enough to be read at a glance. Amber is the only
-// decoration, because the brand kit keeps emerald, cyan and crimson for state.
+// in place: added lines in accent, removed lines in alert, and the code
+// inside them coloured just enough to be read at a glance. The accent is the
+// only decoration, because the brand kit keeps accent, muted and alert for
+// state.
 
 // diffResult is one commit's change as the timeline needs it: the text, why
 // it could not be read, and whether the read has finished.
@@ -80,11 +81,11 @@ func diffLineText(d diffLine, room int) string {
 	case 'h':
 		return mutedStyle.Render(clip("▸ "+d.path, room))
 	case '@':
-		return amberStyle.Render(clip(d.text, room))
+		return accentStyle.Render(clip(d.text, room))
 	case '+':
-		return emeraldStyle.Render("+") + highlightCode(clip(d.text, room-1), emeraldStyle)
+		return accentStyle.Render("+") + highlightCode(clip(d.text, room-1), accentStyle)
 	case '-':
-		return crimsonStyle.Render("-") + highlightCode(clip(d.text, room-1), crimsonStyle)
+		return alertStyle.Render("-") + highlightCode(clip(d.text, room-1), alertStyle)
 	}
 	return dimStyle.Render(clip(" "+d.text, room))
 }
@@ -105,7 +106,7 @@ var codeKeywords = map[string]bool{
 }
 
 // highlightCode colours the parts of one line of code: comments in dim,
-// strings brighter than the line, and keywords and numbers in amber. It is
+// strings brighter than the line, and keywords and numbers in accent. It is
 // deliberately small — enough to make a diff scannable, not a parser.
 func highlightCode(line string, base lipgloss.Style) string {
 	var b strings.Builder
@@ -126,7 +127,7 @@ func highlightCode(line string, base lipgloss.Style) string {
 			}
 			word := string(r[i:j])
 			if codeKeywords[word] {
-				b.WriteString(amberStyle.Render(word))
+				b.WriteString(accentStyle.Render(word))
 			} else {
 				b.WriteString(base.Render(word))
 			}
@@ -136,7 +137,7 @@ func highlightCode(line string, base lipgloss.Style) string {
 			for j < len(r) && (unicode.IsDigit(r[j]) || r[j] == '.') {
 				j++
 			}
-			b.WriteString(amberStyle.Render(string(r[i:j])))
+			b.WriteString(accentStyle.Render(string(r[i:j])))
 			i = j
 		default:
 			// Everything else is plain, so it is written in one run rather

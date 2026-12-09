@@ -146,7 +146,7 @@ func (m model) orchestratorBar(sw web.SwarmView, agents []web.SwarmAgentView) st
 	}
 	dot, doing := mutedStyle.Render("○"), mutedStyle.Render("waiting for work")
 	if sw.Orchestrator.Busy {
-		dot, doing = amberStyle.Render("●"), "planning and handing out work"
+		dot, doing = accentStyle.Render("●"), "planning and handing out work"
 	}
 	var spent float64
 	working := 0
@@ -156,9 +156,9 @@ func (m model) orchestratorBar(sw web.SwarmView, agents []web.SwarmAgentView) st
 			working++
 		}
 	}
-	mode := emeraldStyle.Render("● LIVE")
+	mode := accentStyle.Render("● LIVE")
 	if m.replaySpeed > 0 {
-		mode = amberStyle.Render(fmt.Sprintf("▶ REPLAY %dx", m.replaySpeed))
+		mode = accentStyle.Render(fmt.Sprintf("▶ REPLAY %dx", m.replaySpeed))
 		if !m.replayAt.IsZero() {
 			mode += mutedStyle.Render(" " + m.replayAt.Local().Format("15:04:05"))
 		}
@@ -168,7 +168,7 @@ func (m model) orchestratorBar(sw web.SwarmView, agents []web.SwarmAgentView) st
 	right := mutedStyle.Render(fmt.Sprintf("%d working · $%.2f", working, spent)) + "   " + mode
 	gap := max(inner-lipgloss.Width(left)-lipgloss.Width(right), 1)
 	line := clip(left+strings.Repeat(" ", gap)+right, inner)
-	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(amber).Padding(0, 1).Width(m.width - 3).Render(line)
+	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(accent).Padding(0, 1).Width(m.width - 3).Render(line)
 }
 
 // swarmTitle is "Agents  All projects".
@@ -183,7 +183,7 @@ func (m model) swarmTitle(agents []web.SwarmAgentView) string {
 			working++
 		}
 	}
-	return mutedStyle.Render("Agents") + "  " + amberStyle.Render(scope) + mutedStyle.Render(fmt.Sprintf("  ·  %d working", working))
+	return mutedStyle.Render("Agents") + "  " + accentStyle.Render(scope) + mutedStyle.Render(fmt.Sprintf("  ·  %d working", working))
 }
 
 // panes lays the agents out side by side, in one row, or two on a tall screen.
@@ -240,7 +240,7 @@ func (m model) pane(sw web.SwarmView, a web.SwarmAgentView, width int) string {
 
 	file := mutedStyle.Render("▸ no file yet")
 	if path, added, removed, ok := activeFile(a); ok {
-		counts := emeraldStyle.Render(fmt.Sprintf("+%d", added)) + " " + crimsonStyle.Render(fmt.Sprintf("−%d", removed))
+		counts := accentStyle.Render(fmt.Sprintf("+%d", added)) + " " + alertStyle.Render(fmt.Sprintf("−%d", removed))
 		file = "▸ " + clip(path, max(inner-2-lipgloss.Width(counts)-1, 4)) + " " + counts
 	}
 	lines := []string{
@@ -249,7 +249,7 @@ func (m model) pane(sw web.SwarmView, a web.SwarmAgentView, width int) string {
 		file,
 		clip(a.Step, inner),
 		mutedStyle.Render(elapsedAt(a, m.clock())+"  "+fmt.Sprintf("$%.2f", a.CostUSD)) + "  " +
-			emeraldStyle.Render(fmt.Sprintf("+%d", a.Added)) + " " + crimsonStyle.Render(fmt.Sprintf("−%d", a.Removed)),
+			accentStyle.Render(fmt.Sprintf("+%d", a.Added)) + " " + alertStyle.Render(fmt.Sprintf("−%d", a.Removed)),
 	}
 	for _, line := range paneNotes(sw, a, paneLines-len(lines)) {
 		lines = append(lines, clip(line, inner))
@@ -257,7 +257,7 @@ func (m model) pane(sw web.SwarmView, a web.SwarmAgentView, width int) string {
 	border := hairline
 	style := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Width(width - 2).Height(paneLines)
 	if a.State == "working" || a.State == "testing" {
-		style = style.BorderForeground(amber)
+		style = style.BorderForeground(accent)
 	} else {
 		style = style.BorderForeground(border)
 	}
@@ -284,9 +284,9 @@ func paneNotes(sw web.SwarmView, a web.SwarmAgentView, room int) []string {
 		}
 		switch {
 		case c.Project == a.Project && c.From == a.Name:
-			notes = append(notes, cyanStyle.Render("→ ")+c.To+mutedStyle.Render(": "+c.Text))
+			notes = append(notes, mutedStyle.Render("→ ")+c.To+mutedStyle.Render(": "+c.Text))
 		case c.Project == a.Project && c.To == a.Name:
-			notes = append(notes, amberStyle.Render("← ")+c.From+mutedStyle.Render(": "+c.Text))
+			notes = append(notes, mutedStyle.Render("← ")+c.From+mutedStyle.Render(": "+c.Text))
 		}
 	}
 	for _, line := range lastEdits(a, room-len(notes)) {
@@ -344,11 +344,11 @@ func elapsedAt(a web.SwarmAgentView, now time.Time) string {
 func agentGlyph(state string) string {
 	switch state {
 	case "done":
-		return emeraldStyle.Render("●")
+		return accentStyle.Render("●")
 	case "stopped":
-		return crimsonStyle.Render("✗")
+		return alertStyle.Render("✗")
 	}
-	return amberStyle.Render("◐")
+	return accentStyle.Render("◐")
 }
 
 // collabFeed lists what the agents said to each other, newest first.
@@ -364,7 +364,7 @@ func (m model) collabFeed(sw web.SwarmView) string {
 			break
 		}
 		b.WriteString(mutedStyle.Render(c.At.Local().Format("15:04:05")) + " " +
-			clip(fmt.Sprintf("%s %s %s: %s", c.From, cyanStyle.Render("→"), c.To, c.Text), m.width-10) + "\n")
+			clip(fmt.Sprintf("%s %s %s: %s", c.From, mutedStyle.Render("→"), c.To, c.Text), m.width-10) + "\n")
 		shown++
 	}
 	if shown == 0 {

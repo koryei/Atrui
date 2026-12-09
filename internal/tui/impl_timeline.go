@@ -21,11 +21,11 @@ const diffRows = 14
 func accentBar(kind string) string {
 	switch kind {
 	case "done":
-		return emeraldStyle.Render("│")
+		return accentStyle.Render("│")
 	case "problem":
-		return crimsonStyle.Render("│")
+		return alertStyle.Render("│")
 	case "plan", "work":
-		return amberStyle.Render("│")
+		return accentStyle.Render("│")
 	}
 	return mutedStyle.Render("│")
 }
@@ -152,7 +152,7 @@ func (m model) cardDetails(a web.ActivityView, width int) []string {
 // diffBlock is the folded change behind a step: a header naming the commit,
 // the colourised lines, and a closing line saying how much there was.
 func (m model) diffBlock(commit string, width int) []string {
-	head := "│   " + mutedStyle.Render("┌ ") + amberStyle.Render(commit)
+	head := "│   " + mutedStyle.Render("┌ ") + accentStyle.Render(commit)
 	res := m.diffs[commit]
 	switch {
 	case res.err != nil:

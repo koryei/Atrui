@@ -283,7 +283,7 @@ func (m model) popoverViewRows(width, rowLimit int) string {
 	}
 	head := mutedStyle.Render(title)
 	if m.pop.query != "" {
-		head += mutedStyle.Render(" · ") + amberStyle.Render(m.pop.query)
+		head += mutedStyle.Render(" · ") + accentStyle.Render(m.pop.query)
 	}
 	if len(items) == 0 {
 		head += "\n" + dimStyle.Render(m.emptyPopover())
@@ -322,7 +322,7 @@ func (m model) emptyPopover() string {
 func popoverRow(item popoverItem, selected bool, width int) string {
 	marker, label := "  ", inkStyle.Render(item.label)
 	if selected {
-		marker, label = amberStyle.Render("› "), amberStyle.Render(item.label)
+		marker, label = accentStyle.Render("› "), accentStyle.Render(item.label)
 	}
 	right := ""
 	if item.shortcut != "" {

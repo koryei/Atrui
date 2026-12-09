@@ -24,8 +24,8 @@
      whole reason", which keeps the answers close to the title. */
   padding: var(--space-3);
   background: var(--panel);
-  border: 1px solid var(--hairline);
-  border-left: 3px solid var(--amber);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
   border-radius: var(--radius);
 }
 
@@ -33,7 +33,7 @@
    needs; only its raw detail is capped. */
 .needs__card--recovery {
   max-height: none;
-  border-left-color: var(--crimson);
+  border-left-color: var(--alert);
 }
 
 .needs__title {
@@ -123,7 +123,7 @@
   flex: none;
   margin-top: auto;
   padding-top: var(--space-2);
-  border-top: 1px solid var(--hairline);
+  border-top: 1px solid var(--line);
 }
 
 /* Three equal columns, so every answer stays on one row at 320px. */
@@ -175,8 +175,8 @@
   margin: var(--space-1) 0 0;
   padding: var(--space-2);
   overflow: auto;
-  background: var(--obsidian);
-  border: 1px solid var(--hairline);
+  background: var(--ground);
+  border: 1px solid var(--line);
   border-radius: var(--radius-chip);
   color: var(--muted);
   font-family: var(--mono);

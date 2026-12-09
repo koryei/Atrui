@@ -1,4 +1,4 @@
-/* The sign-in screen: one centred panel on the obsidian canvas. */
+/* The sign-in screen: one centred panel on the dark canvas. */
 
 .login {
   display: grid;
@@ -43,7 +43,7 @@
 }
 
 .login__code:focus-within {
-  outline: 2px solid var(--amber);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -57,7 +57,7 @@
   display: grid;
   place-items: center;
   height: 56px;
-  border: 1px solid var(--hairline);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--panel);
   color: var(--text);
@@ -69,9 +69,9 @@
   border-color: var(--muted);
 }
 
-/* Amber is the one accent: it marks the cell the next digit will fill. */
+/* The accent marks the cell the next digit will fill. */
 .login__code:focus-within .login__cell--next {
-  border-color: var(--amber);
+  border-color: var(--accent);
 }
 
 /* Invisible on purpose: the cells above are what a person sees. 16px stops
@@ -103,11 +103,11 @@
 }
 
 .login__message--bad {
-  color: var(--crimson);
+  color: var(--alert);
 }
 
 .login__message--warn {
-  color: var(--amber);
+  color: var(--accent);
 }
 
 /* A phone at 320px still shows all six cells without scrolling sideways. */

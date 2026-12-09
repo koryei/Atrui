@@ -178,9 +178,9 @@ func TestTheWorkspaceStacksIntoOneColumnBelowNinetyColumns(t *testing.T) {
 	}
 }
 
-// The amber border follows the keys: the goals while nothing is typed, the
+// The accent border follows the keys: the goals while nothing is typed, the
 // composer while something is, and the timeline while the details are open.
-func TestTheAmberBorderFollowsTheKeys(t *testing.T) {
+func TestTheAccentBorderFollowsTheKeys(t *testing.T) {
 	m := loaded(t, &fakeSource{status: sample()})
 	if got := state(m).focus(); got != focusGoals {
 		t.Errorf("focus = %v, want the goals", got)
@@ -249,25 +249,24 @@ func TestHighlightCodeKeepsEveryCharacter(t *testing.T) {
 		`const name = "atrui"`,
 		`if x >= 10 { y := 3.5 }`,
 	} {
-		if got := plain(highlightCode(code, emeraldStyle)); got != code {
+		if got := plain(highlightCode(code, accentStyle)); got != code {
 			t.Errorf("highlightCode(%q) = %q", code, got)
 		}
 	}
 }
 
-// The terminal uses the Obsidian Forge tokens, not a palette of its own.
-func TestTheTerminalUsesTheObsidianForgeTokens(t *testing.T) {
+// The terminal uses the Atrui tokens, not a palette of its own.
+func TestTheTerminalUsesTheAtruiTokens(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		got  lipgloss.TerminalColor
 		dark string
 	}{
-		{"amber", amberStyle.GetForeground(), "#F59E0B"},
-		{"emerald", emeraldStyle.GetForeground(), "#10B981"},
-		{"cyan", cyanStyle.GetForeground(), "#38BDF8"},
-		{"crimson", crimsonStyle.GetForeground(), "#EF4444"},
-		{"hairline", hairline, "#222228"},
-		{"panel", panel, "#111114"},
+		{"accent", accentStyle.GetForeground(), "#34C46F"},
+		{"muted", mutedStyle.GetForeground(), "#A6B0A8"},
+		{"alert", alertStyle.GetForeground(), "#F4736F"},
+		{"hairline", hairline, "#303531"},
+		{"panel", panel, "#232824"},
 	} {
 		adaptive, ok := c.got.(lipgloss.AdaptiveColor)
 		if !ok {

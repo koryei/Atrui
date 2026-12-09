@@ -1,6 +1,6 @@
-// Package site holds no Go code. This test file only guards the Obsidian
-// Forge rules for atrui.tech (see BRAND_KIT.md), so a later edit to the page
-// cannot quietly bring back glows, tiny text or a page that scrolls.
+// Package site holds no Go code. This test file only guards the Atrui brand
+// rules for atrui.tech (see BRAND_KIT.md), so a later edit to the page cannot
+// quietly bring back glows, tiny text or a page that scrolls.
 package site
 
 import (
@@ -26,7 +26,7 @@ func read(t *testing.T, name string) string {
 
 func TestPageKeepsTheBrandColours(t *testing.T) {
 	css := read(t, "styles.css")
-	for _, want := range []string{"#09090b", "#111114", "#222228", "#f59e0b", "#10b981", "#38bdf8", "#ef4444"} {
+	for _, want := range []string{"#252a26", "#232824", "#303531", "#ecefec", "#a6b0a8", "#8a948c", "#34c46f", "#f4736f"} {
 		if !strings.Contains(css, want) {
 			t.Errorf("styles.css lacks the brand colour %s", want)
 		}

@@ -100,7 +100,7 @@ func (m model) needsView(width, room int) string {
 	detail := room - fixed
 	inner := max(width-4, 8)
 	rows := []string{
-		crimsonStyle.Render("◈ Needs you") + mutedStyle.Render(" · ") + boldStyle.Render(clip(t.Title, max(inner-14, 8))),
+		alertStyle.Render("◈ Needs you") + mutedStyle.Render(" · ") + boldStyle.Render(clip(t.Title, max(inner-14, 8))),
 	}
 	// The checks are the part of a goal no agent can finish, so they are named
 	// here rather than left in the feed where they were buried. They are kept
@@ -128,7 +128,7 @@ func (m model) needsView(width, room int) string {
 	}
 	var keys []string
 	for _, c := range needsChoices {
-		keys = append(keys, amberStyle.Render(string(c.key))+" "+mutedStyle.Render(c.label))
+		keys = append(keys, accentStyle.Render(string(c.key))+" "+mutedStyle.Render(c.label))
 	}
 	rows = append(rows, strings.Join(keys, mutedStyle.Render("   ")))
 	rows = append(rows, dimStyle.Render("or type an answer below"))

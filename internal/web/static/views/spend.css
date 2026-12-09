@@ -1,4 +1,4 @@
-/* The spend view and the budget settings. Only Obsidian Forge tokens are
+/* The spend view and the budget settings. Only Atrui tokens are
    used; every changing number sits in .num for tabular figures. */
 
 /* The page column (#main) is the one thing that scrolls; a view never
@@ -70,15 +70,15 @@
   flex: 1 1 0;
   min-width: 0;
   border-radius: 1px;
-  background: var(--hairline);
+  background: var(--line);
 }
 
 .meter__dot--on {
-  background: var(--amber);
+  background: var(--accent);
 }
 
 .meter--over .meter__dot--on {
-  background: var(--crimson);
+  background: var(--alert);
 }
 
 .spend__note {
@@ -97,7 +97,7 @@
   gap: var(--space-3) 0;
   margin-left: calc(var(--space-3) * -1);
   padding-top: var(--space-3);
-  border-top: 1px solid var(--hairline);
+  border-top: 1px solid var(--line);
   /* Clip the borrowed left margin, so the top rule starts where the text does. */
   clip-path: inset(0 0 0 var(--space-3));
 }
@@ -109,7 +109,7 @@
   min-width: 0;
   margin-left: -1px;
   padding: 0 var(--space-3);
-  border-left: 1px solid var(--hairline);
+  border-left: 1px solid var(--line);
 }
 
 .spend-fact__label {
@@ -154,6 +154,14 @@
 
 /* The 320px floor is a preference, not a rule: in a squeezed main column a
    track that cannot shrink would overflow the view. */
+/* The two day charts, side by side when there is room. */
+.spend__charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr));
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
 .spend__grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
@@ -210,16 +218,16 @@
   flex: 1 1 0;
   min-width: 0;
   border-radius: 1px;
-  background: #1C1C22;
+  background: var(--line-soft);
 }
 
 .cells__cell--merged,
 .cells__cell--spent {
-  background: var(--emerald);
+  background: var(--accent);
 }
 
 .cells__cell--wasted {
-  background: var(--crimson);
+  background: var(--alert);
 }
 
 .cells__cell--held {
@@ -231,7 +239,7 @@
 }
 
 .accounts .cells__cell--spent {
-  background: var(--amber);
+  background: var(--accent);
 }
 
 .spend-legend,
@@ -288,16 +296,16 @@
   gap: var(--space-2);
   margin: var(--space-2) 0 0;
   padding-top: var(--space-2);
-  border-top: 1px solid var(--hairline);
+  border-top: 1px solid var(--line);
   font-size: 13px;
 }
 
 .spend-plus {
-  color: var(--emerald);
+  color: var(--accent);
 }
 
 .spend-minus {
-  color: var(--crimson);
+  color: var(--alert);
 }
 
 .spend-empty {
@@ -389,12 +397,12 @@
 .budget-row__error {
   margin: 0;
   font-size: 12px;
-  color: var(--crimson);
+  color: var(--alert);
 }
 
 .budget-row__saved {
   font-size: 12px;
-  color: var(--emerald);
+  color: var(--accent);
 }
 
 @media (max-width: 700px) {
@@ -425,7 +433,7 @@
 
 .accounts thead th {
   padding: 0 var(--space-3) var(--space-2) 0;
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--line);
   font-family: var(--mono);
   font-size: 12px;
   font-weight: 400;
@@ -436,7 +444,7 @@
 
 .accounts__row > * {
   padding: var(--space-3) var(--space-3) var(--space-3) 0;
-  border-bottom: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--line);
   vertical-align: middle;
   text-align: left;
 }
@@ -499,7 +507,7 @@
     grid-template-columns: minmax(0, 1fr) auto;
     gap: var(--space-2) var(--space-3);
     padding: var(--space-3) 0;
-    border-bottom: 1px solid var(--hairline);
+    border-bottom: 1px solid var(--line);
   }
 
   .accounts__row:last-child {
