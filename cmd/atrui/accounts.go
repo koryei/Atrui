@@ -3,6 +3,8 @@ package main
 import (
 	"errors"
 	"fmt"
+	"net/netip"
+	"net/url"
 	"os"
 	"regexp"
 	"sort"
@@ -83,11 +85,30 @@ func credentialsFor(account pool.Account, tier pool.Tier) (accountCredentials, e
 	if err != nil {
 		return accountCredentials{}, fmt.Errorf("account %s model: %w", account.ID, err)
 	}
-	key := os.Getenv(account.APIKeyEnv)
-	if key == "" {
-		return accountCredentials{}, fmt.Errorf("account %s: environment variable %s is not set", account.ID, account.APIKeyEnv)
+	var key string
+	if !isKeylessLoopback(account, endpoint) {
+		key = os.Getenv(account.APIKeyEnv)
+		if key == "" {
+			return accountCredentials{}, fmt.Errorf("account %s: environment variable %s is not set", account.ID, account.APIKeyEnv)
+		}
 	}
 	return accountCredentials{Endpoint: endpoint, Model: name, APIKey: key}, nil
+}
+
+func isKeylessLoopback(a pool.Account, endpoint string) bool {
+	if a.ProviderType != pool.ProviderOpenAICompatible || strings.TrimSpace(a.APIKeyEnv) != "" {
+		return false
+	}
+	u, err := url.Parse(strings.TrimSpace(endpoint))
+	if err != nil {
+		return false
+	}
+	host := u.Hostname()
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	addr, err := netip.ParseAddr(host)
+	return err == nil && addr.IsLoopback()
 }
 
 // checkAccountsReady makes sure every account can be reached before work
@@ -115,6 +136,13 @@ func checkAccountsReady(accounts []pool.Account) error {
 // leaves it out instead of refusing to start. This lets someone with two keys
 // run on two accounts while the shipped roster lists ten.
 func hasPlaceholderKey(a pool.Account) bool {
+	endpoint := a.BaseURL
+	if expanded, err := expandEnv(a.BaseURL); err == nil {
+		endpoint = expanded
+	}
+	if isKeylessLoopback(a, endpoint) {
+		return false
+	}
 	key := strings.TrimSpace(os.Getenv(a.APIKeyEnv))
 	return key == "" || strings.HasPrefix(key, "REPLACE_WITH")
 }
