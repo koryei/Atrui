@@ -62,7 +62,11 @@ func (sw *fleet) converse(ctx context.Context, project, text string) (chatOutcom
 	if err != nil {
 		return chatOutcome{}, err
 	}
-	conv := chat.New(chat.Options{Asker: chatAsker{orch: run.orch}, Logf: run.orch.logf})
+	conv := chat.New(chat.Options{
+		Asker:      chatAsker{orch: run.orch},
+		Logf:       run.orch.logf,
+		RulesFirst: agentRunOnlyChat(run.orch.pool.ListAccounts()),
+	})
 	reply := conv.Reply(ctx, text, sw.chatSnapshot(ctx, project, run.orch.logf))
 
 	switch reply.Intent {
