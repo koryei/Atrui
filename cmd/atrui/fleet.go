@@ -182,7 +182,6 @@ func (sw *fleet) run(ctx context.Context, sock string) error {
 	go srv.Serve(ctx)
 	defer srv.Close()
 
-	go sw.writePortfoliosOnMilestone(ctx)
 	sw.swarm.start(ctx, sw.bus)
 
 	var wg sync.WaitGroup
