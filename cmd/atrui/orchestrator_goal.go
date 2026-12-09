@@ -98,7 +98,7 @@ func (o *orchestrator) previewFor(rec goalRecord, tip string) (link, problem str
 
 	cmd := exec.CommandContext(ctx, shellName(), shellArgs(o.cfg.PreviewCmd)...)
 	cmd.Dir = checkout
-	cmd.Env = append(os.Environ(), "ATRUI_GOAL="+rec.ID, "ATRUI_COMMIT="+tip, "ATRUI_PROJECT="+o.cfg.Project)
+	cmd.Env = scrubbedEnv("ATRUI_GOAL="+rec.ID, "ATRUI_COMMIT="+tip, "ATRUI_PROJECT="+o.cfg.Project)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", "the preview command failed: " + firstLine(tailOf(string(out), 300))

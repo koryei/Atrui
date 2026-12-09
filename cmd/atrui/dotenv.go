@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+
+	"github.com/koryei/atrui/internal/sandbox"
 )
 
 // envNamePattern is what a valid environment variable name looks like.
@@ -51,6 +53,7 @@ func loadDotEnv(dir string) (loaded []string, warning string, err error) {
 		if err := os.Setenv(name, value); err != nil {
 			return loaded, "", fmt.Errorf(".env line %d: %w", number, err)
 		}
+		sandbox.MarkSensitiveEnv(name)
 		loaded = append(loaded, name)
 	}
 	if err := scanner.Err(); err != nil {
@@ -93,4 +96,10 @@ func truncateForError(line string) string {
 		return line[:20] + "..."
 	}
 	return line
+}
+
+// scrubbedEnv returns the process environment stripped of API keys, relay
+// secrets, webhook URLs, and variables loaded from .env, followed by extra.
+func scrubbedEnv(extra ...string) []string {
+	return sandbox.ScrubbedEnv(extra...)
 }
