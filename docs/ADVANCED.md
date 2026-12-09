@@ -373,9 +373,15 @@ This part is about what happens while `atrui start` is running.
 ### Commands the agents use
 
 While the daemon runs, every agent it starts can type these. They reach the
-daemon through a private socket (`~/.atrui/run.sock`, readable only by you) and
-answer at once. If the daemon is not running they say so clearly, and the agent
-can carry on without them.
+daemon through a private socket (`~/.atrui/agent.sock`, readable only by you)
+and answer at once. If the daemon is not running they say so clearly, and the
+agent can carry on without them.
+
+Only those commands are served on that socket. The things that act on your
+behalf rather than for a task — submitting an answer on the screen, for one —
+are served on a second socket, `~/.atrui/control.sock`, whose path is never
+given to an agent. A test run inside the project therefore cannot press the
+screen's buttons. Set `ATRUI_SOCK` or `ATRUI_CONTROL_SOCK` to move either one.
 
 | Command | What it does |
 | --- | --- |
