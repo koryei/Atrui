@@ -170,7 +170,15 @@ func (o *orchestrator) completeOldGoal(rec goalRecord) {
 func (o *orchestrator) finishGoal(rec goalRecord) {
 	o.publish(bus.EventGoalCompleted, "", rec.Title, map[string]any{"thread": rec.ID, "tasks": rec.Tasks, "waves": max(rec.Wave, 1)})
 	if o.cfg.PreviewCmd != "" || o.cfg.PreviewURL != "" {
-		go o.makePreview(rec)
+		parent := o.ctx
+		if parent == nil {
+			parent = context.Background()
+		}
+		o.background.Add(1)
+		go func() {
+			defer o.background.Done()
+			o.makePreviewCtx(parent, rec)
+		}()
 	}
 }
 

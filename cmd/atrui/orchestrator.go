@@ -268,6 +268,7 @@ func (o *orchestrator) Run(ctx context.Context) error {
 	workers.Wait()
 	stopReplies()
 	<-watcherDone
+	o.background.Wait()
 
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
