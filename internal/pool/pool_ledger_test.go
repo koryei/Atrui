@@ -2,6 +2,7 @@ package pool
 
 import (
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -231,5 +232,94 @@ func TestBurnRateAndDaysLeft(t *testing.T) {
 	}
 	if want := (1.00 - 0.08) / 0.04; abs(vibe.DaysLeftAtBurn-want) > 1e-6 {
 		t.Errorf("days left = %v, want %v", vibe.DaysLeftAtBurn, want)
+	}
+}
+
+func TestConcurrentMultiHandleLedger(t *testing.T) {
+	dir, clock := t.TempDir(), newClock()
+	p1 := openAccounts(t, dir, clock)
+	p2 := openAccounts(t, dir, clock)
+
+	var granted atomic.Int64
+	errs := make(chan error, 40)
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		handle := p1
+		if i%2 == 1 {
+			handle = p2
+		}
+		wg.Add(1)
+		go func(h *registry, idx int) {
+			defer wg.Done()
+			res, err := h.Reserve("vibe_1", fmt.Sprintf("T-%d", idx), TierVolume, 10000, 0)
+			if err == nil {
+				granted.Add(1)
+				if _, sErr := res.Settle(Usage{PromptTokens: 10000}); sErr != nil {
+					errs <- fmt.Errorf("settle: %w", sErr)
+				}
+				return
+			}
+			if !errors.Is(err, ErrBudgetExhausted) {
+				errs <- fmt.Errorf("unexpected reserve error: %w", err)
+			}
+		}(handle, i)
+		if i%4 == 0 {
+			wg.Add(1)
+			go func(h *registry) {
+				defer wg.Done()
+				_ = h.ListAccounts()
+			}(handle)
+		}
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
+	if got := granted.Load(); got != 5 {
+		t.Errorf("granted = %d across two handles, want 5", got)
+	}
+}
+
+func TestSettleUSDAndParkRetryAfterDBFailure(t *testing.T) {
+	p := openAccounts(t, t.TempDir(), newClock())
+	r1, err := p.ReserveRun("agentrun_1", "T-1", TierVolume, 0.05, 0.01)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r2, err := p.ReserveRun("agentrun_1", "T-2", TierVolume, 0.05, 0.01)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate transient write failures at the SQLite layer.
+	db := r1.(*reservation).l.db
+	if _, err := db.Exec(`CREATE TRIGGER fail_ledger_update BEFORE UPDATE ON ledger BEGIN SELECT RAISE(ABORT, 'disk busy'); END;`); err != nil {
+		t.Fatal(err)
+	}
+	if err := r1.Park("run_1", Usage{PromptTokens: 10}); err == nil {
+		t.Fatal("expected Park to fail while update trigger is active")
+	}
+	if _, err := r2.SettleUSD(0.02, Usage{PromptTokens: 10}); err == nil {
+		t.Fatal("expected SettleUSD to fail while update trigger is active")
+	}
+
+	if _, err := db.Exec(`DROP TRIGGER fail_ledger_update;`); err != nil {
+		t.Fatal(err)
+	}
+	// Neither reservation was marked done on failure, so retrying both succeeds.
+	if err := r1.Park("run_1", Usage{PromptTokens: 10}); err != nil {
+		t.Fatalf("Park retry failed: %v", err)
+	}
+	got, err := r2.SettleUSD(0.02, Usage{PromptTokens: 10})
+	if err != nil {
+		t.Fatalf("SettleUSD retry failed: %v", err)
+	}
+	if got != 0.02 {
+		t.Errorf("settled = %v, want 0.02", got)
+	}
+	// Once succeeded, a repeat SettleUSD is still rejected.
+	if _, err := r2.SettleUSD(0.02, Usage{}); err == nil {
+		t.Error("expected second SettleUSD to be rejected after success")
 	}
 }
