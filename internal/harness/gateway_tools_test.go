@@ -200,9 +200,21 @@ func TestRunCheckScrubsSecretsFromSubprocessEnv(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "sk-secret")
 	t.Setenv("SAFE_TEST_VAR", "ok")
 
-	box := newToolbox(t.TempDir(), []string{"a.txt"}, "env")
+	// The check prints only the names this test asks about. `env` on its own
+	// would dump the whole machine environment, and run_check keeps just the
+	// last maxCheckOutput bytes of a check's output: on a runner with a large
+	// environment the variable under test can fall outside what the test can
+	// then see, which says nothing about whether the child received it.
+	check := `echo "SAFE_TEST_VAR=$SAFE_TEST_VAR"; ` +
+		`echo "AGENTRUN_KEY_1=$AGENTRUN_KEY_1"; ` +
+		`echo "RELAY_KEY=$RELAY_KEY"; ` +
+		`echo "ATRUI_LOG_WEBHOOK_URL=$ATRUI_LOG_WEBHOOK_URL"; ` +
+		`echo "OPENAI_API_KEY=$OPENAI_API_KEY"`
+	box := newToolbox(t.TempDir(), []string{"a.txt"}, check)
 	out := box.call(context.Background(), "run_check", `{}`)
-	for _, secret := range []string{"AGENTRUN_KEY_1=", "RELAY_KEY=", "ATRUI_LOG_WEBHOOK_URL=", "OPENAI_API_KEY=", "secret-ar", "secret-relay"} {
+	// A scrubbed name is absent from the child's environment, so it expands to
+	// nothing: no value of a secret may appear in what the check printed.
+	for _, secret := range []string{"secret-ar", "secret-relay", "sk-secret", "discord.com/api/webhooks"} {
 		if strings.Contains(out, secret) {
 			t.Errorf("run_check leaked %q: %s", secret, out)
 		}
