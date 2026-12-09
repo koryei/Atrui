@@ -89,32 +89,32 @@ Strictly ordered, file-by-file fix checklist grouped into 4 independent batches.
 **Goal:** Make every advertised provider, diagnostic command, local model, git workflow, and attached terminal actually work in real life.
 
 ### 3A. Fix Direct Anthropic API Keys
-- [ ] `internal/pool/interface.go` & `internal/pool/impl_accounts.go` — Add `ProviderAnthropic = "anthropic"` alongside `ProviderOpenAICompatible` and `ProviderAgentRun`.
-- [ ] `internal/harness/impl_anthropic.go` *(new)* — Implement a minimal native Anthropic Messages API adapter (`POST /v1/messages`, `x-api-key`, `anthropic-version: 2023-06-01`, tool calling + `Ask` support, no redirects, error key scrubbing).
-- [ ] `internal/harness/impl_dispatch.go`, `cmd/atrui/accounts.go`, `cmd/atrui/orchestrator_accounts.go` — Route `ProviderAnthropic` accounts to the native Anthropic adapter instead of OpenAI `/v1/chat/completions`.
-- [ ] `internal/connect/impl_catalog.go`, `internal/connect/impl_adopt.go`, `internal/connect/impl_save.go` — Replace fake default model `claude-sonnet-5-5` with a real current Anthropic model ID and save Anthropic keys with `ProviderType: pool.ProviderAnthropic`.
-- [ ] `internal/harness/anthropic_test.go` & `internal/connect/connect_save_test.go` — Add fake-server tests covering tool loops, `Ask`, 429 handling, and `atrui connect` round-trip.
+- [x] `internal/pool/interface.go` & `internal/pool/impl_accounts.go` — Add `ProviderAnthropic = "anthropic"` alongside `ProviderOpenAICompatible` and `ProviderAgentRun`.
+- [x] `internal/harness/impl_anthropic.go` *(new)* — Implement a minimal native Anthropic Messages API adapter (`POST /v1/messages`, `x-api-key`, `anthropic-version: 2023-06-01`, tool calling + `Ask` support, no redirects, error key scrubbing).
+- [x] `internal/harness/impl_dispatch.go`, `cmd/atrui/accounts.go`, `cmd/atrui/orchestrator_accounts.go` — Route `ProviderAnthropic` accounts to the native Anthropic adapter instead of OpenAI `/v1/chat/completions`.
+- [x] `internal/connect/impl_catalog.go`, `internal/connect/impl_adopt.go`, `internal/connect/impl_save.go` — Replace fake default model `claude-sonnet-5-5` with a real current Anthropic model ID and save Anthropic keys with `ProviderType: pool.ProviderAnthropic`.
+- [x] `internal/harness/anthropic_test.go` & `internal/connect/connect_save_test.go` — Add fake-server tests covering tool loops, `Ask`, 429 handling, and `atrui connect` round-trip.
 
 ### 3B. Fix Local Ollama / Keyless Gateways
-- [ ] `internal/connect/impl_validate.go` — Allow an empty API key when `cleanAddress` targets loopback (`localhost`, `127.0.0.1`, `::1`), while still requiring keys for remote `https://` hosts.
-- [ ] `cmd/atrui/accounts.go` — Update `checkAccountsReady` and `hasPlaceholderKey` (lines 64-67, 95-98) so loopback `openai_compatible` accounts with no `api_key_env` are not skipped at startup.
-- [ ] `internal/harness/impl_gateway_http.go` — Omit `Authorization: Bearer` header when key is empty (for local keyless Ollama/vLLM).
-- [ ] `internal/connect/connect_validate_test.go` & `cmd/atrui/accounts_test.go` — Add tests for keyless `http://127.0.0.1:11434/v1` Ollama connect + startup.
+- [x] `internal/connect/impl_validate.go` — Allow an empty API key when `cleanAddress` targets loopback (`localhost`, `127.0.0.1`, `::1`), while still requiring keys for remote `https://` hosts.
+- [x] `cmd/atrui/accounts.go` — Update `checkAccountsReady` and `hasPlaceholderKey` (lines 64-67, 95-98) so loopback `openai_compatible` accounts with no `api_key_env` are not skipped at startup.
+- [x] `internal/harness/impl_gateway_http.go` — Omit `Authorization: Bearer` header when key is empty (for local keyless Ollama/vLLM).
+- [x] `internal/connect/connect_validate_test.go` & `cmd/atrui/accounts_test.go` — Add tests for keyless `http://127.0.0.1:11434/v1` Ollama connect + startup.
 
 ### 3C. Fix `atrui doctor` & `atrui status` for All Providers
-- [ ] `cmd/atrui/cmd_doctor.go` — Remove hardcoded `Model: "particle"` (line 100) so `doctor` tests each configured account using its own configured tier/model; expand `connectKind` (lines 168-173) to validate OpenAI, Anthropic, Mistral, and Gateway keys in Step 1.
-- [ ] `cmd/atrui/cmd_status.go` — Display connected API accounts (state, daily paid/held, cooldowns) and open goals alongside seats instead of printing `Seats: 0 total` in account mode.
-- [ ] `cmd/atrui/cmd_doctor_test.go` & `cmd/atrui/main_test.go` — Add tests for `atrui doctor` and `atrui status` against OpenAI, Anthropic, Ollama, and AgentRun rosters.
+- [x] `cmd/atrui/cmd_doctor.go` — Remove hardcoded `Model: "particle"` (line 100) so `doctor` tests each configured account using its own configured tier/model; expand `connectKind` (lines 168-173) to validate OpenAI, Anthropic, Mistral, and Gateway keys in Step 1.
+- [x] `cmd/atrui/cmd_status.go` — Display connected API accounts (state, daily paid/held, cooldowns) and open goals alongside seats instead of printing `Seats: 0 total` in account mode.
+- [x] `cmd/atrui/cmd_doctor_test.go` & `cmd/atrui/main_test.go` — Add tests for `atrui doctor` and `atrui status` against OpenAI, Anthropic, Ollama, and AgentRun rosters.
 
 ### 3D. Fix AgentRun Casual Chat Hold & Latency
-- [ ] `cmd/atrui/chat_asker.go` & `internal/chat/impl_router.go` — Prevent casual prompt-bar questions from triggering a `$1.00` hold and 30s agent run on hosted AgentRun: prefer an `openai_compatible`/`anthropic` account for `internal/chat` when available, and if only AgentRun is connected route simple status/steering questions through deterministic `rulesReply` first instead of starting a paid AgentRun agent session.
-- [ ] `cmd/atrui/chat_e2e_test.go` — Add test verifying casual status questions on an AgentRun-only setup do not park a `$1.00` hold.
+- [x] `cmd/atrui/chat_asker.go` & `internal/chat/impl_router.go` — Prevent casual prompt-bar questions from triggering a `$1.00` hold and 30s agent run on hosted AgentRun: prefer an `openai_compatible`/`anthropic` account for `internal/chat` when available, and if only AgentRun is connected route simple status/steering questions through deterministic `rulesReply` first instead of starting a paid AgentRun agent session.
+- [x] `cmd/atrui/chat_e2e_test.go` — Add test verifying casual status questions on an AgentRun-only setup do not park a `$1.00` hold.
 
 ### 3E. Fix Git Default Branch, Baseline Billing & Attached TUI Parity
-- [ ] `cmd/atrui/orchestrator_stage.go` & `cmd/atrui/goal_loop.go` — Auto-detect the repository's default branch (`git symbolic-ref refs/remotes/origin/HEAD`, fallback `main` -> `master`) instead of hardcoding `"main"`; replace the Go-only PR body (`"passed gofmt, go vet..."`, line 100) with the project's actual acceptance command.
-- [ ] `cmd/atrui/fleet_workspace.go` — Wait for `checkBaseline` to pass (or hit `baselineMemo`) **before** paying the LLM in `planGoal` (lines 160-175), so a failing baseline costs $0.
-- [ ] `cmd/atrui/attach.go` & `cmd/atrui/daemon_screen.go` — Wire `Rollbacker`, `Preferencer`, and `ShipGoal` onto `socketSource` so an attached second terminal has full control parity.
-- [ ] `cmd/atrui/stage_sync_test.go`, `cmd/atrui/baseline_test.go`, `cmd/atrui/attach_test.go` — Add tests for `master`-branch repos, zero-LLM-spend on failing baseline, and `/rollback` over `socketSource`.
+- [x] `cmd/atrui/orchestrator_stage.go` & `cmd/atrui/goal_loop.go` — Auto-detect the repository's default branch (`git symbolic-ref refs/remotes/origin/HEAD`, fallback `main` -> `master`) instead of hardcoding `"main"`; replace the Go-only PR body (`"passed gofmt, go vet..."`, line 100) with the project's actual acceptance command.
+- [x] `cmd/atrui/fleet_workspace.go` — Wait for `checkBaseline` to pass (or hit `baselineMemo`) **before** paying the LLM in `planGoal` (lines 160-175), so a failing baseline costs $0.
+- [x] `cmd/atrui/attach.go` & `cmd/atrui/daemon_screen.go` — Wire `Rollbacker`, `Preferencer`, and `ShipGoal` onto `socketSource` so an attached second terminal has full control parity.
+- [x] `cmd/atrui/stage_sync_test.go`, `cmd/atrui/baseline_test.go`, `cmd/atrui/attach_test.go` — Add tests for `master`-branch repos, zero-LLM-spend on failing baseline, and `/rollback` over `socketSource`.
 
 ---
 
