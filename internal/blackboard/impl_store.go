@@ -184,8 +184,12 @@ func writeTickets(path string, tickets []Ticket) error {
 	defer os.Remove(tmp.Name()) // no-op after a successful rename
 
 	_, writeErr := tmp.Write(buf.Bytes())
+	var syncErr error
+	if writeErr == nil {
+		syncErr = tmp.Sync()
+	}
 	closeErr := tmp.Close()
-	if err := errors.Join(writeErr, closeErr); err != nil {
+	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
 		return fmt.Errorf("save ticket file: %w", err)
 	}
 	if err := os.Rename(tmp.Name(), path); err != nil {
