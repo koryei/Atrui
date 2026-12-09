@@ -56,8 +56,16 @@ func (s *fileStore) read() ([]Lesson, error) {
 // write replaces the file in one step, so a crash leaves the old or the new
 // lessons, never half of each.
 func (s *fileStore) write(list []Lesson) error {
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
+	dir := filepath.Dir(s.path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
+	}
+	// MkdirAll leaves an existing folder's mode alone, and older Atrui versions
+	// made .atrui world-readable, so tighten our own folder every time.
+	if filepath.Base(dir) == ".atrui" {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			return err
+		}
 	}
 	var b strings.Builder
 	for _, l := range list {
