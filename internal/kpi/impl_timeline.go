@@ -12,6 +12,8 @@ import (
 	_ "modernc.org/sqlite" // pure Go SQLite, no C compiler needed
 )
 
+const maxTimelineSizeCache = 256
+
 type timeline struct {
 	db *sql.DB
 	// sizes remembers how many moments each goal has, so the limit is checked
@@ -78,7 +80,7 @@ func (t *timeline) Record(goal string, k Keyframe) error {
 		}
 	}
 	if size >= MaxFramesPerGoal && !isMilestone(k.Kind) {
-		t.sizes[goal] = size
+		t.setSize(goal, size)
 		return nil // a very long build keeps its milestones only
 	}
 	_, err := t.db.Exec(`INSERT INTO keyframes
@@ -87,9 +89,23 @@ func (t *timeline) Record(goal string, k Keyframe) error {
 		goal, k.At.UnixNano(), k.Kind, k.Project, k.Ticket, k.Agent, k.Role, k.Model, k.From, k.To,
 		k.Text, k.Path, k.Added, k.Removed, k.Count, k.OK, k.Tail)
 	if err == nil {
-		t.sizes[goal] = size + 1
+		if k.Kind == FrameCompleted {
+			delete(t.sizes, goal)
+		} else {
+			t.setSize(goal, size+1)
+		}
 	}
 	return err
+}
+
+func (t *timeline) setSize(goal string, n int) {
+	if _, exists := t.sizes[goal]; !exists && len(t.sizes) >= maxTimelineSizeCache {
+		for k := range t.sizes {
+			delete(t.sizes, k)
+			break
+		}
+	}
+	t.sizes[goal] = n
 }
 
 func (t *timeline) Frames(goal string) ([]Keyframe, error) {
