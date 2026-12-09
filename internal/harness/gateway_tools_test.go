@@ -211,3 +211,37 @@ func TestRunCheckScrubsSecretsFromSubprocessEnv(t *testing.T) {
 		t.Errorf("run_check dropped non-secret var: %s", out)
 	}
 }
+
+func TestToolsBlockDanglingSymlinkCaseEnvAtruiAndSecretReads(t *testing.T) {
+	box, dir := newTestToolbox(t)
+	outside := t.TempDir()
+	must(t, os.MkdirAll(filepath.Join(dir, ".atrui"), 0o755))
+	must(t, os.MkdirAll(filepath.Join(dir, "src"), 0o755))
+	must(t, os.WriteFile(filepath.Join(dir, ".atrui", "passcode"), []byte("123456"), 0o600))
+	must(t, os.WriteFile(filepath.Join(dir, ".ENV"), []byte("KEY=1"), 0o644))
+	must(t, os.WriteFile(filepath.Join(dir, "server.pem"), []byte("SECRET"), 0o644))
+	must(t, os.WriteFile(filepath.Join(dir, "src", "fixture.go"), []byte("const k = \"sk-abcdefghijklmnopqrstuvwxyz1234\""), 0o644))
+
+	for _, p := range []string{".ENV", "src/.ENV.local", ".atrui/passcode", ".ATRUI/passcode", "server.pem"} {
+		if out := box.call(context.Background(), "read_file", `{"path":`+quote(p)+`}`); !strings.HasPrefix(out, toolErrorPrefix) {
+			t.Errorf("read_file(%q) was allowed: %q", p, out)
+		}
+	}
+	if list := box.call(context.Background(), "list_files", `{}`); strings.Contains(list, ".atrui") || strings.Contains(list, ".ENV") {
+		t.Errorf("list_files exposed protected entry: %q", list)
+	}
+	if out := box.call(context.Background(), "read_file", `{"path":"src/fixture.go"}`); strings.Contains(out, "sk-abcdefghijklmnopqrstuvwxyz") || !strings.Contains(out, "[REDACTED-") {
+		t.Errorf("read_file did not redact secret token: %q", out)
+	}
+
+	if runtime.GOOS != "windows" {
+		// Dangling symlink pointing outside the worktree must never allow a write.
+		must(t, os.Symlink(filepath.Join(outside, "dangling.txt"), filepath.Join(dir, "src", "dangling.txt")))
+		if out := box.call(context.Background(), "write_file", `{"path":"src/dangling.txt","content":"pwn"}`); !strings.HasPrefix(out, toolErrorPrefix) {
+			t.Errorf("dangling symlink write allowed: %q", out)
+		}
+		if _, err := os.Stat(filepath.Join(outside, "dangling.txt")); err == nil {
+			t.Error("dangling symlink created file outside worktree")
+		}
+	}
+}
