@@ -75,8 +75,6 @@ Atrui opens a full-screen workspace with four views. Press `1`, `2` or `3`
 | **3 Projects** | Switch between projects, and make a link so a teammate can watch. |
 | **4 Swarm** | Every AI worker at work, side by side, and the messages they send each other. |
 
-![The Atrui workspace in the terminal: goals and their tasks on the left, a plain-English feed on the right, the prompt at the bottom](docs/images/terminal-workspace.png)
-
 The feed reads like this:
 
 ```text
@@ -94,12 +92,8 @@ Errors and other technical text stay hidden so the feed stays calm. Press
 **Providers** shows what is connected, today's spending against the limit, and
 what each connection is doing right now. Press `+` to connect another.
 
-![The Providers view: connected services, a spending bar and what each one is doing](docs/images/terminal-providers.png)
-
 **Projects** lists every project Atrui is working on, and is where you make a
 share link.
-
-![The Projects view: your projects and the share-link keys](docs/images/terminal-projects.png)
 
 **Swarm** is a live control room. A bar across the top shows the orchestrator,
 the planner that hands out the work, and whether the screen is live. Under it
@@ -110,22 +104,13 @@ you can read the workers talking: the orchestrator handing out a task, a worker
 asking for another part's interface, a hand-off to the tester and the tester's
 verdict. Press `p` to look at one project at a time, or all of them.
 
-![The Swarm view: the orchestrator bar, four worker panes side by side and the messages between the workers](docs/images/terminal-swarm.png)
-
 Press `r` to **replay** the recent past: it steps through 1x, 5x and 20x and then
 back to live. The bar shows `REPLAY` and the moment being shown, and the panes
 fill up again as the workers started, edited, tested and handed off. Replay
 covers the workers that finished lately (the last dozen), not the whole history.
 
-![The same view in replay at 5x: only what had happened by that moment is shown](docs/images/terminal-swarm-replay.png)
-
 The first time you run `atrui` without any keys, a short guide connects a
 service for you.
-
-![The connect guide asking which service you use](docs/images/terminal-connect.png)
-
-> These pictures show sample goals and sample spending, so you can see the
-> layout without a real run. They are drawn by the real screen code.
 
 ## Attach files and links
 
