@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -63,7 +64,13 @@ func download(ctx context.Context, r Release, target string) error {
 		return err
 	}
 	defer resp.Body.Close()
-	return replace(target, resp.Body, want)
+	// The size GitHub declares is checked before reading, so a wrong address
+	// that announces a huge file costs nothing; the rest is caught while it
+	// arrives, by limitedBody.
+	if resp.ContentLength > maxDownloadSize {
+		return fmt.Errorf("%w: %s says it is %d bytes", ErrDownloadTooLarge, r.Asset, resp.ContentLength)
+	}
+	return replace(target, limitedBody(resp.Body, maxDownloadSize), want)
 }
 
 // get starts a GET request and returns the response when it is a 200.
@@ -72,8 +79,14 @@ func get(ctx context.Context, url string) (*http.Response, error) {
 	if err != nil {
 		return nil, fmt.Errorf("download %s: %w", url, err)
 	}
+	// The first address is checked as strictly as every redirect: a release
+	// that points somewhere other than https on GitHub is refused before a
+	// single byte is asked for.
+	if err := checkDownloadURL(req.URL); err != nil {
+		return nil, fmt.Errorf("download %s: %w", url, err)
+	}
 	req.Header.Set("User-Agent", "atrui")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := downloadClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("download %s: %w", url, err)
 	}
@@ -82,6 +95,76 @@ func get(ctx context.Context, url string) (*http.Response, error) {
 		return nil, fmt.Errorf("download %s: %s", url, resp.Status)
 	}
 	return resp, nil
+}
+
+// downloadHosts are the only places a release file may come from. GitHub
+// answers a download on github.com by pointing at a file store of its own, so
+// those stores are trusted for the second step and nothing else is. A test adds
+// its own server here instead of the rule being loosened for everyone.
+var downloadHosts = map[string]bool{
+	"github.com":                           true,
+	"objects.githubusercontent.com":        true,
+	"release-assets.githubusercontent.com": true,
+}
+
+// downloadClient fetches release files. It follows a redirect only when the new
+// address is https on a GitHub host, which is what stops a release whose
+// download address was tampered with from sending this computer to some other
+// machine for a program that would then run with the person's own permissions.
+var downloadClient = &http.Client{
+	CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= maxRedirects {
+			return fmt.Errorf("download %s: stopped after %d redirects", req.URL.Redacted(), maxRedirects)
+		}
+		return checkDownloadURL(req.URL)
+	},
+}
+
+// maxRedirects is far more hops than GitHub takes (one or two) and only stops a
+// redirect chain that never settles.
+const maxRedirects = 10
+
+// checkDownloadURL reports an error unless u is somewhere a release file may be
+// fetched from: an https address on a GitHub host.
+func checkDownloadURL(u *url.URL) error {
+	if u == nil {
+		return fmt.Errorf("%w: no address", ErrUntrustedDownload)
+	}
+	if u.Scheme != "https" {
+		return fmt.Errorf("%w: %s is not https", ErrUntrustedDownload, u.Redacted())
+	}
+	if !downloadHosts[u.Hostname()] {
+		return fmt.Errorf("%w: %s is not a GitHub host", ErrUntrustedDownload, u.Hostname())
+	}
+	return nil
+}
+
+// maxDownloadSize is far more than any Atrui build needs, so it only stops an
+// address that is not a release from filling the person's disk.
+const maxDownloadSize int64 = 128 << 20
+
+// limitedBody reads from r, but refuses to hand out more than limit bytes. It is
+// how a download that claims to be a program turns out to be something else
+// before it is written anywhere.
+func limitedBody(r io.Reader, limit int64) io.Reader {
+	return &limitedReader{r: r, left: limit}
+}
+
+type limitedReader struct {
+	r    io.Reader
+	left int64
+}
+
+func (l *limitedReader) Read(p []byte) (int, error) {
+	if l.left <= 0 {
+		return 0, ErrDownloadTooLarge
+	}
+	if int64(len(p)) > l.left {
+		p = p[:l.left]
+	}
+	n, err := l.r.Read(p)
+	l.left -= int64(n)
+	return n, err
 }
 
 // maxChecksumsSize is far more than a list of a few builds needs; it only
@@ -200,6 +283,9 @@ func replace(target string, r io.Reader, wantSHA string) error {
 	written, err := io.Copy(io.MultiWriter(tmp, hash), r)
 	if err != nil {
 		tmp.Close()
+		if errors.Is(err, ErrDownloadTooLarge) {
+			return fmt.Errorf("%w: it is over the %d byte limit; Atrui was not changed", ErrDownloadTooLarge, maxDownloadSize)
+		}
 		return fmt.Errorf("write the new program: %w", err)
 	}
 	// A server can answer "200 OK" with nothing in it. Swapping that in would
