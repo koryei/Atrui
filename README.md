@@ -172,7 +172,7 @@ To do it for a whole kind of work in one project, list words in
 
 ## The web dashboard
 
-While Atrui runs, open <http://localhost:28784> (if another program already uses that port, Atrui takes the next free one and prints the exact address). It is the same workspace as the terminal, in a browser: goals on the left, the live feed in the middle, details on the right and the prompt bar at the bottom. Type a goal, ask a question or answer what needs you, from your phone or another computer.
+While Atrui runs, open <http://localhost:28784> (if another program already uses that port, Atrui takes the next free one and prints the exact address). It is the same workspace as the terminal, in a browser. The first page is the **Overview**, read top to bottom: the key numbers (agents working, commits, what needs you, spent today), the needs-you cards, charts of the last day, a searchable goals table and the latest activity. Opening a goal slides out a drawer on the right with its tasks and details; Escape closes it. The prompt bar at the bottom has two modes — **Talk** answers questions and steers the work, **Build** starts a goal. Type a goal, ask a question or answer what needs you, from your phone or another computer.
 
 ![The web workspace: goals on the left, the needs-you card and live feed in the middle, the prompt at the bottom](docs/images/web-workspace.png)
 
