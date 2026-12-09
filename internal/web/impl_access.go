@@ -25,6 +25,10 @@ const (
 
 func (r role) canSubmit() bool { return r == roleOwner || r == roleCollaborator }
 
+// isOwner is the narrower check: the person at this computer. Collaborators may
+// add goals, but the owner's money and the owner's branch are the owner's.
+func (r role) isOwner() bool { return r == roleOwner }
+
 type roleKey struct{}
 
 func roleOf(ctx context.Context) role {
