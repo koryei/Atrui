@@ -136,6 +136,7 @@ func TestChargeReconcilerRunStopsBeforeSettleAll(t *testing.T) {
 
 func TestServeFleetJoinsBackgroundLoopsOnUIShutdown(t *testing.T) {
 	f := newSwarm(t)
+	git(t, f.repo, "branch", "stage", "main")
 	home := t.TempDir()
 	t.Setenv("ATRUI_HOME", home)
 	t.Setenv("ATRUI_BUS_DB", filepath.Join(home, "bus.db"))
@@ -149,7 +150,15 @@ func TestServeFleetJoinsBackgroundLoopsOnUIShutdown(t *testing.T) {
 	opts := fleetOptions{
 		addr:  "127.0.0.1:0",
 		stage: true,
-		ui: func(_ context.Context, fl *fleet, _ io.Writer) error {
+		ui: func(uiCtx context.Context, fl *fleet, _ io.Writer) error {
+			// Wait until the socket server is up so all background loops are running.
+			deadline := time.Now().Add(5 * time.Second)
+			for time.Now().Before(deadline) {
+				if _, err := bus.Call(uiCtx, sock, bus.Request{Op: bus.OpProbe}); err == nil {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
 			// Exercise timelineRecorder and swarmTracker while shutting down immediately.
 			_, _ = fl.bus.Publish(bus.Event{
 				Type:    bus.EventGoalPlanning,
@@ -170,5 +179,35 @@ func TestServeFleetJoinsBackgroundLoopsOnUIShutdown(t *testing.T) {
 	defer cancel()
 	if err := serveFleet(ctx, a, f.repo, opts, cfg, io.Discard); err != nil {
 		t.Fatalf("serveFleet: %v", err)
+	}
+}
+
+func TestChargeReconcilerEvictsSettledFromWarned(t *testing.T) {
+	fail := true
+	r, ledger, _ := chargeFixture(t, func(context.Context, string, string, string) (harness.Charge, error) {
+		if fail {
+			return harness.Charge{}, errors.New("503 unavailable")
+		}
+		return harness.Charge{Final: true, USD: 0.03}, nil
+	})
+
+	r.settleAll(t.Context())
+	if !r.warned["run_a"] {
+		t.Fatal("expected run_a in warned after failed check")
+	}
+	fail = false
+	if n := r.settleAll(t.Context()); n != 1 {
+		t.Fatalf("settled %d, want 1", n)
+	}
+	if len(r.warned) != 0 {
+		t.Errorf("warned = %v, want empty after settlement", r.warned)
+	}
+
+	// Entries no longer in ledger.Parked() are also pruned on the next pass.
+	r.warnOnce(ledger.waiting[0], "stale warning")
+	ledger.waiting = nil
+	r.settleAll(t.Context())
+	if len(r.warned) != 0 {
+		t.Errorf("warned = %v, want empty once parked charge disappears", r.warned)
 	}
 }

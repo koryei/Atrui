@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -289,5 +290,23 @@ func TestTheOrchestratorModelComesFromTheRoster(t *testing.T) {
 	}
 	if got := orchestratorModelOf(nil); got != defaultOrchestratorModel {
 		t.Errorf("no roster: %q", got)
+	}
+}
+
+func TestSwarmTrackerBoundsAgentsEvenIfFinishedEventsAreDropped(t *testing.T) {
+	tr := newSwarmTracker()
+	t0 := time.Unix(1_800_000_000, 0)
+	for i := 0; i < maxSwarmAgents+25; i++ {
+		tr.apply(spawnEvent("shop", fmt.Sprintf("T-%03d", i), t0.Add(time.Duration(i)*time.Second)))
+	}
+	if len(tr.agents) != maxSwarmAgents {
+		t.Fatalf("agents map size = %d, want %d", len(tr.agents), maxSwarmAgents)
+	}
+	if _, ok := tr.agents["shop/T-000"]; ok {
+		t.Error("expected oldest stale agent T-000 to be evicted")
+	}
+	newest := fmt.Sprintf("shop/T-%03d", maxSwarmAgents+24)
+	if _, ok := tr.agents[newest]; !ok {
+		t.Errorf("expected newest agent %s to be retained", newest)
 	}
 }
