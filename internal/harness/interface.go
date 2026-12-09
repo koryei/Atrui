@@ -1,5 +1,5 @@
 // Package harness runs one ticket through an AI coding agent. There are three
-// kinds: headless command-line agents (Codex, Claude, OpenCode) that run as
+// kinds: headless command-line agents (Codex, Claude) that run as
 // separate programs, the gateway, a small built-in agent that talks to any
 // OpenAI-compatible HTTP API and edits files through a handful of safe tools,
 // and AgentRun, a hosted service that runs the agent itself.
@@ -26,9 +26,8 @@ type Agent string
 
 // The supported agents.
 const (
-	AgentCodex    Agent = "codex"
-	AgentClaude   Agent = "claude"
-	AgentOpenCode Agent = "opencode"
+	AgentCodex  Agent = "codex"
+	AgentClaude Agent = "claude"
 	// AgentGateway is the built-in agent for OpenAI-compatible HTTP APIs.
 	AgentGateway Agent = "gateway"
 	// AgentAgentRun runs the ticket on AgentRun Cloud: Atrui creates an agent
