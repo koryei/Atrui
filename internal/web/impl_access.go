@@ -71,6 +71,15 @@ const (
 // reachable without either, so a visitor can actually type the code.
 func guard(next http.Handler, opts Options) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The dashboard shows the owner's work and acts on clicks, so no other
+		// page may put it in a frame and trick the owner into clicking a
+		// button they cannot see. Nothing here needs framing; denying it costs
+		// nothing.
+		h := w.Header()
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Content-Security-Policy", "frame-ancestors 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
+
 		who, fromLink := identify(r, opts.Access, opts.Passcode)
 		if who == roleNone && !mayReachTheDoor(r, opts.Passcode) {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
