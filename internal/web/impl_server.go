@@ -156,9 +156,6 @@ func newMuxWith(provider StatusProvider, opts Options, stopStreams <-chan struct
 	mux.HandleFunc("POST /api/budget", func(w http.ResponseWriter, r *http.Request) { setBudget(w, r, opts.Controller) })
 	mux.HandleFunc("POST /api/goals/{id}/rollback", func(w http.ResponseWriter, r *http.Request) { serveSafety(w, r, opts.Safety, false) })
 	mux.HandleFunc("POST /api/goals/{id}/ship", func(w http.ResponseWriter, r *http.Request) { serveSafety(w, r, opts.Safety, true) })
-	seen := newDispatchMemory(time.Now)
-	mux.HandleFunc("POST /api/v1/remy/dispatch", func(w http.ResponseWriter, r *http.Request) { serveRemyDispatch(w, r, opts.Actions, seen) })
-	mux.HandleFunc("GET /api/v1/remy/digest", func(w http.ResponseWriter, r *http.Request) { serveRemyDigest(w, r, provider) })
 	mux.HandleFunc("GET /api/goals/{id}/replay", func(w http.ResponseWriter, r *http.Request) { serveReplay(w, r, opts.Replay) })
 	return guard(mux, opts)
 }
