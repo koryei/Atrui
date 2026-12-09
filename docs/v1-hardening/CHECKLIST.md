@@ -123,20 +123,20 @@ Strictly ordered, file-by-file fix checklist grouped into 4 independent batches.
 **Goal:** Delete dead, half-wired, and cosmetic bloat and clean up repo hygiene before adding any new v1.0 features.
 
 ### 4A. Remove Dead & Single-App-Specific Code
-- [ ] `internal/projects/interface.go`, `cmd/atrui/fleet.go`, `cmd/atrui/orchestrator_pass7.go` — Delete unused `Groundbox` field and plumbing.
-- [ ] `internal/harness/impl_opencode.go`, `internal/harness/opencode_test.go`, `internal/harness/interface.go`, `internal/harness/impl_dispatch.go`, `internal/harness/harness_test.go`, `internal/harness/ask_test.go` — Delete untested `AgentOpenCode` stub and references.
-- [ ] `internal/web/impl_remy.go`, `internal/web/impl_digest.go`, `internal/web/web_remy_test.go`, `cmd/atrui/remy_dispatch_test.go`, `internal/web/impl_server.go`, `internal/web/interface.go` — Remove Remy.plus-specific `/api/v1/remy/*` routes from core.
-- [ ] `cmd/atrui/portfolio.go` & `cmd/atrui/fleet.go` — Delete `PORTFOLIO.md` generator and its untracked goroutine.
-- [ ] `fly.toml`, `heroku.yml`, `Procfile` — Delete redundant relay PaaS configs (keep `relay-worker/` for Cloudflare and `Dockerfile` for self-hosting).
+- [x] `internal/projects/interface.go`, `cmd/atrui/fleet.go`, `cmd/atrui/orchestrator_pass7.go` — Delete unused `Groundbox` field and plumbing.
+- [x] `internal/harness/impl_opencode.go`, `internal/harness/opencode_test.go`, `internal/harness/interface.go`, `internal/harness/impl_dispatch.go`, `internal/harness/harness_test.go`, `internal/harness/ask_test.go` — Delete untested `AgentOpenCode` stub and references.
+- [x] `internal/web/impl_remy.go`, `internal/web/impl_digest.go`, `internal/web/web_remy_test.go`, `cmd/atrui/remy_dispatch_test.go`, `internal/web/impl_server.go`, `internal/web/interface.go` — Remove Remy.plus-specific `/api/v1/remy/*` routes from core.
+- [x] `cmd/atrui/portfolio.go` & `cmd/atrui/fleet.go` — Delete `PORTFOLIO.md` generator and its untracked goroutine.
+- [x] `fly.toml`, `heroku.yml`, `Procfile` — Delete redundant relay PaaS configs (keep `relay-worker/` for Cloudflare and `Dockerfile` for self-hosting).
 
 ### 4B. Trim Cosmetic TUI Bloat & Deduplicate Static Assets
-- [ ] `internal/tui/impl_figlet.go`, `internal/tui/impl_figlet_test.go`, `internal/tui/impl_ascii.go`, `internal/tui/impl_ascii_test.go`, `internal/tui/impl_art.go`, `internal/tui/impl_art_test.go`, `internal/tui/fonts/*`, `internal/tui/look_test.go`, `internal/tui/impl_commands.go`, `cmd/atrui/ui_prefs.go` — Trim the 10 FIGlet fonts (~177 KB) and 5 ASCII renderers (~1,021 LOC) down to 1 crisp static wordmark + mark, removing `/font` and `/look` complexity.
-- [ ] `scripts/sync-assets.sh` *(new)* + `site/`, `relay-worker/public/`, `internal/relay/static/`, `internal/web/fonts/` — Establish one canonical source for shared fonts/icons/relay home page instead of hand-copying 3–5 duplicates.
+- [x] `internal/tui/impl_figlet.go`, `internal/tui/impl_figlet_test.go`, `internal/tui/impl_ascii.go`, `internal/tui/impl_ascii_test.go`, `internal/tui/impl_art.go`, `internal/tui/impl_art_test.go`, `internal/tui/fonts/*`, `internal/tui/look_test.go`, `internal/tui/impl_commands.go`, `cmd/atrui/ui_prefs.go` — Trim the 10 FIGlet fonts (~177 KB) and 5 ASCII renderers (~1,021 LOC) down to 1 crisp static wordmark + mark, removing `/font` and `/look` complexity.
+- [x] `scripts/sync-assets.sh` *(new)* + `site/`, `relay-worker/public/`, `internal/relay/static/`, `internal/web/fonts/` — Establish one canonical source for shared fonts/icons/relay home page instead of hand-copying 3–5 duplicates.
 
 ### 4C. Repo Hygiene & Docs Cleanup
-- [ ] `CLAUDE.md` & `docs/HISTORY.md` *(new)* — Move Passes 1–14 changelog out of `CLAUDE.md` (currently 80 KB and truncating!) into `docs/HISTORY.md`, leaving a lean <15 KB `CLAUDE.md` with only current architecture & rules.
-- [ ] `README.md` — Update Web Console description (line 175) to match the redesigned single-column Overview + right-hand drawer.
-- [ ] Workspace & git cleanup — Remove stale terminal screenshots in `docs/images/` (or retake them), delete untracked local binaries (`atrui`, `bin/`, `relay-worker/.wrangler/`), and fix `origin/HEAD` (`git remote set-head origin -a`).
+- [x] `CLAUDE.md` & `docs/HISTORY.md` *(new)* — Move Passes 1–14 changelog out of `CLAUDE.md` (currently 80 KB and truncating!) into `docs/HISTORY.md`, leaving a lean <15 KB `CLAUDE.md` with only current architecture & rules.
+- [x] `README.md` — Update Web Console description (line 175) to match the redesigned single-column Overview + right-hand drawer.
+- [x] Workspace & git cleanup — Remove stale terminal screenshots in `docs/images/` (or retake them), delete untracked local binaries (`atrui`, `bin/`, `relay-worker/.wrangler/`), and fix `origin/HEAD` (`git remote set-head origin -a`).
 
 ---
 
