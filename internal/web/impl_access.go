@@ -90,7 +90,13 @@ func guard(next http.Handler, opts Options) http.Handler {
 		if fromLink != "" {
 			// Keep the invite in a cookie and take it out of the address bar, so
 			// it is not left in history or sent on in a Referer header.
-			http.SetCookie(w, &http.Cookie{Name: tokenCookie, Value: fromLink, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 30 * 24 * 3600})
+			http.SetCookie(w, &http.Cookie{
+				Name: tokenCookie, Value: fromLink, Path: "/", HttpOnly: true,
+				SameSite: http.SameSiteStrictMode, MaxAge: 30 * 24 * 3600,
+				// An invite that came through the relay is a credential on an
+				// HTTPS page, so it stays off plain connections too.
+				Secure: secureRequest(r),
+			})
 			if r.Method == http.MethodGet && r.URL.Path == "/" {
 				http.Redirect(w, r, "/", http.StatusSeeOther)
 				return
