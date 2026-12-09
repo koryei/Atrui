@@ -64,7 +64,7 @@ func runStart(args []string, stdout, stderr io.Writer) error {
 	// second folder wants to see the swarm, not an error about a socket. A
 	// headless run has no screen to attach, so it is left to fail as before.
 	if !*headless && isTerminal(stdout) {
-		if sock, err := bus.DefaultSocketPath(); err == nil {
+		if sock, err := bus.DefaultControlSocketPath(); err == nil {
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			if attached, err := attachToRunning(ctx, sock, *dir, os.Stdin, stdout); attached {

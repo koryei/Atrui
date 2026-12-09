@@ -15,11 +15,12 @@ import (
 	"github.com/koryei/atrui/internal/web"
 )
 
-// Two Atrui processes cannot share the socket, and a person who types `atrui`
+// Two Atrui processes cannot share the sockets, and a person who types `atrui`
 // in a second folder wants to see the swarm, not an error. So when a daemon is
 // already answering, this one attaches to it: the screen is drawn here, and
-// every question and every command goes over the socket to the daemon that is
-// already working.
+// every question and every command goes over the control socket to the daemon
+// that is already working. The control socket is separate from the one agents
+// are told about, so only the owner can drive the screen operations.
 //
 // The attached screen is a client, not a second daemon. It runs no work loops,
 // serves no dashboard, and stops nothing when it quits.
@@ -31,8 +32,10 @@ const (
 	attachSubmitWait = 60 * time.Second
 )
 
-// socketSource is a tui.Source that reads and acts through the daemon's socket.
+// socketSource is a tui.Source that reads and acts through the daemon's
+// control socket.
 type socketSource struct {
+	// sock is the control socket's path, never the agent socket's.
 	sock string
 	// project is the project the screen opens on, when the folder this was
 	// started in is one of the daemon's projects.
