@@ -57,9 +57,7 @@ func Open(path string) (Bus, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open the event log: %w", err)
 	}
-	if path == memoryPath {
-		db.SetMaxOpenConns(1)
-	}
+	db.SetMaxOpenConns(1)
 	if err := createSchema(db); err != nil {
 		db.Close()
 		return nil, err
