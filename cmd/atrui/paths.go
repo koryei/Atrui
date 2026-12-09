@@ -70,5 +70,40 @@ func checkPurgeable(dir string) error {
 	if _, err := os.Stat(filepath.Join(abs, ".git")); err == nil {
 		return fmt.Errorf("%s is a git repository, so it will not be deleted", abs)
 	}
+	// Removing the folder takes everything inside it, so a repository that
+	// ended up there (a clone that went wrong, or ATRUI_HOME pointed at a
+	// project) would be deleted along with the settings.
+	if repo, found := nestedGitRepo(abs, 3); found {
+		return fmt.Errorf("%s holds a git repository (%s), so it will not be deleted", abs, repo)
+	}
 	return nil
+}
+
+// nestedGitRepo looks inside dir, a few folders deep, for a repository: a ".git"
+// folder, or the ".git" file a worktree and a submodule have instead. Removal is
+// recursive, so one that is in there is a project, not a setting.
+func nestedGitRepo(dir string, depth int) (string, bool) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", false
+	}
+	for _, entry := range entries {
+		if entry.Name() == ".git" {
+			return dir, true
+		}
+	}
+	if depth <= 1 {
+		return "", false
+	}
+	for _, entry := range entries {
+		// A symlink is not followed: ReadDir reports it as a file, so a link
+		// that points at a repository outside this folder is not its content.
+		if !entry.IsDir() {
+			continue
+		}
+		if repo, found := nestedGitRepo(filepath.Join(dir, entry.Name()), depth-1); found {
+			return repo, true
+		}
+	}
+	return "", false
 }
