@@ -185,9 +185,13 @@ func addGateway(r *roster, p Provider, c Connection, saved *Saved, set func(name
 	keyName := fmt.Sprintf("%s_KEY_%d", strings.ToUpper(prefix), n)
 	set(keyName, strings.TrimSpace(c.Keys[0]))
 
+	providerType := pool.ProviderOpenAICompatible
+	if c.Kind == ClaudeKey {
+		providerType = pool.ProviderAnthropic
+	}
 	tier := pool.TierModel{Model: model, Prices: estimatedPrices[c.Kind]}
 	err := r.add("accounts", account{
-		ID: id, ProviderType: pool.ProviderOpenAICompatible, BaseURL: strings.TrimRight(address, "/"), APIKeyEnv: keyName,
+		ID: id, ProviderType: providerType, BaseURL: strings.TrimRight(address, "/"), APIKeyEnv: keyName,
 		Tiers:    map[pool.Tier]pool.TierModel{pool.TierVolume: tier, pool.TierBrain: tier},
 		Priority: 1, MaxConcurrent: 3, DailyBudget: daily, TotalBudget: daily * totalPerDaily,
 	})

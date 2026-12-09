@@ -17,7 +17,7 @@ var singleKeys = []struct {
 	Kind                      Kind
 }{
 	{"OPENAI_API_KEY", "OpenAI API key", "https://api.openai.com/v1", "gpt-4.1", OpenAIKey},
-	{"ANTHROPIC_API_KEY", "Anthropic API key", "https://api.anthropic.com/v1", "claude-sonnet-5-5", ClaudeKey},
+	{"ANTHROPIC_API_KEY", "Anthropic API key", "https://api.anthropic.com/v1", "claude-sonnet-4-6", ClaudeKey},
 	{"OPENROUTER_API_KEY", "OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4.1", Gateway},
 	{"DEEPSEEK_API_KEY", "DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat", Gateway},
 	{"MISTRAL_API_KEY", "Mistral", "https://api.mistral.ai/v1", "mistral-large-latest", Gateway},
@@ -96,9 +96,13 @@ func adopt(dir string, f Found) (Saved, error) {
 	} else {
 		id := strings.ToLower(strings.TrimSuffix(f.Vars[0], "_API_KEY")) + "_1"
 		if !used[id] {
+			providerType := pool.ProviderOpenAICompatible
+			if f.Kind == ClaudeKey {
+				providerType = pool.ProviderAnthropic
+			}
 			tier := pool.TierModel{Model: f.Model, Prices: estimatedPrices[f.Kind]}
 			err := r.add("accounts", account{
-				ID: id, ProviderType: pool.ProviderOpenAICompatible, BaseURL: f.Address, APIKeyEnv: f.Vars[0],
+				ID: id, ProviderType: providerType, BaseURL: f.Address, APIKeyEnv: f.Vars[0],
 				Tiers:    map[pool.Tier]pool.TierModel{pool.TierVolume: tier, pool.TierBrain: tier},
 				Priority: 1, MaxConcurrent: 3, DailyBudget: defaultDailyUSD, TotalBudget: defaultDailyUSD * totalPerDaily,
 			})
