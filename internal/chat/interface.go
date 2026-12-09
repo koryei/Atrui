@@ -186,4 +186,13 @@ type Options struct {
 	// Logf receives a line when the model could not answer, so a person can
 	// find out why the answers got shorter. Nil discards them.
 	Logf func(format string, args ...any)
+	// RulesFirst, when set, answers a line with the rules whenever they can
+	// read it with certainty — a short steering command or a question about
+	// the work — and asks the model only for a line they would have to guess.
+	// It exists for providers where one question means starting a paid run
+	// (AgentRun holds a dollar against the day's budget and answers in
+	// minutes): "what's happening?" and "retry" deserve a free, instant
+	// answer, while "maybe tidy the auth flow" still needs the model's
+	// judgment.
+	RulesFirst bool
 }
