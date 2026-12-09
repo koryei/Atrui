@@ -14,6 +14,9 @@ func configured(dir string) bool {
 	}
 	env, _ := readEnv(filepath.Join(dir, envFile))
 	for _, a := range roster.ListAccounts() {
+		if a.APIKeyEnv == "" && a.ProviderType == pool.ProviderOpenAICompatible && isLoopbackAddress(a.BaseURL) {
+			return true
+		}
 		// A key exported in the shell counts as much as one in .env.
 		if isReal(env[a.APIKeyEnv]) || isReal(os.Getenv(a.APIKeyEnv)) {
 			return true

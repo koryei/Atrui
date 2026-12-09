@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strings"
@@ -46,8 +47,10 @@ func validateAccount(e accountEntry) (Account, error) {
 	switch {
 	case id == "":
 		return Account{}, errors.New("missing id")
-	case e.ProviderType != ProviderOpenAICompatible && e.ProviderType != ProviderAgentRun:
-		return Account{}, fmt.Errorf("%q has unknown provider_type %q (use %q or %q)", id, e.ProviderType, ProviderAgentRun, ProviderOpenAICompatible)
+	case e.ProviderType != ProviderOpenAICompatible && e.ProviderType != ProviderAgentRun && e.ProviderType != ProviderAnthropic:
+		return Account{}, fmt.Errorf("%q has unknown provider_type %q (use %q, %q or %q)", id, e.ProviderType, ProviderAgentRun, ProviderOpenAICompatible, ProviderAnthropic)
+	case e.APIKeyEnv == "" && e.ProviderType == ProviderOpenAICompatible && isLoopbackURL(e.BaseURL):
+		// Local keyless gateways (such as Ollama on localhost) do not need an API key.
 	case !envNamePattern.MatchString(e.APIKeyEnv):
 		return Account{}, fmt.Errorf("%q needs api_key_env: the NAME of the environment variable holding the key, not the key itself", id)
 	}
@@ -196,6 +199,20 @@ func checkPrices(p Prices) (Prices, error) {
 		return p, errors.New("cached_input_per_mtok must be above zero and not more than input_per_mtok")
 	}
 	return p, nil
+}
+
+// isLoopbackURL reports whether raw points at localhost, 127.0.0.1, or ::1.
+func isLoopbackURL(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return false
+	}
+	host := u.Hostname()
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	addr, err := netip.ParseAddr(host)
+	return err == nil && addr.IsLoopback()
 }
 
 // positive is true for finite numbers above zero (so NaN and Inf are refused).

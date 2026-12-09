@@ -202,6 +202,13 @@ type orchestrator struct {
 	// promotion, and keeps stage pushes one at a time.
 	stage stageState
 
+	// trunk is the branch finished work is promoted into: the project's
+	// default branch, which is "main" in most projects but "master" in older
+	// ones. It is worked out once, the first time a stage step needs it,
+	// because it never changes during a run.
+	trunkOnce sync.Once
+	trunk     string
+
 	// target is a daily spending target set while running (see setDailyTarget).
 	targetMu sync.Mutex
 	target   *float64
@@ -242,7 +249,13 @@ func (o *orchestrator) Run(ctx context.Context) error {
 	}
 	o.recoverGoals()
 	if err := o.prepareStage(ctx); err != nil {
-		return err
+		if ctx.Err() == nil {
+			return err
+		}
+		// The daemon was asked to stop while the stage branch was still being
+		// prepared. Nothing has started yet, so this is a clean shutdown rather
+		// than a stage failure, and only the worktrees need removing.
+		return o.destroyWorktrees(ctx)
 	}
 
 	var workers sync.WaitGroup
@@ -270,6 +283,13 @@ func (o *orchestrator) Run(ctx context.Context) error {
 	<-watcherDone
 	o.background.Wait()
 
+	return o.destroyWorktrees(ctx)
+}
+
+// destroyWorktrees removes every worktree this run created. The cleanup keeps
+// going after the run's context ends, because a folder left behind halfway
+// through a start is worse than the few seconds the removal takes.
+func (o *orchestrator) destroyWorktrees(ctx context.Context) error {
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	if err := o.env.DestroyAll(cleanup); err != nil {

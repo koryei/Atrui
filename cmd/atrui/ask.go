@@ -124,16 +124,11 @@ func (o *orchestrator) ask(ctx context.Context, spec askSpec) (string, []string,
 		return "", nil, err
 	}
 	q := harness.Question{
-		Agent: harness.AgentGateway, Text: question, Context: instructions,
+		Text: question, Context: instructions,
 		Endpoint: creds.Endpoint, APIKey: creds.APIKey, Model: creds.Model,
 		MaxCostUSD: spec.maxCostUSD, MaxAnswerTokens: spec.maxAnswerTokens,
 	}
-	if lease.Account.ProviderType == pool.ProviderAgentRun {
-		q.Agent = harness.AgentAgentRun
-		q.RunMeter = ledgerRunMeter{ledger: o.pool, accountID: lease.Account.ID, ticketID: route.TicketID, tier: lease.Tier}
-	} else {
-		q.Meter = ledgerMeter{ledger: o.pool, accountID: lease.Account.ID, ticketID: route.TicketID, tier: lease.Tier}
-	}
+	attachQuestionMeter(&q, lease.Account, route.TicketID, lease.Tier, o.pool)
 	ans, err := o.agents.Ask(ctx, q)
 	switch {
 	case err != nil:

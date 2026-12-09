@@ -201,7 +201,7 @@ func runShellIn(ctx context.Context, dir, command string) (string, error) {
 // which the full suite fails; undoes it on stage; and sends its task back with
 // the reason. Commits that were fine stay.
 func (o *orchestrator) isolateFailure(ctx context.Context, tip, output string) {
-	listOut, err := o.run(ctx, "git", "rev-list", "--first-parent", "--reverse", o.rangeStart()+".."+tip)
+	listOut, err := o.run(ctx, "git", "rev-list", "--first-parent", "--reverse", o.rangeStart(ctx)+".."+tip)
 	commits := strings.Fields(listOut)
 	if err != nil || len(commits) == 0 {
 		o.logf("the full tests fail on %s but the bad commit could not be found: %v", o.cfg.Stage, err)
@@ -216,12 +216,12 @@ func (o *orchestrator) isolateFailure(ctx context.Context, tip, output string) {
 }
 
 // rangeStart is where the unverified commits begin: the last verified commit,
-// or main when nothing has been verified yet.
-func (o *orchestrator) rangeStart() string {
+// or the project's trunk when nothing has been verified yet.
+func (o *orchestrator) rangeStart(ctx context.Context) string {
 	if sha := o.verifier.verifiedSHA(); sha != "" {
 		return sha
 	}
-	return "main"
+	return o.baseBranch(ctx)
 }
 
 // firstBadCommit searches commits (oldest first, the last of which is known to

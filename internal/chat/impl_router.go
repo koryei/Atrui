@@ -23,8 +23,9 @@ const answerCostUSD = 0.05
 
 // router answers a line with a model, falling back to the rules.
 type router struct {
-	asker Asker
-	logf  func(format string, args ...any)
+	asker      Asker
+	logf       func(format string, args ...any)
+	rulesFirst bool
 }
 
 // New builds the conversation. It is cheap: nothing is asked until a line is
@@ -34,7 +35,7 @@ func New(opts Options) Conversation {
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
-	return router{asker: opts.Asker, logf: logf}
+	return router{asker: opts.Asker, logf: logf, rulesFirst: opts.RulesFirst}
 }
 
 // Reply asks the model what the line means and answers it. Any failure is
@@ -46,6 +47,14 @@ func (r router) Reply(ctx context.Context, line string, snap Snapshot) Reply {
 	}
 	if r.asker == nil {
 		return rulesReply(line, snap)
+	}
+	// On a provider that charges a whole run per question, the lines the
+	// rules can read with certainty never reach the model: a status question
+	// is answered from the live snapshot for free instead of for a dollar.
+	if r.rulesFirst {
+		if reply, ok := certainReply(line, snap); ok {
+			return reply
+		}
 	}
 	text, err := r.asker.Ask(ctx, Prompt{
 		Instructions:    instructions,

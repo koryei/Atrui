@@ -20,7 +20,7 @@ type dispatcher struct {
 // PATH, the gateway, which talks to OpenAI-compatible HTTP APIs, and AgentRun,
 // which hands the whole run to AgentRun Cloud.
 func New() Harness {
-	return NewWith(codexAdapter{bin: "codex"}, claudeAdapter{bin: "claude"}, opencodeAdapter{bin: "opencode"}, newGatewayAdapter(), newAgentRunAdapter())
+	return NewWith(codexAdapter{bin: "codex"}, claudeAdapter{bin: "claude"}, opencodeAdapter{bin: "opencode"}, newGatewayAdapter(), newAnthropicAdapter(), newAgentRunAdapter())
 }
 
 // NewWith returns a Harness that only knows the given adapters. It is how
@@ -65,8 +65,11 @@ func validateRequest(req Request) error {
 		"prompt":    req.Prompt,
 		"work dir":  req.WorkDir,
 	}
-	if req.Agent == AgentGateway {
-		required["api endpoint"], required["api key"], required["model"] = req.Endpoint, req.APIKey, req.Model
+	if req.Agent == AgentGateway || req.Agent == AgentAnthropic {
+		required["api endpoint"], required["model"] = req.Endpoint, req.Model
+		if req.Agent == AgentAnthropic || !isLoopbackEndpoint(req.Endpoint) {
+			required["api key"] = req.APIKey
+		}
 		if req.Meter == nil {
 			return errors.New("a meter is required, so that spending is always counted")
 		}

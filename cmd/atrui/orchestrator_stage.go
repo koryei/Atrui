@@ -18,41 +18,79 @@ type stageState struct {
 	greens int
 }
 
-// prepareStage makes sure the stage branch exists and is not behind main
-// before any work starts.
+// baseBranch reports the branch finished work is promoted into: the project's
+// default branch. Stage branches from it, a promotion pull request targets it,
+// so a project whose trunk is called "master" (or anything else the remote
+// says) has to be asked rather than assumed.
 //
-//   - No stage yet: it is created at main, so the first tickets build on what
-//     is already there.
-//   - Stage has nothing main lacks (for example its work was promoted by a
-//     merged pull request, or main moved after a "git pull"): stage is moved
-//     forward to main. No work is lost, because every commit on stage is
-//     already in main. Skipping this left stage behind, and every file main
-//     had gained looked like a change the agent had made.
+// The remote's own answer wins, because that is the branch a merged pull
+// request has to reach. A project with no remote, or one whose origin/HEAD was
+// never set, falls back to main and then master, so a repository that calls its
+// trunk "master" works on the first run instead of failing every git command
+// with "unknown revision main".
+//
+// The answer is worked out once and remembered: it cannot change during a run,
+// and every stage step needs it.
+func (o *orchestrator) baseBranch(ctx context.Context) string {
+	o.trunkOnce.Do(func() { o.trunk = o.detectBaseBranch(ctx) })
+	return o.trunk
+}
+
+// detectBaseBranch asks git what the project's trunk is, and falls back to the
+// two names almost every repository uses.
+func (o *orchestrator) detectBaseBranch(ctx context.Context) string {
+	if out, err := o.run(ctx, "git", "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"); err == nil {
+		if name := strings.TrimPrefix(strings.TrimSpace(out), "refs/remotes/origin/"); name != "" {
+			return name
+		}
+	}
+	for _, name := range []string{"main", "master"} {
+		if _, err := o.run(ctx, "git", "rev-parse", "--verify", "--quiet", "refs/heads/"+name); err == nil {
+			return name
+		}
+	}
+	// Nothing to look at yet: a fresh project with no commits. The name is only
+	// used to create the first branch, which is what main would have been.
+	return "main"
+}
+
+// prepareStage makes sure the stage branch exists and is not behind the
+// project's trunk before any work starts.
+//
+//   - No stage yet: it is created at the trunk, so the first tickets build on
+//     what is already there.
+//   - Stage has nothing the trunk lacks (for example its work was promoted by a
+//     merged pull request, or the trunk moved after a "git pull"): stage is
+//     moved forward to the trunk. No work is lost, because every commit on
+//     stage is already in the trunk. Skipping this left stage behind, and every
+//     file the trunk had gained looked like a change the agent had made.
 //   - Both have commits the other lacks: stage is left alone and a warning is
 //     logged. Tickets build on stage, so they still land correctly; the pull
-//     request from stage into main may need its conflicts resolved by hand.
+//     request from stage into the trunk may need its conflicts resolved by
+//     hand.
 func (o *orchestrator) prepareStage(ctx context.Context) error {
 	if o.cfg.Stage == "" {
 		return nil
 	}
+	trunk := o.baseBranch(ctx)
 	ref := "refs/heads/" + o.cfg.Stage
 	if _, err := o.run(ctx, "git", "rev-parse", "--verify", "--quiet", ref); err != nil {
-		if _, err := o.run(ctx, "git", "branch", o.cfg.Stage, "main"); err != nil {
+		if _, err := o.run(ctx, "git", "branch", o.cfg.Stage, trunk); err != nil {
 			return fmt.Errorf("create the %s branch: %w", o.cfg.Stage, err)
 		}
 		return nil
 	}
-	if _, err := o.run(ctx, "git", "merge-base", "--is-ancestor", "main", ref); err == nil {
-		return nil // stage already contains main
+	if _, err := o.run(ctx, "git", "merge-base", "--is-ancestor", trunk, ref); err == nil {
+		return nil // stage already contains the trunk
 	}
-	if _, err := o.run(ctx, "git", "merge-base", "--is-ancestor", ref, "main"); err != nil {
-		o.logf("warning: %s and main have each moved on separately; tickets build on %s, and its pull request may need its conflicts resolved by hand", o.cfg.Stage, o.cfg.Stage)
+	if _, err := o.run(ctx, "git", "merge-base", "--is-ancestor", ref, trunk); err != nil {
+		o.logf("warning: %s and %s have each moved on separately; tickets build on %s, and its pull request may need its conflicts resolved by hand", o.cfg.Stage, trunk, o.cfg.Stage)
 		return nil
 	}
-	if _, err := o.run(ctx, "git", "branch", "-f", o.cfg.Stage, "main"); err != nil {
-		return fmt.Errorf("bring %s up to date with main: %w", o.cfg.Stage, err)
+	if _, err := o.run(ctx, "git", "branch", "-f", o.cfg.Stage, trunk); err != nil {
+		return fmt.Errorf("bring %s up to date with %s: %w", o.cfg.Stage, trunk, err)
 	}
-	o.logf("%s was behind main; moved it forward to main", o.cfg.Stage)
+	o.logf("%s was behind %s; moved it forward to %s", o.cfg.Stage, trunk, trunk)
 	return nil
 }
 
@@ -88,8 +126,8 @@ func (o *orchestrator) afterStageMerge(ctx context.Context) {
 	}
 }
 
-// promote opens a pull request from stage into main and, only when the
-// project asked for "merge", merges it. Nothing is ever pushed to main
+// promote opens a pull request from stage into the trunk and, only when the
+// project asked for "merge", merges it. Nothing is ever pushed to the trunk
 // directly. It reports whether the promotion went through.
 func (o *orchestrator) promote(ctx context.Context) bool {
 	if o.cfg.Remote == "" {
@@ -97,9 +135,7 @@ func (o *orchestrator) promote(ctx context.Context) bool {
 		return false
 	}
 	title := "chore: promote " + strconv.Itoa(o.stage.greens) + " verified commits from " + o.cfg.Stage
-	body := "Every commit on this branch passed gofmt, go vet and its acceptance command before it landed.\n\n" +
-		"Opened by Atrui."
-	out, err := o.run(ctx, "gh", "pr", "create", "--base", "main", "--head", o.cfg.Stage, "--title", title, "--body", body)
+	out, err := o.run(ctx, "gh", "pr", "create", "--base", o.baseBranch(ctx), "--head", o.cfg.Stage, "--title", title, "--body", o.promotionBody())
 	if err != nil {
 		o.logf("could not open the promotion pull request: %v", err)
 		return false
@@ -113,6 +149,25 @@ func (o *orchestrator) promote(ctx context.Context) bool {
 	o.publish(bus.EventStagePromoted, "", title, map[string]any{"url": url, "commits": o.stage.greens})
 	o.logf("promotion: %s", url)
 	return true
+}
+
+// promotionBody says what the commits on stage were checked with, so whoever
+// reviews the pull request sees the command that actually ran.
+//
+// It names the project's own test command rather than "gofmt and go vet": a
+// TypeScript, Rust or Python project is held to its own tests, and claiming a
+// Go check on it would be untrue. A project with no tests Atrui could detect
+// says so, instead of promising checks that never happened.
+func (o *orchestrator) promotionBody() string {
+	var b strings.Builder
+	b.WriteString("Every commit on this branch passed its check before it landed.")
+	if check := o.cfg.FullCheck; check != "" {
+		b.WriteString("\n\nThe project's own check, run on this branch before it was pushed:\n\n    " + check)
+	} else {
+		b.WriteString(" Atrui found no test command for this project, so each commit was checked against its own task.")
+	}
+	b.WriteString("\n\nOpened by Atrui. Each commit message names the task it finished.")
+	return b.String()
 }
 
 // pushHint explains the most common reason a push fails on a server: git has

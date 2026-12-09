@@ -87,3 +87,25 @@ func TestAnEmptyTestCommandFileChangesNothing(t *testing.T) {
 		t.Errorf("check = %q, want the detected one", got)
 	}
 }
+
+// A goal on a project whose tests already fail costs nothing: the tests are
+// checked before the planner (a paid run) is asked anything, so no money is
+// spent learning that nothing could start.
+func TestAGoalWhoseTestsAlreadyFailIsNeverPlanned(t *testing.T) {
+	p := startPlan(t, func(string) string { return "exit 1" })
+
+	waitFor(t, "the goal to fail", func() bool { return p.goalState(t) == goalFailed })
+	select {
+	case call := <-p.asked:
+		t.Fatalf("the planner was asked, so a goal that could not start was paid for (%d task(s) queued)", call.queued)
+	default:
+	}
+	if n := len(p.f.o.ticketList()); n != 0 {
+		t.Errorf("%d task(s) were queued although the tests fail", n)
+	}
+	list, err := newGoalLog(p.f.repo).list()
+	must(t, err)
+	if list[0].Error == "" {
+		t.Error("the goal gives no reason")
+	}
+}

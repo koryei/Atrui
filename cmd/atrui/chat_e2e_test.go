@@ -26,14 +26,14 @@ func chatFleet(t *testing.T, f *swarmFixture) *fleet {
 	}
 }
 
-// The whole promise of the prompt bar in one test: with a provider connected,
-// a question is answered by the model and starts nothing, and a request to
-// build something starts a goal written the way the model wrote it.
+// The whole promise of the prompt bar in one test: a question is answered and
+// starts nothing. With only AgentRun connected the answer comes from the live
+// snapshot without paying for a run, because one question there holds a dollar
+// against the day's budget and answers in minutes.
 //
 // Only the AgentRun service is a stand-in.
 func TestThePromptBarTalksInsteadOfStartingGoals(t *testing.T) {
 	service := newFakeAgentRunService(t, "", map[string]string{"out.txt": "done\n"})
-	service.chat = "ACTION: reply_only\nNothing is running yet. Type what you want built and I will plan it."
 
 	f := newSwarmWith(t, agentRunRoster())
 	t.Setenv("AGENTRUN_BASE_URL", service.srv.URL+"/v2")
@@ -49,21 +49,16 @@ func TestThePromptBarTalksInsteadOfStartingGoals(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(answer, "Nothing is running yet") {
-		t.Errorf("the answer is %q, want the model's own words", answer)
+		t.Errorf("the answer is %q, want the snapshot's own words", answer)
 	}
 	if goals, _ := newGoalLog(f.repo).list(); len(goals) != 0 {
 		t.Errorf("a question started %d goal(s): %+v", len(goals), goals)
 	}
 
-	// The model was told what is happening, not just what was typed.
-	if len(service.prompts) == 0 {
-		t.Fatal("the model was never asked")
-	}
-	asked := service.prompts[len(service.prompts)-1]
-	for _, want := range []string{"Where things stand", "what's happening?"} {
-		if !strings.Contains(asked, want) {
-			t.Errorf("the model was not told %q:\n%s", want, asked)
-		}
+	// A status question is answered for free: no run was started, so nothing
+	// was held against the day's budget.
+	if len(service.prompts) != 0 {
+		t.Errorf("a status question started %d paid run(s)", len(service.prompts))
 	}
 }
 
@@ -99,6 +94,17 @@ func TestARequestToBuildStartsTheModelsGoal(t *testing.T) {
 	}
 	if goals[0].Text != "add a login page in internal/auth" {
 		t.Errorf("the goal is %q, want the model's wording", goals[0].Text)
+	}
+
+	// The model was told what is happening, not just what was typed.
+	if len(service.prompts) == 0 {
+		t.Fatal("the model was never asked")
+	}
+	asked := service.prompts[len(service.prompts)-1]
+	for _, want := range []string{"Where things stand", "we need a login page"} {
+		if !strings.Contains(asked, want) {
+			t.Errorf("the model was not told %q:\n%s", want, asked)
+		}
 	}
 }
 

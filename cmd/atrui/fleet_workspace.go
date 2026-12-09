@@ -153,10 +153,14 @@ func (sw *fleet) plan(run *projectRun, log *goalLog, rec goalRecord, text string
 	if parent == nil {
 		parent = context.Background()
 	}
-	// The project's tests and the planner's answer are both slow and do not
-	// depend on each other, so they run side by side. No task is queued until the
-	// tests have passed: a goal on a project whose tests already fail starts
-	// nothing, as before (only the planner's few cents are spent).
+	// The project's tests are checked before the planner is asked anything, so
+	// a goal on a project whose tests already fail costs nothing: no task is
+	// queued and no planning run is paid for. Reading the attached links is
+	// free, so it runs alongside the check rather than after it.
+	//
+	// A commit whose tests already passed is recognised by the memo, which is
+	// what keeps the check from running again for every goal of the same
+	// project.
 	baseline := make(chan *baselineError, 1)
 	go func() { baseline <- sw.checkBaseline(parent, run, rec.ID) }()
 
@@ -165,13 +169,7 @@ func (sw *fleet) plan(run *projectRun, log *goalLog, rec goalRecord, text string
 
 	refs := append(files, reader.links(ctx, text)...)
 	sw.announceReferences(run, rec.ID, refs)
-	question, defaults := planningInput(ctx, run, text, refs)
-	if section := run.orch.lessonsFor(text); section != "" {
-		// What went wrong before steers the plan away from the same trap.
-		question += "\n" + section
-	}
 
-	tasks, err := run.orch.planGoal(ctx, rec.ID, question, defaults)
 	if failure := <-baseline; failure != nil {
 		rec.State, rec.Error = goalFailed, failure.Message
 		run.orch.logf("goal %s was not started: %s", rec.ID, failure.Message)
@@ -186,6 +184,14 @@ func (sw *fleet) plan(run *projectRun, log *goalLog, rec goalRecord, text string
 		sw.saveGoal(run, log, rec)
 		return
 	}
+
+	question, defaults := planningInput(ctx, run, text, refs)
+	if section := run.orch.lessonsFor(text); section != "" {
+		// What went wrong before steers the plan away from the same trap.
+		question += "\n" + section
+	}
+
+	tasks, err := run.orch.planGoal(ctx, rec.ID, question, defaults)
 	var ids []string
 	if err == nil {
 		for i := range tasks {

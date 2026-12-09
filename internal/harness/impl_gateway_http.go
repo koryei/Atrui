@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -132,6 +133,20 @@ func checkEndpoint(raw string) error {
 	return nil
 }
 
+// isLoopbackEndpoint reports whether raw points at localhost, 127.0.0.1, or ::1.
+func isLoopbackEndpoint(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return false
+	}
+	host := u.Hostname()
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	addr, err := netip.ParseAddr(host)
+	return err == nil && addr.IsLoopback()
+}
+
 // completionsURL is the address requests are posted to.
 func (c *chatClient) completionsURL() string {
 	base := strings.TrimRight(c.endpoint, "/")
@@ -214,7 +229,9 @@ func (c *chatClient) send(ctx context.Context, body chatRequest, param string) (
 	if err != nil {
 		return chatReply{}, c.scrub(err)
 	}
-	httpReq.Header.Set("Authorization", "Bearer "+c.key)
+	if c.key != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+c.key)
+	}
 	httpReq.Header.Set("Content-Type", "application/json")
 
 	resp, err := c.http.Do(httpReq)

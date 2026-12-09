@@ -33,7 +33,16 @@ func uiPrefsPath() string {
 
 // Preferences makes the fleet a tui.Preferencer: the look and the font the
 // person picked last time, either of which may be empty for "no choice yet".
-func (f *fleet) Preferences() (look, font string) {
+func (f *fleet) Preferences() (look, font string) { return readUIPrefs() }
+
+// SavePreferences remembers the choice for next time.
+func (f *fleet) SavePreferences(look, font string) error { return writeUIPrefs(look, font) }
+
+// readUIPrefs reads the choice from Atrui's settings folder. It is a plain
+// function rather than a method because a screen attached to a running daemon
+// reads the same file: the choice belongs to the person at this computer, not
+// to whichever process happens to be drawing.
+func readUIPrefs() (look, font string) {
 	path := uiPrefsPath()
 	if path == "" {
 		return "", ""
@@ -49,10 +58,10 @@ func (f *fleet) Preferences() (look, font string) {
 	return prefs.Look, prefs.Font
 }
 
-// SavePreferences remembers the choice for next time. The file is written to a
+// writeUIPrefs keeps the choice for next time. The file is written to a
 // temporary name and then renamed, so a crash halfway through leaves the old
 // choice rather than half of a new one.
-func (f *fleet) SavePreferences(look, font string) error {
+func writeUIPrefs(look, font string) error {
 	path := uiPrefsPath()
 	if path == "" {
 		return fmt.Errorf("Atrui's settings folder could not be found")

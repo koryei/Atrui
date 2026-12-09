@@ -62,6 +62,12 @@ func screenServer(t *testing.T) string {
 	srv.Handle(opDiff, func(_ context.Context, req bus.Request) (string, error) {
 		return "diff for " + strings.Join(req.Args, ","), nil
 	})
+	srv.Handle(opRollback, func(_ context.Context, req bus.Request) (string, error) {
+		return "undid " + strings.Join(req.Args, " by "), nil
+	})
+	srv.Handle(opShip, func(_ context.Context, req bus.Request) (string, error) {
+		return "shipped " + strings.Join(req.Args, " by "), nil
+	})
 	return sock
 }
 
@@ -113,6 +119,82 @@ func TestAnAttachedScreenListsFilesAndReadsDiffs(t *testing.T) {
 	}
 	if diff != "diff for abc123" {
 		t.Errorf("diff = %q", diff)
+	}
+}
+
+// A goal can be undone from an attached screen: the screen asks the daemon, so
+// the repository is only ever changed by the process that owns it.
+func TestAnAttachedScreenUndoesAndShipsAGoalThroughTheDaemon(t *testing.T) {
+	src := socketSource{sock: screenServer(t)}
+
+	answer, err := src.RollbackGoal(context.Background(), "g1", "you")
+	if err != nil {
+		t.Fatalf("rollback: %v", err)
+	}
+	if answer != "undid g1 by you" {
+		t.Errorf("rollback answered %q", answer)
+	}
+
+	answer, err = src.ShipGoal(context.Background(), "g1", "you")
+	if err != nil {
+		t.Fatalf("ship: %v", err)
+	}
+	if answer != "shipped g1 by you" {
+		t.Errorf("ship answered %q", answer)
+	}
+}
+
+// A daemon that cannot act reports why instead of claiming the goal was undone.
+func TestAFailedGoalActionIsReported(t *testing.T) {
+	sock := shortSocketPath(t)
+	srv, err := bus.Listen(sock)
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go srv.Serve(ctx)
+	t.Cleanup(func() { srv.Close() })
+	srv.Handle(opRollback, func(context.Context, bus.Request) (string, error) {
+		return "", errors.New("later changes build on this goal, so it cannot be undone cleanly")
+	})
+
+	src := socketSource{sock: sock}
+	_, err = src.RollbackGoal(context.Background(), "g1", "you")
+	if err == nil || !strings.Contains(err.Error(), "cannot be undone cleanly") {
+		t.Errorf("err = %v, want the daemon's reason", err)
+	}
+}
+
+// An attached screen keeps the look in the file the daemon reads, so a choice
+// made in one screen is the choice the next one opens with.
+func TestAnAttachedScreenSharesItsLookWithTheDaemon(t *testing.T) {
+	t.Setenv("ATRUI_HOME", t.TempDir())
+	src := socketSource{}
+
+	if err := src.SavePreferences("braille", "Slant"); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	look, font := src.Preferences()
+	if look != "braille" || font != "Slant" {
+		t.Errorf("the screen reads back %q/%q", look, font)
+	}
+	// The screen inside the daemon reads the same choice.
+	daemonLook, daemonFont := (&fleet{}).Preferences()
+	if daemonLook != "braille" || daemonFont != "Slant" {
+		t.Errorf("the daemon's screen reads %q/%q, want the same choice", daemonLook, daemonFont)
+	}
+}
+
+// An action that names no goal is refused, rather than acting on whichever goal
+// happened to come first.
+func TestAScreenActionNeedsTheGoalItActsOn(t *testing.T) {
+	if _, _, err := goalAndWho(bus.Request{Op: opRollback}, opRollback); err == nil {
+		t.Error("an action without a goal was accepted")
+	}
+	goal, by, err := goalAndWho(bus.Request{Args: []string{" g1 ", "you"}}, opRollback)
+	if err != nil || goal != "g1" || by != "you" {
+		t.Errorf("goal = %q, by = %q, err = %v", goal, by, err)
 	}
 }
 

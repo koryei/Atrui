@@ -208,7 +208,7 @@ func (r *ticketRun) accountRequest(limits harness.Limits) (harness.Request, erro
 		TicketID:  t.ID,
 		Title:     t.Title,
 		Prompt:    r.taskPrompt(),
-		Agent:     harness.AgentGateway,
+		Agent:     agentForProvider(lease.Account.ProviderType),
 		WorkDir:   r.env.Path,
 		Timeout:   o.cfg.TicketTimeout,
 		Model:     creds.Model,

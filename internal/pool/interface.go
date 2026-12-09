@@ -171,6 +171,10 @@ const ProviderOpenAICompatible ProviderType = "openai_compatible"
 // and AgentRun does the model calls and tool use itself on its own machine.
 const ProviderAgentRun ProviderType = "agentrun"
 
+// ProviderAnthropic is the Anthropic Messages API (https://api.anthropic.com/v1).
+// Atrui runs its own small agent loop against it using /v1/messages.
+const ProviderAnthropic ProviderType = "anthropic"
+
 // StateBudgetPaused is the state of an account that has used up its daily or
 // total budget. It comes back by itself at the start of the next day (UTC),
 // unless the total budget is gone.
