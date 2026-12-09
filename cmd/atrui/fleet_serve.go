@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/koryei/atrui/internal/bus"
@@ -66,6 +67,9 @@ func serveFleet(ctx context.Context, a *app, dir string, opts fleetOptions, cfg 
 		return err
 	}
 	f.dir = dir
+	runCtx, finished := context.WithCancel(ctx)
+	var bg sync.WaitGroup
+	var waitTimeline func()
 	// Replay keyframes are a nicety: if the file cannot be opened the daemon
 	// still runs, and goals simply have no replay.
 	if tl, err := kpi.OpenTimeline(filepath.Join(filepath.Dir(logPath), timelineFileName)); err != nil {
@@ -73,8 +77,17 @@ func serveFleet(ctx context.Context, a *app, dir string, opts fleetOptions, cfg 
 	} else {
 		defer tl.Close()
 		f.timeline = tl
-		(&timelineRecorder{timeline: tl, goals: f.goalLookup(), logf: func(format string, args ...any) { fmt.Fprintf(diag, format+"\n", args...) }}).start(ctx, events)
+		waitTimeline = (&timelineRecorder{timeline: tl, goals: f.goalLookup(), logf: func(format string, args ...any) { fmt.Fprintf(diag, format+"\n", args...) }}).start(runCtx, events)
 	}
+	// Registered after defer tl.Close() and defer events.Close() so every
+	// background reader/writer stops before databases and the bus close.
+	defer func() {
+		finished()
+		if waitTimeline != nil {
+			waitTimeline()
+		}
+		bg.Wait()
+	}()
 	dashboard, err := dashboardOptions(dir, f)
 	if err != nil {
 		return err
@@ -97,9 +110,13 @@ func serveFleet(ctx context.Context, a *app, dir string, opts fleetOptions, cfg 
 	}
 	// Set before the dashboard can answer: a handler reading these fields while
 	// the work loop wrote them was a data race.
-	f.ctx = ctx
+	f.ctx = runCtx
 	f.ipc = bus.NewLatencyMonitor()
-	go f.ipc.Run(ctx, sock, ipcProbeEvery, ipcProbeRoundTrips)
+	bg.Add(1)
+	go func() {
+		defer bg.Done()
+		f.ipc.Run(runCtx, sock, ipcProbeEvery, ipcProbeRoundTrips)
+	}()
 	srv, err := web.StartServerWith(ctx, opts.addr, f, dashboard)
 	if err != nil {
 		return err
@@ -113,14 +130,18 @@ func serveFleet(ctx context.Context, a *app, dir string, opts fleetOptions, cfg 
 	stopDiscordLog := startDiscordLog(os.Getenv(logWebhookEnv), f, events, stdout, diag)
 	defer stopDiscordLog()
 
-	runCtx, finished := context.WithCancel(ctx)
-	defer finished()
 	// Runs that ended before AgentRun said what they cost are settled in the
 	// background, and once more on the way out, so a short run (--once) does
 	// not leave its caps booked until the next start.
 	charges := newChargeReconciler(a.pool, a.pool.ListAccounts, diag)
 	charges.onSettled = func(p pool.ParkedCharge, usd float64) { publishSettledCost(events, p, usd) }
-	go charges.run(runCtx)
+	chargesDone := make(chan struct{})
+	bg.Add(1)
+	go func() {
+		defer bg.Done()
+		defer close(chargesDone)
+		charges.run(runCtx)
+	}()
 	loopErr := make(chan error, 1)
 	go func() {
 		defer finished()
@@ -137,10 +158,18 @@ func serveFleet(ctx context.Context, a *app, dir string, opts fleetOptions, cfg 
 	<-runCtx.Done()
 	err = <-loopErr
 
+	// Join charges.run before running the final settlement pass so two
+	// reconcilers never race on the same parked charges.
+	<-chargesDone
 	finalCtx, stopFinal := context.WithTimeout(context.Background(), 20*time.Second)
 	defer stopFinal()
 	charges.settleAll(finalCtx)
 	stopDiscordLog() // after settling, so the last costs are in the log
+
+	if waitTimeline != nil {
+		waitTimeline()
+	}
+	bg.Wait()
 
 	stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

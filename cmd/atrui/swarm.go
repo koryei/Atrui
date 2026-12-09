@@ -66,10 +66,15 @@ var swarmEventTypes = []string{
 // start follows the bus until ctx ends. It subscribes before returning, so no
 // event published after start is missed, and it reads back the recent messages,
 // so a screen opened after the daemon restarted still has a feed.
-func (t *swarmTracker) start(ctx context.Context, b bus.Bus) {
+func (t *swarmTracker) start(ctx context.Context, b bus.Bus) func() {
 	events, cancel := b.Subscribe(256, swarmEventTypes...)
 	t.restoreCollab(b)
-	go t.follow(ctx, events, cancel)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		t.follow(ctx, events, cancel)
+	}()
+	return func() { <-done }
 }
 
 func (t *swarmTracker) follow(ctx context.Context, events <-chan bus.Event, cancel func()) {

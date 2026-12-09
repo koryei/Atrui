@@ -179,11 +179,24 @@ func (sw *fleet) run(ctx context.Context, sock string) error {
 	}
 	sw.server = srv
 	d.register(srv)
-	go srv.Serve(ctx)
+	bgCtx, stopBg := context.WithCancel(ctx)
+	var bg sync.WaitGroup
+	defer bg.Wait()
 	defer srv.Close()
+	bg.Add(1)
+	go func() {
+		defer bg.Done()
+		_ = srv.Serve(bgCtx)
+	}()
 
-	go sw.writePortfoliosOnMilestone(ctx)
-	sw.swarm.start(ctx, sw.bus)
+	bg.Add(1)
+	go func() {
+		defer bg.Done()
+		sw.writePortfoliosOnMilestone(bgCtx)
+	}()
+	waitSwarm := sw.swarm.start(bgCtx, sw.bus)
+	defer waitSwarm()
+	defer stopBg()
 
 	var wg sync.WaitGroup
 	errs := make(chan error, len(sw.runs))
