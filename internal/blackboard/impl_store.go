@@ -82,6 +82,11 @@ func validateTickets(tickets []Ticket) ([]Ticket, error) {
 		case !validStatus(t.Status):
 			return nil, fmt.Errorf("ticket %s: %w %q", t.ID, ErrInvalidStatus, t.Status)
 		}
+		for _, p := range t.FileScope {
+			if !ValidScopePath(p) {
+				return nil, fmt.Errorf("ticket %s: %w %q", t.ID, ErrInvalidFileScope, p)
+			}
+		}
 		ids[t.ID] = true
 	}
 	for _, t := range tickets {
