@@ -348,7 +348,7 @@ func TestAReleasedTryIsGivenBack(t *testing.T) {
 	}
 }
 
-func TestTheCountStartsAgainAfterALock(t *testing.T) {
+func TestTheCountStartsAgainAfterAnHourOfQuiet(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
 	a := newAttempts(func() time.Time { return now })
 	for i := 0; i < 5; i++ {
@@ -356,16 +356,106 @@ func TestTheCountStartsAgainAfterALock(t *testing.T) {
 		a.Fail("203.0.113.9")
 	}
 	now = now.Add(time.Hour + time.Second)
-	// The lock is over: the address gets its free tries back, or one more
-	// wrong code would keep it locked for an hour at a time for good.
+	// A whole hour with no tries is what forgiveness looks like: the address
+	// gets its free tries back. Without this, a forgotten passcode would leave
+	// someone locked out for good.
 	for i := 0; i < 4; i++ {
 		if ok, _ := a.Allow("203.0.113.9"); !ok {
-			t.Fatalf("try %d after the lock was refused", i)
+			t.Fatalf("try %d after the quiet hour was refused", i)
 		}
 		a.Fail("203.0.113.9")
 	}
 	if ok, _ := a.Allow("203.0.113.9"); !ok {
-		t.Error("the count did not start again after the lock")
+		t.Error("the count did not start again after the quiet hour")
+	}
+}
+
+// A lock that merely ran out must not hand back five fresh guesses. If it did,
+// a guesser would get five codes a minute forever and the doubling would never
+// happen; the wait now doubles with every further wrong code.
+func TestEachFurtherWrongCodeDoublesTheWait(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	a := newAttempts(func() time.Time { return now })
+	const addr = "203.0.113.9"
+
+	for i := 0; i < attemptsFree; i++ {
+		if ok, _ := a.Allow(addr); !ok {
+			t.Fatalf("try %d was refused before any lock", i)
+		}
+		a.Fail(addr)
+	}
+
+	for _, want := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute} {
+		ok, wait := a.Allow(addr)
+		if ok {
+			t.Fatalf("the address was allowed through a %v lock", want)
+		}
+		if wait <= want-time.Minute || wait > want {
+			t.Fatalf("wait = %v, want about %v", wait, want)
+		}
+		now = now.Add(want + time.Second)
+		if ok, _ := a.Allow(addr); !ok {
+			t.Fatalf("no try was allowed after the %v lock ran out", want)
+		}
+		a.Fail(addr)
+	}
+}
+
+// Through the relay every visitor reaches the dashboard on the relay's own
+// loopback connection. Counting by that address would let five wrong codes from
+// one household lock out every other visitor of the same relay, so the visitor
+// the relay names is what counts.
+func TestRelayVisitorsAreCountedApart(t *testing.T) {
+	viaRelay := func(visitor string) string {
+		r := &http.Request{RemoteAddr: "127.0.0.1:5555", Header: http.Header{}}
+		r.Header.Set("X-Forwarded-For", visitor)
+		return clientKey(r)
+	}
+	one, other := viaRelay("203.0.113.9"), viaRelay("198.51.100.4")
+	if one == other {
+		t.Fatalf("two relay visitors share one record: %q", one)
+	}
+	if one != "203.0.113.9" {
+		t.Errorf("the relay visitor was counted as %q", one)
+	}
+
+	now := time.Unix(1_700_000_000, 0)
+	a := newAttempts(func() time.Time { return now })
+	for i := 0; i < attemptsFree; i++ {
+		a.Fail(one)
+	}
+	if ok, _ := a.Allow(one); ok {
+		t.Error("one relay visitor's failures did not lock that visitor")
+	}
+	if ok, _ := a.Allow(other); !ok {
+		t.Error("one relay visitor's failures locked out another")
+	}
+}
+
+// A request that did not come from the relay on this computer is not believed
+// about where it came from: it writes its own forwarding header.
+func TestAForeignRequestCannotChooseItsOwnKey(t *testing.T) {
+	r := &http.Request{RemoteAddr: "198.51.100.7:5555", Header: http.Header{}}
+	r.Header.Set("X-Forwarded-For", "203.0.113.9")
+	if got := clientKey(r); got != "198.51.100.7" {
+		t.Fatalf("key = %q, want the connection's own address", got)
+	}
+}
+
+// A session handed out over HTTPS must never travel back over plain HTTP, so
+// the cookie is marked Secure when the relay says the browser used TLS.
+func TestASessionFromTheRelayIsSecure(t *testing.T) {
+	base, p := startLoginServer(t, Options{})
+	next := `{"code":"` + p.Code() + `"}`
+
+	plain, _ := do(t, "POST", base+"/api/login", "", next, false, nil)
+	if c := sessionOf(plain); c == nil || c.Secure {
+		t.Errorf("a session over plain HTTP: %+v, want no Secure flag", c)
+	}
+
+	secure, _ := do(t, "POST", base+"/api/login", "", next, true, map[string]string{"X-Forwarded-Proto": "https"})
+	if c := sessionOf(secure); c == nil || !c.Secure {
+		t.Errorf("a session over HTTPS: %+v, want Secure", c)
 	}
 }
 
