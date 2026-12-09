@@ -305,8 +305,9 @@ that has not been used yet can get in, so send it only to the person it is for.
 Be honest with yourself about what a relay is: it is a middleman that can see the
 traffic passing through it, because the traffic is not encrypted end to end. It
 cannot let anyone in (that is still the invite's job), but use a relay you run
-yourself or trust. To run your own: `atrui serve-relay` (it reads `$PORT`, so it
-runs on Heroku with the included `Procfile`). Step-by-step hosting for the site
+yourself or trust. To run your own: `atrui serve-relay` (it reads `$PORT`; the
+included `Dockerfile` packages it for any container host). Step-by-step hosting
+for the site
 and the relay is in `docs/DEPLOY.md`; the details are in `docs/ADVANCED.md`.
 
 ## Connecting more services
