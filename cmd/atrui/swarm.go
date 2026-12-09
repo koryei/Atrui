@@ -165,6 +165,8 @@ func (t *swarmTracker) spawn(ev bus.Event) {
 }
 
 // dropOldestEnded keeps memory bounded when many agents come and go.
+// If EventAgentFinished was dropped for older agents, it falls back to
+// evicting the oldest stale agent.
 func (t *swarmTracker) dropOldestEnded() {
 	var oldestKey string
 	var oldest time.Time
@@ -174,6 +176,17 @@ func (t *swarmTracker) dropOldestEnded() {
 		}
 		if oldestKey == "" || a.view.Ended.Before(oldest) {
 			oldestKey, oldest = key, a.view.Ended
+		}
+	}
+	if oldestKey == "" {
+		for key, a := range t.agents {
+			at := a.view.Started
+			if n := len(a.view.Stream); n > 0 && a.view.Stream[n-1].At.After(at) {
+				at = a.view.Stream[n-1].At
+			}
+			if oldestKey == "" || at.Before(oldest) {
+				oldestKey, oldest = key, at
+			}
 		}
 	}
 	delete(t.agents, oldestKey)

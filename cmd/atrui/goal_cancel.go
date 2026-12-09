@@ -32,6 +32,7 @@ func (o *orchestrator) cancelGoal(thread string) (int, error) {
 		stopped++
 	}
 
+	o.loop.clear(thread)
 	o.setPhase(rec, phaseCancelled, "cancelled by a person")
 	o.publish(eventGoalCancelled, "", fmt.Sprintf("Cancelled \"%s\" at your request. %s came off the queue.",
 		rec.Title, plural(stopped, "task")), map[string]any{"thread": thread})

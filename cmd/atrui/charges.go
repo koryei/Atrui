@@ -73,6 +73,7 @@ func (r *chargeReconciler) settleAll(ctx context.Context) int {
 		r.log.Printf("could not list runs waiting for their cost: %v", err)
 		return 0
 	}
+	r.pruneWarned(waiting)
 	byID := map[string]pool.Account{}
 	for _, a := range r.accounts() {
 		byID[a.ID] = a
@@ -111,11 +112,32 @@ func (r *chargeReconciler) settleOne(ctx context.Context, p pool.ParkedCharge, a
 		r.warnOnce(p, "could not book the cost of run %s: %v", p.Ref, err)
 		return false
 	}
+	r.clearWarned(p.Ref)
 	r.log.Printf("ticket %s: cost settled on account %s: $%.4f (the $%.4f cap was held until now)", p.TicketID, p.AccountID, charge.USD, p.CapUSD)
 	if r.onSettled != nil {
 		r.onSettled(p, charge.USD)
 	}
 	return true
+}
+
+func (r *chargeReconciler) pruneWarned(waiting []pool.ParkedCharge) {
+	active := make(map[string]bool, len(waiting))
+	for _, p := range waiting {
+		active[p.Ref] = true
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for ref := range r.warned {
+		if !active[ref] {
+			delete(r.warned, ref)
+		}
+	}
+}
+
+func (r *chargeReconciler) clearWarned(ref string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.warned, ref)
 }
 
 func (r *chargeReconciler) warnOnce(p pool.ParkedCharge, format string, args ...any) {

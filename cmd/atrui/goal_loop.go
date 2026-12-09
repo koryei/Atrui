@@ -60,6 +60,22 @@ func (s *goalLoopState) rest(thread string, until time.Time) {
 	s.retryAt[thread] = until
 }
 
+func (s *goalLoopState) clear(thread string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.retryAt, thread)
+}
+
+func (s *goalLoopState) prune(open map[string]bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for thread := range s.retryAt {
+		if !open[thread] {
+			delete(s.retryAt, thread)
+		}
+	}
+}
+
 // waveState says whether a wave is over (nothing of the goal is waiting or
 // running, and nothing is held back for a person), and how many of its tasks
 // merged. A wave that is over with nothing merged still counts as over: the
@@ -101,11 +117,14 @@ func (o *orchestrator) goalLoop(ctx context.Context) {
 		if err != nil {
 			continue
 		}
+		open := make(map[string]bool)
 		for _, g := range goals {
 			if g.open() {
+				open[g.ID] = true
 				o.advanceGoal(ctx, g.ID)
 			}
 		}
+		o.loop.prune(open)
 	}
 }
 
@@ -129,7 +148,10 @@ func (o *orchestrator) advanceGoal(ctx context.Context, thread string) {
 	case !rec.managed():
 		o.completeOldGoal(rec) // saved before waves existed
 		return
-	case !rec.open() || o.loop.waiting(thread, time.Now()):
+	case !rec.open():
+		o.loop.clear(thread)
+		return
+	case o.loop.waiting(thread, time.Now()):
 		return
 	}
 	tickets := o.threadTickets(thread)
@@ -361,6 +383,7 @@ func (o *orchestrator) waitGoal(rec goalRecord, why string) {
 
 // stallGoal stops the loop for a goal that needs a person, and says why.
 func (o *orchestrator) stallGoal(rec goalRecord, why string) {
+	o.loop.clear(rec.ID)
 	o.setPhase(rec, phaseStalled, why)
 	o.logf("goal %s: stopped: %s", rec.ID, why)
 	o.publish(eventGoalStalled, "", "Stopped: "+why, map[string]any{"thread": rec.ID})
@@ -378,6 +401,7 @@ func (o *orchestrator) stallGoal(rec goalRecord, why string) {
 // verifyGoal marks a goal complete: it was audited, nothing was missing and it
 // passed the final quality check.
 func (o *orchestrator) verifyGoal(rec goalRecord) {
+	o.loop.clear(rec.ID)
 	first := false
 	done, err := newGoalLog(o.repo).update(rec.ID, func(r *goalRecord) {
 		if r.Phase == phaseCancelled {
