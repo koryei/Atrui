@@ -309,24 +309,6 @@ yourself or trust. To run your own: `atrui serve-relay` (it reads `$PORT`, so it
 runs on Heroku with the included `Procfile`). Step-by-step hosting for the site
 and the relay is in `docs/DEPLOY.md`; the details are in `docs/ADVANCED.md`.
 
-### Let Remy.plus (or any helper) start and follow goals
-
-Make a long-lived collaborator invite for the assistant, then it can call two
-plain web addresses:
-
-```bash
-atrui share --collaborator --label Remy --for 0
-curl -H "Authorization: Bearer <token>" -H "Content-Type: application/json" \
-     -d '{"text":"Add a sign-in page","project":"my-site","request_id":"abc"}' \
-     http://localhost:28784/api/v1/remy/dispatch
-curl -H "Authorization: Bearer <token>" \
-     "http://localhost:28784/api/v1/remy/digest?goal=<goal_id>"
-```
-
-The digest answers in plain sentences (a `summary`, and a shorter `speech` that
-is comfortable to read aloud) along with the numbers behind them. Without
-`goal=` it summarises the latest goals and today's spending.
-
 ## Connecting more services
 
 Run `atrui connect` at any time, or press `+` in the Providers view. You can
