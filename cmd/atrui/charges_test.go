@@ -4,9 +4,15 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/koryei/atrui/internal/bus"
 	"github.com/koryei/atrui/internal/harness"
 	"github.com/koryei/atrui/internal/pool"
 )
@@ -90,5 +96,79 @@ func TestAnUnreachableAgentRunIsReportedOnce(t *testing.T) {
 	}
 	if got := strings.Count(out.String(), "cannot check the cost of run run_a"); got != 1 {
 		t.Errorf("the problem was logged %d times, want once: %q", got, out.String())
+	}
+}
+
+func TestChargeReconcilerRunStopsBeforeSettleAll(t *testing.T) {
+	var inFlight atomic.Int32
+	var overlaps atomic.Int32
+	started := make(chan struct{})
+	var once sync.Once
+	r, ledger, _ := chargeFixture(t, func(context.Context, string, string, string) (harness.Charge, error) {
+		if inFlight.Add(1) > 1 {
+			overlaps.Add(1)
+		}
+		defer inFlight.Add(-1)
+		once.Do(func() { close(started) })
+		time.Sleep(30 * time.Millisecond)
+		return harness.Charge{Final: true, USD: 0.04}, nil
+	})
+	r.every = time.Hour
+
+	runCtx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r.run(runCtx)
+	}()
+	<-started
+	cancel()
+	<-done
+
+	r.settleAll(context.Background())
+	if overlaps.Load() > 0 {
+		t.Errorf("settleAll overlapped with charges.run (%d times)", overlaps.Load())
+	}
+	if ledger.settled[7] != 0.04 {
+		t.Errorf("settled = %v, want 0.04", ledger.settled)
+	}
+}
+
+func TestServeFleetJoinsBackgroundLoopsOnUIShutdown(t *testing.T) {
+	f := newSwarm(t)
+	home := t.TempDir()
+	t.Setenv("ATRUI_HOME", home)
+	t.Setenv("ATRUI_BUS_DB", filepath.Join(home, "bus.db"))
+	sock := shortSocketPath(t)
+	t.Setenv("ATRUI_SOCK", sock)
+
+	a := &app{
+		dir: f.repo, pool: f.pool, board: f.board,
+		env: f.env, harness: f.agent, notifier: f.notifier,
+	}
+	opts := fleetOptions{
+		addr:  "127.0.0.1:0",
+		stage: true,
+		ui: func(_ context.Context, fl *fleet, _ io.Writer) error {
+			// Exercise timelineRecorder and swarmTracker while shutting down immediately.
+			_, _ = fl.bus.Publish(bus.Event{
+				Type:    bus.EventGoalPlanning,
+				Project: filepath.Base(f.repo),
+				Message: "Test goal",
+				Data:    map[string]any{"thread": "g1"},
+			})
+			time.Sleep(25 * time.Millisecond)
+			return nil
+		},
+	}
+	cfg := orchestratorConfig{
+		Workers: 1, PollInterval: 10 * time.Millisecond,
+		GoalLoopInterval: 10 * time.Millisecond, Logf: t.Logf,
+	}
+	// Parent ctx stays alive after ui returns, verifying runCtx stops all loops before DBs close.
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := serveFleet(ctx, a, f.repo, opts, cfg, io.Discard); err != nil {
+		t.Fatalf("serveFleet: %v", err)
 	}
 }
