@@ -91,6 +91,8 @@ func (o *orchestrator) runQAChecks(ctx context.Context, sha string) (qaChecks, e
 		return checks, err
 	}
 	defer release()
+	o.verifyDirMu.Lock()
+	defer o.verifyDirMu.Unlock()
 	dir, err := o.verifyCheckout(ctx, sha)
 	if err != nil {
 		return checks, err
