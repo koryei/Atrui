@@ -274,7 +274,13 @@ func (sw *fleet) checkBaseline(ctx context.Context, run *projectRun, thread stri
 	if run.baseline.seen(head) {
 		return nil
 	}
-	run.orch.publish(eventGoalCheck, "", "Checking that the project's tests pass before starting (this can take a few minutes)", map[string]any{"thread": thread})
+	message := "Checking that the project's tests pass before starting (this can take a few minutes)"
+	if refused := customCheckRefusal(run.dir); refused != "" {
+		// The person expected their own command to be used, so why it is not
+		// belongs here, where the check is announced.
+		message += " " + refused
+	}
+	run.orch.publish(eventGoalCheck, "", message, map[string]any{"thread": thread})
 	if failure := runBaseline(ctx, run.dir, command); failure != nil {
 		return failure
 	}

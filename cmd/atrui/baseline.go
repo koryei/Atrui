@@ -97,5 +97,5 @@ func nothingToTestYet(output string) bool {
 
 // customCheckHint tells a person how to set their own test command.
 func customCheckHint() string {
-	return "write it on one line into `" + stateDirName + "/" + testCmdFile + "` in the project folder, then send the goal again."
+	return "write it on one line into `" + stateDirName + "/" + testCmdFile + "` in the project folder, then send the goal again. A command that came with the repository is not run until you save it here yourself."
 }

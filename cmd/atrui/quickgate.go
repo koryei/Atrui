@@ -28,16 +28,25 @@ const (
 	quickCmdFile = "quick-cmd"
 )
 
+// quickCommand is the person's own quick command for a project, or "" when there
+// is none. Like the test command, it is only used when it did not come with the
+// repository: a project can carry a .atrui/quick-cmd of its own, and that would
+// be a command of the repository's choosing running against the person's code.
+func quickCommand(dir string) string {
+	command, _ := trustedProjectCommand(dir, quickCmdFile)
+	return command
+}
+
 // quickGateOn says whether a project's tasks get the quick check (and the full
 // suite before a push instead).
 func quickGateOn(dir string) bool {
-	if line := readOneLine(filepath.Join(dir, stateDirName, quickCmdFile)); strings.EqualFold(line, "off") {
+	if line := quickCommand(dir); strings.EqualFold(line, "off") {
 		return false
 	}
 	if projectCheck(dir) == "" {
 		return false // nothing to run in full, so nothing to save
 	}
-	if readOneLine(filepath.Join(dir, stateDirName, quickCmdFile)) != "" {
+	if quickCommand(dir) != "" {
 		return true // the person gave a quick command: they want it
 	}
 	// A project with its own test command (test-cmd) chose how it is tested, so
@@ -63,7 +72,7 @@ func readOneLine(file string) string {
 // in. It returns "" when no quick check is known, and the task then keeps the
 // project's full command.
 func quickCheckFor(dir string, scope []string) string {
-	if custom := readOneLine(filepath.Join(dir, stateDirName, quickCmdFile)); custom != "" && !strings.EqualFold(custom, "off") {
+	if custom := quickCommand(dir); custom != "" && !strings.EqualFold(custom, "off") {
 		command := custom
 		if strings.Contains(command, "{files}") {
 			quoted := quoteValidScope(scope)
