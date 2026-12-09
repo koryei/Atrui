@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -97,9 +98,48 @@ func publicWebClient() *http.Client {
 	}
 }
 
+var nonPublicPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("10.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("127.0.0.0/8"),
+	netip.MustParsePrefix("169.254.0.0/16"),
+	netip.MustParsePrefix("172.16.0.0/12"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("192.168.0.0/16"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"),
+	netip.MustParsePrefix("224.0.0.0/4"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("::/128"),
+	netip.MustParsePrefix("::1/128"),
+	netip.MustParsePrefix("100::/64"),
+	netip.MustParsePrefix("2001:db8::/32"),
+	netip.MustParsePrefix("fc00::/7"),
+	netip.MustParsePrefix("fe80::/10"),
+	netip.MustParsePrefix("ff00::/8"),
+}
+
 func isPublic(ip net.IP) bool {
-	return !(ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-		ip.IsMulticast() || ip.IsUnspecified())
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return false
+	}
+	addr = addr.Unmap()
+	if !addr.IsValid() || !addr.IsGlobalUnicast() || addr.IsPrivate() ||
+		addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() ||
+		addr.IsLoopback() || addr.IsMulticast() || addr.IsUnspecified() ||
+		addr.IsInterfaceLocalMulticast() {
+		return false
+	}
+	for _, p := range nonPublicPrefixes {
+		if p.Contains(addr) {
+			return false
+		}
+	}
+	return true
 }
 
 // files reads every @file or @folder in the text. A mention that does not
@@ -145,11 +185,11 @@ func (r *referenceReader) readFile(name string) (reference, error) {
 	if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
 		return reference{}, fmt.Errorf("@%s is outside this project. Only files inside the project can be attached.", name)
 	}
-	full, err := r.insideProject(clean)
+	full, relFull, err := r.insideProject(clean)
 	if err != nil {
 		return reference{}, fmt.Errorf("@%s is outside this project. Only files inside the project can be attached.", name)
 	}
-	if looksSecret(clean) {
+	if looksSecret(clean) || looksSecret(relFull) {
 		return reference{}, fmt.Errorf("@%s looks like it holds secrets, so it cannot be attached.", name)
 	}
 	info, err := os.Stat(full)
@@ -183,20 +223,20 @@ func (r *referenceReader) readFile(name string) (reference, error) {
 
 // insideProject resolves links and confirms the real location is still
 // inside the project folder.
-func (r *referenceReader) insideProject(clean string) (string, error) {
+func (r *referenceReader) insideProject(clean string) (string, string, error) {
 	root, err := filepath.EvalSymlinks(r.dir)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	full, err := filepath.EvalSymlinks(filepath.Join(r.dir, clean))
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	rel, err := filepath.Rel(root, full)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", errors.New("outside the project")
+		return "", "", errors.New("outside the project")
 	}
-	return full, nil
+	return full, rel, nil
 }
 
 func (r *referenceReader) listFolder(name, full string) (reference, error) {
@@ -220,8 +260,14 @@ func (r *referenceReader) listFolder(name, full string) (reference, error) {
 	return reference{Label: name, Body: b.String()}, nil
 }
 
-// looksSecret is true for files that usually hold credentials.
+// looksSecret is true for files that usually hold credentials or Atrui/git state.
 func looksSecret(path string) bool {
+	for _, seg := range strings.Split(filepath.ToSlash(path), "/") {
+		lower := strings.ToLower(seg)
+		if lower == ".atrui" || lower == ".git" {
+			return true
+		}
+	}
 	base := strings.ToLower(filepath.Base(path))
 	switch {
 	case strings.HasPrefix(base, ".env") && base != ".env.example":
