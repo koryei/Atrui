@@ -72,6 +72,21 @@ func rulesReply(line string, snap Snapshot) Reply {
 	return Reply{Intent: IntentStartGoal, Goal: line, Source: SourceRules}
 }
 
+// certainReply answers the lines the rules can read without guessing: a short
+// steering command, or a question about the work. A request to build something
+// is not one of them — the model reformulates it, and on a run-priced provider
+// the run that checks it is the run the person meant to pay for.
+func certainReply(line string, snap Snapshot) (Reply, bool) {
+	intent, steer := classifyLine(line)
+	switch intent {
+	case IntentSteer:
+		return Reply{Text: steerAnswer(steer, snap), Intent: IntentSteer, Steer: steer, Source: SourceRules}, true
+	case IntentReply:
+		return Reply{Text: answerFromSnapshot(line, snap), Intent: IntentReply, Source: SourceRules}, true
+	}
+	return Reply{}, false
+}
+
 // classifyLine decides what a typed line is asking for, without spending
 // anything.
 func classifyLine(text string) (Intent, Steer) {
