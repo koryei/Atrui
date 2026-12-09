@@ -228,3 +228,44 @@ func TestAReferenceWithNoRoomLeftIsNamedAsLeftOut(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestReferencesBlockAtruiGitSymlinksAndCGNAT(t *testing.T) {
+	r := projectWith(t, map[string]string{
+		".atrui/passcode":    "123456",
+		".atrui/session.key": "hmac-secret",
+		".git/config":        "[core]\n",
+		".env":               "OPENAI_API_KEY=sk-test",
+	})
+	if err := os.Symlink(filepath.Join(r.dir, ".env"), filepath.Join(r.dir, "alias.txt")); err != nil {
+		t.Skip("cannot make symlink:", err)
+	}
+	if err := os.Symlink(filepath.Join(r.dir, ".atrui", "passcode"), filepath.Join(r.dir, "code.txt")); err != nil {
+		t.Skip("cannot make symlink:", err)
+	}
+
+	for _, mention := range []string{
+		"@.atrui/passcode",
+		"@.atrui/session.key",
+		"@.ATRUI/passcode",
+		"@.atrui",
+		"@.git/config",
+		"@.GIT/config",
+		"@alias.txt",
+		"@code.txt",
+	} {
+		if _, err := r.files("check " + mention); err == nil {
+			t.Errorf("%s was attached, want refusal", mention)
+		}
+	}
+
+	for _, addr := range []string{"100.64.0.1", "100.127.255.254", "::ffff:100.64.0.1", "0.0.0.1", "169.254.169.254", "fc00::1"} {
+		if ip := net.ParseIP(addr); isPublic(ip) {
+			t.Errorf("isPublic(%s) = true, want false", addr)
+		}
+	}
+	for _, addr := range []string{"93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"} {
+		if ip := net.ParseIP(addr); !isPublic(ip) {
+			t.Errorf("isPublic(%s) = false, want true", addr)
+		}
+	}
+}
