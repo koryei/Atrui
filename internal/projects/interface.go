@@ -55,9 +55,6 @@ type Project struct {
 	// are replaced with the goal's id and its last commit. PreviewCmd wins
 	// when both are set.
 	PreviewURL string `yaml:"preview_url,omitempty"`
-	// Groundbox switches QA routing to Groundbox sandboxes. It is accepted
-	// but not used yet: Groundbox is not built, so it stays off.
-	Groundbox bool `yaml:"groundbox,omitempty"`
 }
 
 // Registry reads and changes the project list. Every method re-reads the file,
