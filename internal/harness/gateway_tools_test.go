@@ -189,3 +189,25 @@ func TestOversizedTicketIsRefusedInsteadOfCut(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestRunCheckScrubsSecretsFromSubprocessEnv(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses sh")
+	}
+	t.Setenv("AGENTRUN_KEY_1", "secret-ar")
+	t.Setenv("RELAY_KEY", "secret-relay")
+	t.Setenv("ATRUI_LOG_WEBHOOK_URL", "https://discord.com/api/webhooks/1/secret")
+	t.Setenv("OPENAI_API_KEY", "sk-secret")
+	t.Setenv("SAFE_TEST_VAR", "ok")
+
+	box := newToolbox(t.TempDir(), []string{"a.txt"}, "env")
+	out := box.call(context.Background(), "run_check", `{}`)
+	for _, secret := range []string{"AGENTRUN_KEY_1=", "RELAY_KEY=", "ATRUI_LOG_WEBHOOK_URL=", "OPENAI_API_KEY=", "secret-ar", "secret-relay"} {
+		if strings.Contains(out, secret) {
+			t.Errorf("run_check leaked %q: %s", secret, out)
+		}
+	}
+	if !strings.Contains(out, "SAFE_TEST_VAR=ok") {
+		t.Errorf("run_check dropped non-secret var: %s", out)
+	}
+}
