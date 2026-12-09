@@ -228,3 +228,29 @@ func TestConcurrentAcquireNeverDoubleBooksASeat(t *testing.T) {
 		}
 	}
 }
+
+// The seat database records which accounts were used and when. On a shared
+// machine only its owner may read it, and the .atrui folder holding it must be
+// owner-only as well: a readable folder would let anyone list and copy it.
+func TestTheSeatDatabaseAndItsFolderStayOwnerOnly(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), ".atrui")
+	store, err := openStore(filepath.Join(dir, "pool.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+
+	assertMode(t, dir, 0o700)
+	assertMode(t, filepath.Join(dir, "pool.db"), 0o600)
+}
+
+func assertMode(t *testing.T, path string, want os.FileMode) {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat %s: %v", path, err)
+	}
+	if got := info.Mode().Perm(); got != want {
+		t.Fatalf("%s mode = %o, want %o", filepath.Base(path), got, want)
+	}
+}

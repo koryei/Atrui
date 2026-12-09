@@ -381,3 +381,28 @@ func TestSameCommitAcceptsAShortenedHashButNeverAnEmptyOne(t *testing.T) {
 		}
 	}
 }
+
+// The remembered answer is small but private to the user: it says when this
+// computer last went looking for a release. It and its folder stay owner-only.
+func TestTheUpdateCacheAndItsFolderStayOwnerOnly(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), ".atrui")
+	path := filepath.Join(dir, "update.json")
+	if err := WriteCache(path, Cache{Latest: "v0.2.0"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []struct {
+		path string
+		mode os.FileMode
+	}{
+		{dir, 0o700},
+		{path, 0o600},
+	} {
+		info, err := os.Stat(want.path)
+		if err != nil {
+			t.Fatalf("stat %s: %v", want.path, err)
+		}
+		if got := info.Mode().Perm(); got != want.mode {
+			t.Errorf("%s mode = %o, want %o", filepath.Base(want.path), got, want.mode)
+		}
+	}
+}
