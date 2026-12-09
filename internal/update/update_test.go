@@ -3,11 +3,13 @@ package update
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,6 +17,33 @@ import (
 	"testing"
 	"time"
 )
+
+// localReleaseServer starts the https test server a release is served from, and
+// tells the download client to accept it: the same two things an operator of a
+// private mirror would do. The download rule itself is unchanged, so what the
+// tests of that rule prove still holds.
+func localReleaseServer(t *testing.T, h http.Handler) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewTLSServer(h)
+	t.Cleanup(srv.Close)
+
+	old := downloadClient
+	trusted := *downloadClient
+	// The test server's certificate is signed by itself, so it is trusted for
+	// this test only. What is being tested is which addresses may be asked for,
+	// not the public certificate authorities.
+	trusted.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
+	downloadClient = &trusted
+	t.Cleanup(func() { downloadClient = old })
+
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatalf("parse %s: %v", srv.URL, err)
+	}
+	downloadHosts[u.Hostname()] = true
+	t.Cleanup(func() { delete(downloadHosts, u.Hostname()) })
+	return srv
+}
 
 func TestNewerComparesNumbersNotText(t *testing.T) {
 	cases := []struct {
@@ -110,8 +139,7 @@ func releaseServer(t *testing.T, build, sumOf string) Release {
 		// the one that must be picked.
 		fmt.Fprintf(w, "%s  atrui_other_build\n%s  %s\n", strings.Repeat("0", 64), hex.EncodeToString(sum[:]), asset)
 	})
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
+	srv := localReleaseServer(t, mux)
 	return Release{Version: "v0.2.0", URL: srv.URL + "/build", Asset: asset, ChecksumsURL: srv.URL + "/sums"}
 }
 
@@ -158,10 +186,9 @@ func TestInstallSwapsTheProgramInOneStep(t *testing.T) {
 }
 
 func TestAFailedDownloadLeavesTheOldProgramWorking(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := localReleaseServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "gone", http.StatusInternalServerError)
 	}))
-	defer srv.Close()
 
 	dir := t.TempDir()
 	target := filepath.Join(dir, "atrui")
@@ -218,10 +245,9 @@ func TestADamagedCacheOnlyCostsOneExtraCheck(t *testing.T) {
 
 // A server that answers "200 OK" with an empty body must not wipe the program.
 func TestAnEmptyDownloadLeavesTheOldProgramWorking(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := localReleaseServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
-	defer srv.Close()
 
 	dir := t.TempDir()
 	target := filepath.Join(dir, "atrui")
@@ -295,6 +321,135 @@ func TestABuildThatTheChecksumsDoNotListIsRefused(t *testing.T) {
 	err, held, _ := installOver(t, release)
 	if !errors.Is(err, ErrNoChecksum) {
 		t.Fatalf("error = %v, want ErrNoChecksum", err)
+	}
+	if held != "the old atrui" {
+		t.Errorf("target holds %q, want the old program untouched", held)
+	}
+}
+
+// Only GitHub serves a release, and only over https. A release that points
+// anywhere else is refused before a byte is fetched, so a changed download
+// address cannot make this computer fetch a program from somewhere else.
+func TestADownloadAddressThatIsNotHttpsOnGitHubIsRefused(t *testing.T) {
+	for _, raw := range []string{
+		"http://github.com/koryei/atrui/releases/download/v0.2.0/atrui_linux_amd64",
+		"http://objects.githubusercontent.com/x",
+		"https://example.invalid/atrui_linux_amd64",
+		"https://github.com.example.invalid/atrui",
+		"https://raw.githubusercontent.com/koryei/atrui/main/atrui",
+		"file:///tmp/atrui",
+	} {
+		u, err := url.Parse(raw)
+		if err != nil {
+			t.Fatalf("parse %s: %v", raw, err)
+		}
+		if err := checkDownloadURL(u); !errors.Is(err, ErrUntrustedDownload) {
+			t.Errorf("%s was accepted: %v", raw, err)
+		}
+	}
+	for _, raw := range []string{
+		"https://github.com/koryei/atrui/releases/download/v0.2.0/atrui_linux_amd64",
+		"https://objects.githubusercontent.com/github-production-release-asset/x?sig=y",
+		"https://release-assets.githubusercontent.com/github-production-release-asset/x",
+	} {
+		u, err := url.Parse(raw)
+		if err != nil {
+			t.Fatalf("parse %s: %v", raw, err)
+		}
+		if err := checkDownloadURL(u); err != nil {
+			t.Errorf("%s was refused: %v", raw, err)
+		}
+	}
+}
+
+// A redirect is the step that actually leaves GitHub's front door, so it is
+// checked as strictly as the address in the release.
+func TestARedirectToAnotherComputerIsRefused(t *testing.T) {
+	srv := localReleaseServer(t, func() http.Handler {
+		mux := http.NewServeMux()
+		sum := sha256.Sum256([]byte("new"))
+		mux.HandleFunc("/sums", func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprintf(w, "%s  atrui_test_build\n", hex.EncodeToString(sum[:]))
+		})
+		mux.HandleFunc("/build", func(w http.ResponseWriter, r *http.Request) {
+			// GitHub answers a download by pointing at its own file store.
+			// Anything else is where an attacker would like this to go.
+			http.Redirect(w, r, "https://example.invalid/atrui", http.StatusFound)
+		})
+		return mux
+	}())
+
+	release := Release{
+		Version:      "v0.2.0",
+		URL:          srv.URL + "/build",
+		Asset:        "atrui_test_build",
+		ChecksumsURL: srv.URL + "/sums",
+	}
+	err, held, dir := installOver(t, release)
+	if !errors.Is(err, ErrUntrustedDownload) {
+		t.Fatalf("error = %v, want ErrUntrustedDownload", err)
+	}
+	if held != "the old atrui" {
+		t.Errorf("target holds %q, want the old program untouched", held)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, ".atrui-update-*")); len(left) != 0 {
+		t.Errorf("the refused download was left behind: %v", left)
+	}
+}
+
+// A download that keeps handing out bytes is cut off at the limit, so an
+// address that is not a release cannot fill the disk. The limit is passed in
+// here so the test does not have to send 128 MiB to prove it.
+func TestADownloadBiggerThanTheLimitIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "atrui")
+	if err := os.WriteFile(target, []byte("the old atrui"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	err := replace(target, limitedBody(strings.NewReader(strings.Repeat("x", 64)), 32), "")
+	if !errors.Is(err, ErrDownloadTooLarge) {
+		t.Fatalf("error = %v, want ErrDownloadTooLarge", err)
+	}
+	data, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "the old atrui" {
+		t.Errorf("target holds %q, want the old program untouched", data)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, ".atrui-update-*")); len(left) != 0 {
+		t.Errorf("the oversized download was left behind: %v", left)
+	}
+}
+
+// A server can also say up front how big the answer is. That number is checked
+// before anything is read, so an impossible size costs no time and no disk.
+func TestADownloadThatSaysItIsTooBigIsRefusedWithoutReadingIt(t *testing.T) {
+	srv := localReleaseServer(t, func() http.Handler {
+		mux := http.NewServeMux()
+		sum := sha256.Sum256([]byte("new"))
+		mux.HandleFunc("/sums", func(w http.ResponseWriter, _ *http.Request) {
+			fmt.Fprintf(w, "%s  atrui_test_build\n", hex.EncodeToString(sum[:]))
+		})
+		mux.HandleFunc("/build", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", "2000000000")
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte("new"))
+		})
+		return mux
+	}())
+
+	release := Release{
+		Version:      "v0.2.0",
+		URL:          srv.URL + "/build",
+		Asset:        "atrui_test_build",
+		ChecksumsURL: srv.URL + "/sums",
+	}
+	// The checksum has to be read first, and only then is the size known.
+	err, held, _ := installOver(t, release)
+	if !errors.Is(err, ErrDownloadTooLarge) {
+		t.Fatalf("error = %v, want ErrDownloadTooLarge", err)
 	}
 	if held != "the old atrui" {
 		t.Errorf("target holds %q, want the old program untouched", held)
