@@ -117,8 +117,11 @@ func seatProviderName(p pool.Provider) string {
 
 // accountProviderName names the service an account talks to.
 func accountProviderName(a pool.Account) string {
-	if a.ProviderType == pool.ProviderAgentRun {
+	switch a.ProviderType {
+	case pool.ProviderAgentRun:
 		return "AgentRun Cloud"
+	case pool.ProviderAnthropic:
+		return "Anthropic"
 	}
 	host := a.BaseURL
 	if u, err := url.Parse(a.BaseURL); err == nil && u.Host != "" {

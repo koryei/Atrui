@@ -38,6 +38,28 @@ func expandEnv(raw string) (string, error) {
 	return out, nil
 }
 
+// agentForProvider returns the harness adapter matching a pool provider type.
+func agentForProvider(provider pool.ProviderType) harness.Agent {
+	switch provider {
+	case pool.ProviderAgentRun:
+		return harness.AgentAgentRun
+	case pool.ProviderAnthropic:
+		return harness.AgentAnthropic
+	default:
+		return harness.AgentGateway
+	}
+}
+
+// attachQuestionMeter configures the adapter and meter for a single-question call.
+func attachQuestionMeter(q *harness.Question, account pool.Account, ticketID string, tier pool.Tier, ledger pool.Ledger) {
+	q.Agent = agentForProvider(account.ProviderType)
+	if account.ProviderType == pool.ProviderAgentRun {
+		q.RunMeter = ledgerRunMeter{ledger: ledger, accountID: account.ID, ticketID: ticketID, tier: tier}
+		return
+	}
+	q.Meter = ledgerMeter{ledger: ledger, accountID: account.ID, ticketID: ticketID, tier: tier}
+}
+
 // accountCredentials is what a run needs to reach an account, whichever kind
 // it is (an OpenAI-compatible server or AgentRun Cloud).
 type accountCredentials struct {

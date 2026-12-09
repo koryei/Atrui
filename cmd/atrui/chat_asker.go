@@ -49,16 +49,11 @@ func (o *orchestrator) askPlain(ctx context.Context, p chat.Prompt) (string, err
 		return "", err
 	}
 	q := harness.Question{
-		Agent: harness.AgentGateway, Text: p.Question, Context: p.Instructions,
+		Text: p.Question, Context: p.Instructions,
 		Endpoint: creds.Endpoint, APIKey: creds.APIKey, Model: creds.Model,
 		MaxCostUSD: p.MaxCostUSD, MaxAnswerTokens: p.MaxAnswerTokens,
 	}
-	if lease.Account.ProviderType == pool.ProviderAgentRun {
-		q.Agent = harness.AgentAgentRun
-		q.RunMeter = ledgerRunMeter{ledger: o.pool, accountID: lease.Account.ID, ticketID: route.TicketID, tier: lease.Tier}
-	} else {
-		q.Meter = ledgerMeter{ledger: o.pool, accountID: lease.Account.ID, ticketID: route.TicketID, tier: lease.Tier}
-	}
+	attachQuestionMeter(&q, lease.Account, route.TicketID, lease.Tier, o.pool)
 
 	ans, err := o.agents.Ask(ctx, q)
 	switch {
