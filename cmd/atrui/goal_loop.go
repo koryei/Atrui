@@ -199,7 +199,7 @@ func (o *orchestrator) goalCancelled(id string) bool {
 
 // runPass is one audit-and-review pass over a goal whose wave is over.
 func (o *orchestrator) runPass(ctx context.Context, rec goalRecord, tickets []blackboard.Ticket) {
-	branch := ifEmptyString(o.cfg.Stage, "main")
+	branch := ifEmptyString(o.cfg.Stage, o.baseBranch(ctx))
 	tipOut, err := o.run(ctx, "git", "rev-parse", branch)
 	if err != nil {
 		o.logf("goal %s: could not read %s to audit it: %v", rec.ID, branch, err)

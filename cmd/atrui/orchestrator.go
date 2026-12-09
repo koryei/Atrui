@@ -199,6 +199,13 @@ type orchestrator struct {
 	// promotion, and keeps stage pushes one at a time.
 	stage stageState
 
+	// trunk is the branch finished work is promoted into: the project's
+	// default branch, which is "main" in most projects but "master" in older
+	// ones. It is worked out once, the first time a stage step needs it,
+	// because it never changes during a run.
+	trunkOnce sync.Once
+	trunk     string
+
 	// target is a daily spending target set while running (see setDailyTarget).
 	targetMu sync.Mutex
 	target   *float64
