@@ -23,6 +23,9 @@ type discordNotifier struct {
 	botToken string
 	api      string
 	client   *http.Client
+	// allowed, when not empty, is the only people whose replies are obeyed.
+	// Empty means a private channel where whoever can post is the owner.
+	allowed map[string]bool
 }
 
 func newDiscord(cfg Config) (Notifier, error) {
@@ -34,7 +37,10 @@ func newDiscord(cfg Config) (Notifier, error) {
 	if api == "" {
 		api = discordAPI
 	}
-	return &discordNotifier{webhook: cfg.WebhookURL, botToken: cfg.BotToken, api: strings.TrimRight(api, "/"), client: httpClient(cfg)}, nil
+	return &discordNotifier{
+		webhook: cfg.WebhookURL, botToken: cfg.BotToken, api: strings.TrimRight(api, "/"),
+		client: httpClient(cfg), allowed: allowedSet(cfg.AllowedUserIDs),
+	}, nil
 }
 
 func (n *discordNotifier) AlertHuman(ctx context.Context, alert Alert) (string, error) {
@@ -68,7 +74,8 @@ type discordMessage struct {
 	Content   string `json:"content"`
 	Timestamp string `json:"timestamp"`
 	Author    struct {
-		Bot bool `json:"bot"`
+		ID  string `json:"id"`
+		Bot bool   `json:"bot"`
 	} `json:"author"`
 	MessageReference *struct {
 		MessageID string `json:"message_id"`
@@ -94,6 +101,11 @@ func (n *discordNotifier) PollReply(ctx context.Context, alertID string) (*Reply
 	for i := len(messages) - 1; i >= 0; i-- {
 		m := messages[i]
 		if m.Author.Bot || m.MessageReference == nil || m.MessageReference.MessageID != messageID {
+			continue
+		}
+		// A reply is an instruction. In a channel where more than the owner can
+		// post, only the people named here may give one.
+		if len(n.allowed) > 0 && !n.allowed[m.Author.ID] {
 			continue
 		}
 		at, _ := time.Parse(time.RFC3339, m.Timestamp)

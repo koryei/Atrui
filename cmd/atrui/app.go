@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/koryei/atrui/internal/blackboard"
 	"github.com/koryei/atrui/internal/harness"
@@ -132,8 +133,32 @@ func (a *app) openProject(daemon bool) error {
 		BotToken:   os.Getenv("ATRUI_BOT_TOKEN"),
 		ChatID:     os.Getenv("ATRUI_CHAT_ID"),
 		Out:        os.Stderr,
+		// A reply to an alert is an instruction. A private chat with a bot has
+		// only the owner in it, but a group or a shared server has bystanders,
+		// so their IDs are listed here and anyone else's reply is ignored.
+		AllowedUserIDs: allowedUsers(),
 	})
 	return err
+}
+
+// allowedUsers reads who may answer an alert from the environment: the Discord
+// or Telegram user IDs, as those platforms print them, separated by commas.
+//
+//   - DISCORD_ALLOWED_USER_IDS, for a Discord notifier
+//   - TELEGRAM_ALLOWED_USER_IDS, for a Telegram notifier
+//
+// Both are read together so one variable works whichever provider is set; the
+// IDs are different on each platform, so listing both is harmless.
+func allowedUsers() []string {
+	var ids []string
+	for _, name := range []string{"DISCORD_ALLOWED_USER_IDS", "TELEGRAM_ALLOWED_USER_IDS"} {
+		for _, id := range strings.Split(os.Getenv(name), ",") {
+			if id = strings.TrimSpace(id); id != "" {
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids
 }
 
 // Close releases what the app holds open (the seat database).
