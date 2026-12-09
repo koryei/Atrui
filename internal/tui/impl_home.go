@@ -84,50 +84,34 @@ func (m model) home(room int) string {
 }
 
 // homeArt is the mark and the name. On a wide terminal the picture sits to the
-// left of the banner, which is the most striking arrangement and the one that
-// costs the fewest rows. On a narrower one the picture goes and the banner
-// stays; on a narrow one the banner goes too and only the name is left.
+// left of the wordmark; on a narrower one the mark goes and the wordmark stays;
+// on a narrow one the wordmark goes too and only the name is left.
 func (m model) homeArt(room int) []string {
-	banner := trimBlankRows(figFontFor(m.font).render("ATRUI"))
-	bannerW := figWidth(banner)
-
-	// The picture is the first thing to give way. Everything under it needs
-	// about fourteen rows: a gap, the tagline, a gap, the composer, a gap, the
-	// chips, a gap and the pills.
-	artRows := min(max(room-14, 0), 14)
-	artCols := artRows * 4 // the mark is twice as wide as it is tall, and a
-	// braille cell is half as wide as it is tall.
-	for artRows > 0 && artCols+3+bannerW > m.width-4 {
-		artRows--
-		artCols = artRows * 4
-	}
-	if artRows < 4 {
-		artRows, artCols = 0, 0
-	}
+	banner := append([]string(nil), atruiWordmark...)
+	bannerW := blockWidth(banner)
+	mark := renderBrailleMark()
+	markCols, markRows := blockWidth(mark), len(mark)
 
 	switch {
-	case artRows > 0:
-		return centerBlock(m.artBesideBanner(artCols, artRows, banner), m.width)
-	case bannerW > 0 && bannerW <= m.width-4:
+	case room >= 14+markRows && markCols+3+bannerW <= m.width-4:
+		return centerBlock(m.artBesideBanner(mark, markCols, banner), m.width)
+	case bannerW > 0 && bannerW <= m.width-4 && room >= 12+len(banner):
 		return centerBlock(banner, m.width)
 	}
-	// Too narrow even for the banner: the name, in the same shape the header
+	// Too narrow or short for the banner: the name, in the same shape the header
 	// uses, so the screen still says whose it is.
 	return []string{center(accentStyle.Render("◈")+" "+boldStyle.Render("Atrui"), m.width)}
 }
 
-// artBesideBanner puts the picture and the banner on the same rows, each
+// artBesideBanner puts the picture and the wordmark on the same rows, each
 // centred against the other's height, with a gap between them.
-func (m model) artBesideBanner(cols, rows int, banner []string) []string {
-	art := artLines(renderArt(m.look, cols, rows))
-	// artLines drops the blank cells at the end of each row, so the rows are
-	// padded back to the picture's full width before they are joined.
+func (m model) artBesideBanner(art []string, cols int, banner []string) []string {
 	for i, line := range art {
 		if pad := cols - lipgloss.Width(line); pad > 0 {
 			art[i] = line + strings.Repeat(" ", pad)
 		}
 	}
-	bannerW := figWidth(banner)
+	bannerW := blockWidth(banner)
 	for i, line := range banner {
 		if pad := bannerW - lipgloss.Width(line); pad > 0 {
 			banner[i] = line + strings.Repeat(" ", pad)

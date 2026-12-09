@@ -373,22 +373,13 @@ func (m model) collabFeed(sw web.SwarmView) string {
 	return b.String()
 }
 
-// swarmArt is the mark, drawn in the look the person picked, for the moment
-// when no agent is running and the screen would otherwise be blank. It takes
-// only the room the rest of the view does not need, and gives up entirely on a
-// short or narrow terminal, where the message matters more than the picture.
+// swarmArt is the static braille mark for the moment when no agent is running
+// and the screen would otherwise be blank. It gives up on a short or narrow
+// terminal, where the message matters more than the picture.
 func (m model) swarmArt() []string {
-	rows := min(max(m.height-22, 0), 14)
-	cols := rows * 4 // the mark is twice as wide as it is tall, and a braille
-	// cell is half as wide as it is tall.
-	if cols > m.width-4 {
-		cols = (m.width - 4) / 4 * 4
-		rows = cols / 4
-	}
-	// Below twelve rows the three workers on the right run into each other
-	// and the mark reads as a blob, so the message is better off on its own.
-	if rows < 12 || cols < 48 {
+	mark := renderBrailleMark()
+	if m.height < 26 || blockWidth(mark) > m.width-4 {
 		return nil
 	}
-	return centerBlock(artLines(renderArt(m.look, cols, rows)), m.width)
+	return centerBlock(mark, m.width)
 }

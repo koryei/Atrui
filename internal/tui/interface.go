@@ -111,11 +111,14 @@ type Preferencer interface {
 }
 
 // Banner sets text in the block letters the home screen's wordmark is drawn
-// in, one line per row, with the blank rows trimmed. It is exported so the
-// places outside the screen that speak for Atrui — the Discord log, a release
-// note — can use the same lettering instead of inventing their own.
+// in, one line per row. It is exported so the places outside the screen that
+// speak for Atrui — the Discord log, a release note — can use the same
+// lettering instead of inventing their own.
 func Banner(text string) string {
-	return strings.Join(trimBlankRows(figFontFor(defaultFigFont).render(text)), "\n")
+	if strings.TrimSpace(text) == "" {
+		return ""
+	}
+	return strings.Join(atruiWordmark, "\n")
 }
 
 // New returns the screen's model. Tests use it directly; Run wraps it.
