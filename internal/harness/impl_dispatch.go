@@ -66,7 +66,10 @@ func validateRequest(req Request) error {
 		"work dir":  req.WorkDir,
 	}
 	if req.Agent == AgentGateway || req.Agent == AgentAnthropic {
-		required["api endpoint"], required["api key"], required["model"] = req.Endpoint, req.APIKey, req.Model
+		required["api endpoint"], required["model"] = req.Endpoint, req.Model
+		if req.Agent == AgentAnthropic || !isLoopbackEndpoint(req.Endpoint) {
+			required["api key"] = req.APIKey
+		}
 		if req.Meter == nil {
 			return errors.New("a meter is required, so that spending is always counted")
 		}

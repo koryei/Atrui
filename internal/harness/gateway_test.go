@@ -392,13 +392,13 @@ func TestGatewayRequestValidation(t *testing.T) {
 	api := newFakeAPI(t, answer("x"))
 	good, _ := gatewayRequest(t, api, &fakeMeter{})
 	bad := map[string]func(*Request){
-		"no meter":            func(r *Request) { r.Meter = nil },
-		"no key":              func(r *Request) { r.APIKey = "" },
-		"no endpoint":         func(r *Request) { r.Endpoint = "" },
-		"endpoint not http":   func(r *Request) { r.Endpoint = "file:///etc/passwd" },
-		"password in address": func(r *Request) { r.Endpoint = "https://user:pw@example.test/v1" },
-		"no model":            func(r *Request) { r.Model = "" },
-		"model with spaces":   func(r *Request) { r.Model = "a b" },
+		"no meter":              func(r *Request) { r.Meter = nil },
+		"no key on remote host": func(r *Request) { r.Endpoint = "https://api.example.test/v1"; r.APIKey = "" },
+		"no endpoint":           func(r *Request) { r.Endpoint = "" },
+		"endpoint not http":     func(r *Request) { r.Endpoint = "file:///etc/passwd" },
+		"password in address":   func(r *Request) { r.Endpoint = "https://user:pw@example.test/v1" },
+		"no model":              func(r *Request) { r.Model = "" },
+		"model with spaces":     func(r *Request) { r.Model = "a b" },
 	}
 	for name, mutate := range bad {
 		t.Run(name, func(t *testing.T) {
@@ -412,6 +412,20 @@ func TestGatewayRequestValidation(t *testing.T) {
 	// A gateway run needs no seat home, unlike the command-line agents.
 	if good.SeatHome != "" {
 		t.Fatal("test setup: the gateway request should have no seat home")
+	}
+}
+
+func TestGatewayOmitsAuthorizationHeaderWhenKeylessOnLoopback(t *testing.T) {
+	api := newFakeAPI(t, answer("Local model ready."))
+	req, _ := gatewayRequest(t, api, &fakeMeter{})
+	req.APIKey = ""
+
+	res := runGateway(t, req)
+	if !res.Success {
+		t.Fatalf("result = %+v", res)
+	}
+	if len(api.auth) != 1 || api.auth[0] != "" {
+		t.Errorf("Authorization header = %q, want empty", api.auth)
 	}
 }
 
