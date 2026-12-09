@@ -1,8 +1,8 @@
-// Package web serves the live dashboard on :28784: a single dark page, embedded
-// in the binary, that asks /api/status every couple of seconds. It shows the
-// goals people have set (threads), what the agents are doing in plain English,
-// the connected providers and what they cost, and the code each finished task
-// changed.
+// Package web serves the live dashboard on 127.0.0.1:28784: a single dark
+// page, embedded in the binary, that asks /api/status every couple of seconds.
+// It shows the goals people have set (threads), what the agents are doing in
+// plain English, the connected providers and what they cost, and the code each
+// finished task changed.
 //
 // Who may do what: the person at the machine (a request from the same
 // computer) is the owner. Anyone else needs an invite token. A viewer can only
@@ -28,8 +28,12 @@ import (
 // 3000, which Node, Rails and many other tools use, is deliberately avoided.
 const DefaultPort = "28784"
 
-// DefaultAddr is where the dashboard listens unless told otherwise.
-const DefaultAddr = ":" + DefaultPort
+// DefaultAddr is where the dashboard listens unless told otherwise. It is the
+// loopback address on purpose: the dashboard can submit goals, ship commits
+// and change the budget, so it must not answer to the whole coffee shop by
+// default. Reaching it from another computer is an explicit choice
+// (`--addr :28784`) and is then the owner's decision to protect.
+const DefaultAddr = "127.0.0.1:" + DefaultPort
 
 // FallbackPorts is how many ports after DefaultPort are tried when it is
 // taken, before the computer is asked for any free one.

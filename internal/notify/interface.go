@@ -85,6 +85,15 @@ type Config struct {
 	// ChatID is the Telegram chat to message. Discord does not need it (the
 	// webhook already knows its channel).
 	ChatID string
+	// AllowedUserIDs lists who may steer the swarm by replying: Discord author
+	// IDs or Telegram user IDs, as the platform prints them.
+	//
+	// An alert is answered with words that start and stop work ("cancel",
+	// "retry"), so a reply from the wrong person is a command from the wrong
+	// person. Leave this empty in a private chat with a bot, where the only
+	// person who can reply is the owner; set it in a group or a shared server,
+	// where anyone present could otherwise type "cancel" and be obeyed.
+	AllowedUserIDs []string
 	// Out is where the console provider prints. Defaults to standard error.
 	Out io.Writer
 

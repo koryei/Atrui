@@ -206,3 +206,61 @@ func TestASlowDaemonDoesNotHangTheScreen(t *testing.T) {
 		t.Errorf("the screen waited %v for a status", took)
 	}
 }
+
+// serveDaemonSockets starts the two sockets the daemon now listens on, wired
+// exactly as the fleet wires them: agent commands on one, screen operations on
+// the other. It returns both paths.
+func serveDaemonSockets(t *testing.T) (agentSock, controlSock string) {
+	t.Helper()
+	d := newDaemon(nil)
+	agentSock = shortSocketPath(t)
+	controlSock = filepath.Join(filepath.Dir(agentSock), "control.sock")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	for _, pair := range []struct {
+		path    string
+		connect func(bus.Server)
+	}{
+		{agentSock, d.register},
+		{controlSock, d.registerScreen},
+	} {
+		srv, err := bus.Listen(pair.path)
+		if err != nil {
+			t.Fatalf("listen on %s: %v", pair.path, err)
+		}
+		pair.connect(srv)
+		go srv.Serve(ctx)
+		t.Cleanup(func() { srv.Close() })
+	}
+	return agentSock, controlSock
+}
+
+// An agent or a test can reach the agent socket, so the owner-only operations
+// must not be answered there. The screen socket is the only one that knows
+// screen.submit exists.
+func TestTheAgentSocketRefusesScreenSubmit(t *testing.T) {
+	agentSock, controlSock := serveDaemonSockets(t)
+	req := bus.Request{Op: opSubmit, Params: map[string]string{"line": "ship it"}}
+
+	refused, err := bus.Call(context.Background(), agentSock, req)
+	if err != nil {
+		t.Fatalf("call the agent socket: %v", err)
+	}
+	if refused.OK {
+		t.Fatal("the agent socket answered screen.submit, so an agent could submit work")
+	}
+	if !strings.Contains(refused.Error, bus.ErrUnknownOp.Error()) {
+		t.Fatalf("agent socket said %q, want an unknown-operation refusal", refused.Error)
+	}
+
+	// The control socket has the handler. This daemon has no fleet, so the
+	// handler reports that: reaching it at all is the point of the check.
+	answered, err := bus.Call(context.Background(), controlSock, req)
+	if err != nil {
+		t.Fatalf("call the control socket: %v", err)
+	}
+	if strings.Contains(answered.Error, bus.ErrUnknownOp.Error()) {
+		t.Fatalf("the control socket refused screen.submit: %q", answered.Error)
+	}
+}

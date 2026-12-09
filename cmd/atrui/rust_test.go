@@ -71,7 +71,7 @@ func TestAPersonsQuickCommandCanNameTheCrate(t *testing.T) {
 		t.Errorf("with no crate the full check is kept, got %q", got)
 	}
 	write(t, dir, ".atrui/quick-cmd", "cargo test {pkg} # {files}\n")
-	if got := quickCheckFor(dir, []string{"crates/ui/src/lib.rs"}); got != "cargo test shapes_ui # crates/ui/src/lib.rs" {
+	if got := quickCheckFor(dir, []string{"crates/ui/src/lib.rs"}); got != "cargo test shapes_ui # 'crates/ui/src/lib.rs'" {
 		t.Errorf("bare placeholders: %q", got)
 	}
 }

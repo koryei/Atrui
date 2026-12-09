@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"strings"
@@ -23,6 +24,26 @@ func guardAction(w http.ResponseWriter, r *http.Request, has bool) bool {
 		return false
 	case !roleOf(r.Context()).canSubmit():
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "your invite lets you look, not change the work"})
+		return false
+	case !sameOriginJSON(r):
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "this request did not come from the dashboard"})
+		return false
+	}
+	return true
+}
+
+// guardOwner is guardAction for the actions that belong to the owner alone:
+// the budget, rolling back, shipping and recovering a goal whose project is
+// failing. A collaborator may add work; undoing the owner's commits, pushing to
+// the owner's branch and changing what the owner may spend are not theirs to
+// decide, and an invite that leaked would otherwise hand them over.
+func guardOwner(w http.ResponseWriter, r *http.Request, has bool) bool {
+	switch {
+	case !has:
+		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "this dashboard cannot do that"})
+		return false
+	case !roleOf(r.Context()).isOwner():
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "only the owner can do that"})
 		return false
 	case !sameOriginJSON(r):
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "this request did not come from the dashboard"})
@@ -162,7 +183,7 @@ var recoverChoices = map[string]bool{"fix": true, "build": true}
 
 // recoverGoal carries out POST /api/goals/{id}/recover.
 func recoverGoal(w http.ResponseWriter, r *http.Request, c Controller) {
-	if !guardAction(w, r, c != nil) {
+	if !guardOwner(w, r, c != nil) {
 		return
 	}
 	var body struct {
@@ -181,9 +202,15 @@ func recoverGoal(w http.ResponseWriter, r *http.Request, c Controller) {
 	writeActionResult(w, message, err)
 }
 
+// maxDailyBudgetUSD is the largest daily budget a project may be given through
+// the dashboard. The biggest real budget is a few tens of dollars a day, so a
+// figure past this is a slipped keystroke ("50" typed as "500" or "5000") and
+// is caught before it can be spent.
+const maxDailyBudgetUSD = 1000
+
 // setBudget carries out POST /api/budget: a project's daily limit, in dollars.
 func setBudget(w http.ResponseWriter, r *http.Request, c Controller) {
-	if !guardAction(w, r, c != nil) {
+	if !guardOwner(w, r, c != nil) {
 		return
 	}
 	var body struct {
@@ -204,6 +231,11 @@ func setBudget(w http.ResponseWriter, r *http.Request, c Controller) {
 		return
 	case *body.USD < 0:
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "a daily budget cannot be negative"})
+		return
+	case *body.USD > maxDailyBudgetUSD:
+		writeJSON(w, http.StatusBadRequest, map[string]string{
+			"error": fmt.Sprintf("a daily budget above $%d is almost certainly a typo; lower it and try again", maxDailyBudgetUSD),
+		})
 		return
 	}
 	message, err := c.SetBudget(r.Context(), project, *body.USD, byLine(r.Context()))

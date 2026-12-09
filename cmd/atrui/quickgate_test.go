@@ -79,7 +79,7 @@ func TestAPersonsQuickCommandWinsAndMayNameTheFiles(t *testing.T) {
 	if !quickGateOn(dir) {
 		t.Error("a project with a quick command of its own should be quick-gated at any size")
 	}
-	if got := quickCheckFor(dir, []string{"src/a.ts", "src/b.ts"}); got != "pnpm exec vitest related --run src/a.ts src/b.ts" {
+	if got := quickCheckFor(dir, []string{"src/a.ts", "src/b.ts"}); got != "pnpm exec vitest related --run 'src/a.ts' 'src/b.ts'" {
 		t.Errorf("got %q", got)
 	}
 }
@@ -108,5 +108,41 @@ func TestANodeProjectWithoutAQuickCommandIsNotQuickGated(t *testing.T) {
 	}
 	if quickGateOn(dir) {
 		t.Error("Atrui cannot know which Node tests are near a file, so it must not guess")
+	}
+}
+
+func TestQuickGateAndSplitFilesRejectShellMetacharacters(t *testing.T) {
+	bad := [][]string{
+		{"pkg/$(id).go"},
+		{"pkg/`id`.go"},
+		{"pkg/a\nb.go"},
+		{"pkg/a\rb.go"},
+		{"pkg/a(b).go"},
+		{"pkg/a\\b.go"},
+		{"pkg/a#b.go"},
+		{"-rf"},
+		{"pkg/../other.go"},
+	}
+
+	goDir := goProjectWithTests(t, 1)
+	for _, scope := range bad {
+		if got := quickCheckFor(goDir, scope); got != "" {
+			t.Errorf("go quickCheckFor(%v) = %q, want empty", scope, got)
+		}
+	}
+
+	nodeDir := t.TempDir()
+	write(t, nodeDir, "package.json", `{"scripts":{"test":"vitest run"}}`)
+	write(t, nodeDir, ".atrui/quick-cmd", "pnpm exec vitest related --run {files}\n")
+	for _, scope := range bad {
+		if got := quickCheckFor(nodeDir, scope); got != "" {
+			t.Errorf("custom quickCheckFor(%v) = %q, want empty", scope, got)
+		}
+	}
+
+	for _, scope := range bad {
+		if got := splitFiles("src/ok.go, " + scope[0]); len(got) != 0 {
+			t.Errorf("splitFiles(%q) = %v, want nil", scope[0], got)
+		}
 	}
 }

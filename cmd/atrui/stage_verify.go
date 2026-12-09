@@ -186,7 +186,7 @@ func (o *orchestrator) verifyCheckout(ctx context.Context, sha string) (string, 
 func runShellIn(ctx context.Context, dir, command string) (string, error) {
 	cmd := exec.CommandContext(ctx, shellName(), shellArgs(command)...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+	cmd.Env = scrubbedEnv("CGO_ENABLED=0")
 	cmd.WaitDelay = 3 * time.Second
 	out, err := cmd.CombinedOutput()
 	if err != nil {

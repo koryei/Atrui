@@ -379,6 +379,9 @@ func serveLogin(w http.ResponseWriter, r *http.Request, p *Passcode, tries *atte
 	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookie, Value: token, Path: "/", HttpOnly: true,
 		SameSite: http.SameSiteStrictMode, Expires: expiry, MaxAge: int(sessionDuration.Seconds()),
+		// A session that arrives through the relay travels over HTTPS, so the
+		// browser must never send it anywhere unencrypted either.
+		Secure: secureRequest(r),
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "role": string(roleOwner)})
 }
@@ -392,6 +395,9 @@ func serveLogout(w http.ResponseWriter, r *http.Request) {
 		http.SetCookie(w, &http.Cookie{
 			Name: name, Value: "", Path: "/", HttpOnly: true,
 			SameSite: http.SameSiteStrictMode, MaxAge: -1,
+			// The clearing cookie must carry the same attributes as the one it
+			// replaces, or a browser that stored a Secure cookie keeps it.
+			Secure: secureRequest(r),
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -446,18 +452,24 @@ func (a *attempts) Allow(key string) (bool, time.Duration) {
 		rec = &attemptRecord{}
 		a.byIP[key] = rec
 	}
+	// An address that has been quiet for a whole hour starts again. This is the
+	// only way a failure count is forgiven without a right code: a lock that
+	// merely ran out must not restart the count, or the doubling would never
+	// happen and one address could try five codes a minute forever.
+	if !rec.seen.IsZero() && now.Sub(rec.seen) > attemptsForget {
+		rec.failures, rec.lockedUntil = 0, time.Time{}
+	}
 	rec.seen = now
 	if left := rec.lockedUntil.Sub(now); left > 0 {
 		return false, left.Round(time.Second)
 	}
-	if !rec.lockedUntil.IsZero() {
-		// The lock is over, so the count starts again: otherwise one more
-		// wrong code would keep the address locked for an hour at a time for
-		// good (which anyone sharing an address could do on purpose).
-		rec.failures = 0
+	// The lock has run out, so one more try is allowed. The failure count
+	// stays, so a wrong code here doubles the wait instead of starting over.
+	justUnlocked := !rec.lockedUntil.IsZero()
+	if justUnlocked {
 		rec.lockedUntil = time.Time{}
 	}
-	if rec.failures+rec.pending >= attemptsFree {
+	if !justUnlocked && rec.failures+rec.pending >= attemptsFree {
 		// Every free try is spent or still in flight.
 		return false, time.Second
 	}
@@ -522,9 +534,44 @@ func (a *attempts) prune(now time.Time) {
 	}
 }
 
-// clientIP is the address a request came from. Forwarding headers are ignored
-// on purpose: they are written by the caller, so trusting them would let a
-// guesser pick a fresh identity for every try.
+// clientIP is the address a request came from, taken from the connection
+// itself. Forwarding headers are ignored here on purpose: they are written by
+// the caller, so trusting them would let a guesser pick a fresh identity for
+// every try. The one exception is the relay on this computer, handled in
+// clientKey.
+// relayVisitor returns the visitor the relay wrote into X-Forwarded-For, when
+// the request came from the relay running on this computer. A request from
+// anywhere else is not believed: it writes its own headers, and its own address
+// is what counts for it. Only a local process can connect over loopback, and a
+// local process is already the owner, so reading the header here gives away
+// nothing that was not already possible.
+func relayVisitor(r *http.Request) string {
+	peer, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return ""
+	}
+	ip := net.ParseIP(peer)
+	if ip == nil || !ip.IsLoopback() {
+		return ""
+	}
+	// A forwarding chain reads "visitor, proxy1, proxy2": the left-hand entry
+	// is the visitor the relay itself saw.
+	first, _, _ := strings.Cut(r.Header.Get("X-Forwarded-For"), ",")
+	first = strings.TrimSpace(first)
+	if net.ParseIP(first) == nil {
+		return ""
+	}
+	return first
+}
+
+// secureRequest says whether the browser reached the dashboard over HTTPS.
+// A direct connection is plain HTTP on this computer. Through the relay the
+// browser's side is TLS while the tunnel talks plain HTTP to the dashboard, so
+// the relay says so in X-Forwarded-Proto.
+func secureRequest(r *http.Request) bool {
+	return strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+}
+
 func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -536,8 +583,17 @@ func clientIP(r *http.Request) string {
 // clientKey is what a guess is counted against. One IPv6 host can pick a fresh
 // address out of its /64 for every try, so the whole /64 shares one record; an
 // IPv4 address is its own.
+//
+// Through the relay every visitor reaches the dashboard on the relay's own
+// loopback connection, so counting by the socket would let one guesser lock out
+// everyone else using that relay. The relay strips whatever the browser sent
+// and writes down the visitor it saw, so for a loopback connection that header
+// names the visitor, and is what gets counted.
 func clientKey(r *http.Request) string {
 	host := clientIP(r)
+	if visitor := relayVisitor(r); visitor != "" {
+		host = visitor
+	}
 	ip := net.ParseIP(host)
 	if ip == nil || ip.To4() != nil {
 		return host

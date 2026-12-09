@@ -389,3 +389,42 @@ func TestSayRefusesAModeItCannotHonour(t *testing.T) {
 		t.Errorf("status %d, want 400 and nothing done", resp.StatusCode)
 	}
 }
+
+// A collaborator may add goals, but the owner's daily budget and the way out of
+// a project that fails its own tests are the owner's decisions.
+func TestACollaboratorCannotChangeTheBudgetOrRecover(t *testing.T) {
+	c := &stubController{}
+	base := startControlServer(t, c, Options{Access: tokens{"collab-token": "collaborator"}})
+
+	budget, _ := do(t, "POST", base+"/api/budget", "collab-token", `{"project":"shop","usd":18}`, true, nil)
+	recover, _ := do(t, "POST", base+"/api/goals/g-1/recover", "collab-token", `{"choice":"fix"}`, true, nil)
+	for name, resp := range map[string]*http.Response{"budget": budget, "recover": recover} {
+		if resp.StatusCode != http.StatusForbidden {
+			t.Errorf("a collaborator's %s got %d, want 403", name, resp.StatusCode)
+		}
+	}
+	if len(c.budgets) != 0 || len(c.recovered) != 0 {
+		t.Errorf("owner-only actions reached the controller: budgets %v, recovered %v", c.budgets, c.recovered)
+	}
+}
+
+// A budget is a few tens of dollars a day. Anything past the cap is a slipped
+// keystroke, and catching it here is cheaper than discovering it after a night
+// of running.
+func TestBudgetRefusesAnAmountThatMustBeATypo(t *testing.T) {
+	c := &stubController{}
+	base := startControlServer(t, c, Options{})
+
+	resp, body := do(t, "POST", base+"/api/budget", "", `{"project":"shop","usd":5000}`, false, nil)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "typo") {
+		t.Errorf("a $5000 budget: %d %q, want 400 naming the typo", resp.StatusCode, body)
+	}
+	if len(c.budgets) != 0 {
+		t.Errorf("the rejected budget reached the controller: %v", c.budgets)
+	}
+
+	atCap, _ := do(t, "POST", base+"/api/budget", "", `{"project":"shop","usd":1000}`, false, nil)
+	if atCap.StatusCode != http.StatusOK {
+		t.Errorf("a budget at the cap: %d, want 200", atCap.StatusCode)
+	}
+}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/koryei/atrui/internal/blackboard"
 	"github.com/koryei/atrui/internal/bus"
+	"github.com/koryei/atrui/internal/harness"
 	"github.com/koryei/atrui/internal/notify"
 )
 
@@ -60,6 +61,12 @@ func (o *orchestrator) askHumanAboutFailure(t blackboard.Ticket, attempts int, l
 func (o *orchestrator) alertBlocked(t blackboard.Ticket, message string) {
 	ctx, cancel := context.WithTimeout(context.Background(), alertTimeout)
 	defer cancel()
+
+	// A failed run's error text is written by a provider, a shell or a proxy,
+	// and any of them can quote a token back at us. This message is about to be
+	// posted in a chat channel and kept there, so values that look like secrets
+	// are hidden first — the same shapes that are hidden from an agent.
+	message = harness.ScrubSecrets(message)
 
 	alertID, err := o.notifier.AlertHuman(ctx, notify.Alert{Kind: notify.KindTicketFailed, TicketID: t.ID, Message: message})
 	if err != nil {

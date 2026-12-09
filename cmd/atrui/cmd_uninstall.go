@@ -70,6 +70,15 @@ func runUninstall(args []string, stdout, stderr io.Writer) error {
 			fmt.Fprintln(stdout, "Nothing was removed.")
 			return nil
 		}
+		// The folder is checked again now that the person has answered. They
+		// may have been asked a while ago, and something could have been
+		// unpacked or cloned into it while the question was on screen; removing
+		// it then would take more than Atrui's own settings.
+		if *purge {
+			if err := checkPurgeable(home); err != nil {
+				return fmt.Errorf("nothing was removed: %w", err)
+			}
+		}
 	}
 
 	// On Unix the program can be removed while it is running; the file goes

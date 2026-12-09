@@ -25,7 +25,12 @@ const (
 // terminal or a killed tmux session.
 func openRunLog(dir string) (*os.File, string, error) {
 	folder := filepath.Join(dir, stateDirName)
-	if err := os.MkdirAll(folder, 0o755); err != nil {
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		return nil, "", err
+	}
+	// MkdirAll leaves an existing folder's mode alone, and older Atrui versions
+	// made .atrui world-readable, so tighten it every time.
+	if err := os.Chmod(folder, 0o700); err != nil {
 		return nil, "", err
 	}
 	path := filepath.Join(folder, runLogName)

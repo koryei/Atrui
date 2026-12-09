@@ -91,7 +91,7 @@ func (s *server) handleRedeem(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, errBadCode.Error(), http.StatusNotFound)
 		return
 	}
-	room, token, err := s.codes.redeem(code, visitorOf(r))
+	room, token, err := s.codes.redeem(code, s.visitorOf(r))
 	switch {
 	case errors.Is(err, errTooManyTry):
 		w.Header().Set("Retry-After", "60")
@@ -104,12 +104,21 @@ func (s *server) handleRedeem(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// visitorOf names who is asking, for the limit on wrong codes. Behind a proxy
-// the real address is the last one it added.
-func visitorOf(r *http.Request) string {
-	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
-		parts := strings.Split(fwd, ",")
-		return strings.TrimSpace(parts[len(parts)-1])
+// visitorOf names who is asking, for the limit on wrong codes.
+//
+// X-Forwarded-For is only believed on a relay that was told it sits behind a
+// proxy the owner controls: on a relay reached directly, that header is just
+// something the caller typed, and honouring it would let one guesser appear as
+// a new visitor for every try. Behind a real proxy the last entry is the one
+// the proxy itself added.
+func (s *server) visitorOf(r *http.Request) string {
+	if s.opts.TrustProxy {
+		if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
+			parts := strings.Split(fwd, ",")
+			if last := strings.TrimSpace(parts[len(parts)-1]); last != "" {
+				return last
+			}
+		}
 	}
 	return hostOnly(r.RemoteAddr)
 }

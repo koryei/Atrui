@@ -33,7 +33,9 @@ func buildCodexInvocation(bin string, req Request) invocation {
 	if req.Reasoning != "" {
 		args = append(args, "-c", `model_reasoning_effort="`+req.Reasoning+`"`)
 	}
-	args = append(args, req.Prompt) // the prompt is always last
+	// The prompt is always last and always after "--": a prompt that begins
+	// with a dash is then read as text, never as one more option.
+	args = append(args, "--", req.Prompt)
 
 	return invocation{
 		Name: bin,

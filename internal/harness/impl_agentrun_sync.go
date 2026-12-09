@@ -392,22 +392,35 @@ func fetchOne(ctx context.Context, c *arClient, runID string, toolbox *toolbox, 
 	if err != nil {
 		return false, fmt.Errorf("refusing %s: %w", rel, err)
 	}
+	if protectedPath(clean) {
+		return false, fmt.Errorf("refusing %s: path is off limits", clean)
+	}
 	data, err := c.readRunFile(ctx, runID, remote, maxFetchBytes)
 	if err != nil {
 		return false, fmt.Errorf("fetch %s: %w", remote, err)
 	}
 	data = restore(data, marks)
-	existing, readErr := os.ReadFile(abs)
+	root, err := os.OpenRoot(toolbox.root)
+	if err != nil {
+		return false, fmt.Errorf("open worktree root: %w", err)
+	}
+	defer root.Close()
+	existing, readErr := root.ReadFile(clean)
 	if readErr == nil && bytes.Equal(existing, data) {
 		return false, nil
 	}
-	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-		return false, fmt.Errorf("create the folder for %s: %w", clean, err)
+	if dir := path.Dir(clean); dir != "." {
+		if err := root.MkdirAll(dir, 0o755); err != nil {
+			return false, fmt.Errorf("create the folder for %s: %w", clean, err)
+		}
 	}
 	if err := toolbox.insideRoot(abs); err != nil { // the new folder could itself be a link
 		return false, fmt.Errorf("refusing %s: %w", clean, err)
 	}
-	if err := os.WriteFile(abs, data, 0o644); err != nil {
+	if info, lerr := root.Lstat(clean); lerr == nil && info.Mode()&os.ModeSymlink != 0 {
+		return false, fmt.Errorf("refusing %s: symlink write is not allowed", clean)
+	}
+	if err := root.WriteFile(clean, data, 0o644); err != nil {
 		return false, fmt.Errorf("write %s: %w", clean, err)
 	}
 	added, removed := lineChange(existing, data)

@@ -35,11 +35,24 @@ func looksLikeRepoURL(s string) bool {
 }
 
 // repoName is the folder name a repository should get: the last part of its
-// address, without the ".git" suffix.
+// address, without the ".git" suffix. It returns "" for a name that is not a
+// folder name at all, such as "." or "..", which would otherwise clone a project
+// over the folder that holds it.
 func repoName(url string) string {
 	trimmed := strings.TrimSuffix(strings.TrimRight(url, "/"), ".git")
 	if i := strings.LastIndexAny(trimmed, "/:"); i >= 0 {
 		trimmed = trimmed[i+1:]
+	}
+	switch trimmed {
+	case "", ".", "..", "~":
+		return ""
+	}
+	// A name that still holds a separator would put the clone outside the
+	// folder meant for it. Windows also refuses a few characters outright, and
+	// a space or a dot at the end of a name is a mistake everywhere.
+	if strings.ContainsAny(trimmed, "/\\\x00") || strings.HasPrefix(trimmed, ".") ||
+		strings.TrimSuffix(trimmed, ".") != trimmed || strings.HasPrefix(trimmed, " ") {
+		return ""
 	}
 	return trimmed
 }
@@ -93,13 +106,27 @@ func resolveProjectPath(ctx context.Context, typed string) (dir, note string, er
 		return "", "", fmt.Errorf("cannot make %s: %w", filepath.Dir(dir), err)
 	}
 
-	cmd := exec.CommandContext(ctx, "git", "clone", "--depth", "1", cloneURL(typed), dir)
+	cmd := exec.CommandContext(ctx, "git", cloneArgs(typed, dir)...)
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", "", fmt.Errorf("could not clone %s: %s", typed, lastOutputLine(string(out)))
 	}
 	return dir, "Cloned into " + dir + ".", nil
+}
+
+// cloneArgs is the git command line for making a project's copy. A repository
+// brings its own settings along with its code, so the clone is made to trust
+// none of them: no hooks run (core.hooksPath), and no local file paths, file://
+// submodules or other transport helpers are used (protocol.file.allow=never).
+// The "--" keeps an address that happens to start with a dash from being read as
+// one more option.
+func cloneArgs(typed, dir string) []string {
+	return []string{
+		"-c", "protocol.file.allow=never",
+		"-c", "core.hooksPath=/dev/null",
+		"clone", "--depth", "1", "--", cloneURL(typed), dir,
+	}
 }
 
 // expandHome turns a leading "~" into the home folder, so "~/code/remy" works

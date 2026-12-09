@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+
+	"github.com/koryei/atrui/internal/sandbox"
 )
 
 // git runs one git command inside dir and returns its standard output exactly
@@ -18,8 +20,9 @@ import (
 // (The sandbox package has a similar helper. The two packages are deliberately
 // independent black boxes, so a few lines are repeated instead of shared.)
 func git(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
-	cmd.Env = append(cmd.Environ(), "GIT_TERMINAL_PROMPT=0")
+	fullArgs := append([]string{"-C", dir, "-c", "core.hooksPath=/dev/null"}, args...)
+	cmd := exec.CommandContext(ctx, "git", fullArgs...)
+	cmd.Env = sandbox.ScrubbedEnv("GIT_TERMINAL_PROMPT=0")
 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

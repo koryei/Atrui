@@ -107,3 +107,11 @@ var (
 	ErrEnvExists     = errors.New("environment already exists for this ticket")
 	ErrInvalidSpec   = errors.New("invalid environment spec")
 )
+
+// MarkSensitiveEnv records environment variable names (such as keys loaded from
+// .env) that ScrubbedEnv strips from child subprocesses.
+func MarkSensitiveEnv(names ...string) { markSensitiveEnv(names...) }
+
+// ScrubbedEnv returns os.Environ() with API keys, webhook URLs, relay secrets,
+// and any variables marked via MarkSensitiveEnv removed, followed by extra.
+func ScrubbedEnv(extra ...string) []string { return scrubbedEnv(extra...) }

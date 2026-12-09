@@ -1,8 +1,13 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,16 +30,173 @@ func projectCheck(dir string) string {
 // the project's .atrui folder. It wins over what Atrui works out by itself, for
 // projects whose full test run cannot pass on this computer (a test that needs
 // a screen or a browser, say) or is far too slow to run for every task.
+//
+// The file is a command, so where it came from matters: a project cloned from
+// somewhere can carry its own .atrui/test-cmd, and running that would let a
+// repository run a program of its choosing on this computer. See
+// trustedProjectCommand for the rule that decides.
 const testCmdFile = "test-cmd"
 
 // customCheck reads the person's own test command, or "" when there is none.
 func customCheck(dir string) string {
-	data, err := os.ReadFile(filepath.Join(dir, stateDirName, testCmdFile))
+	command, _ := trustedProjectCommand(dir, testCmdFile)
+	return command
+}
+
+// customCheckRefusal says, in one sentence, why a project's own test command was
+// not used, or "" when nothing was refused. It is shown when a goal starts, so
+// a person whose command came with the repository is told why Atrui is using its
+// own instead of being left to wonder.
+func customCheckRefusal(dir string) string {
+	_, refused := trustedProjectCommand(dir, testCmdFile)
+	return refused
+}
+
+// trustedProjectCommand reads a one-line command a person saved in the project's
+// .atrui folder, but only when the person is the source of it. A file that git
+// tracks came with the code: it is used only when this person approved exactly
+// that command for this project, which is remembered in Atrui's own settings
+// folder as the command's hash. Anything else is refused, with a sentence saying
+// so, and Atrui falls back to the check it works out for itself.
+func trustedProjectCommand(dir, name string) (command, refused string) {
+	path := filepath.Join(dir, stateDirName, name)
+	command = readOneLine(path)
+	if command == "" {
+		return "", ""
+	}
+	if !gitTracks(dir, path) {
+		return command, "" // made here, by the person or by Atrui for them
+	}
+	if commandApproved(dir, command) {
+		return command, ""
+	}
+	return "", fmt.Sprintf("The %s/%s that came with this repository was not run, because it names a command of its own. Save the command again in this project to approve it.", stateDirName, name)
+}
+
+// gitTracks reports whether git would put path back when the repository is
+// cloned, which is exactly what tells a file that came with the code apart from
+// one this person made on this computer.
+func gitTracks(dir, path string) bool {
+	rel, err := filepath.Rel(dir, path)
+	if err != nil {
+		return false
+	}
+	cmd := exec.Command("git", "-C", dir, "ls-files", "--error-unmatch", "--", rel)
+	// The answer is only the exit code, and nothing outside git needs to be
+	// inherited to ask the question.
+	cmd.Env = scrubbedEnv()
+	cmd.Stdout, cmd.Stderr = io.Discard, io.Discard
+	return cmd.Run() == nil
+}
+
+// approvedChecksPath is where Atrui remembers which project commands the person
+// approved. It sits in Atrui's own folder, never in a project, so a repository
+// can never bring its own approval along with a command it ships.
+func approvedChecksPath() string {
+	home, err := atruiHome()
 	if err != nil {
 		return ""
 	}
-	line, _, _ := strings.Cut(strings.TrimSpace(string(data)), "\n")
-	return strings.TrimSpace(line)
+	return filepath.Join(home, "approved-checks.json")
+}
+
+// approvedChecks is the remembered answer to "did this person approve this
+// command for this project?", as a hash per project. Only the hash is kept, so
+// the file cannot be used to read a command back out.
+type approvedChecks struct {
+	Projects map[string]string `json:"projects"`
+}
+
+// commandHash is how an approved command is remembered.
+func commandHash(command string) string {
+	sum := sha256.Sum256([]byte(strings.TrimSpace(command)))
+	return hex.EncodeToString(sum[:])
+}
+
+// projectKey is a project's own path with symlinks resolved, so the same project
+// is never remembered under two names.
+func projectKey(dir string) string {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return ""
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		return real
+	}
+	return abs
+}
+
+// commandApproved reports whether this person approved this exact command for
+// this project.
+func commandApproved(dir, command string) bool {
+	path, key := approvedChecksPath(), projectKey(dir)
+	if path == "" || key == "" {
+		return false
+	}
+	checks, err := readApprovedChecks(path)
+	if err != nil {
+		return false
+	}
+	return checks.Projects[key] == commandHash(command)
+}
+
+// approveProjectCommand remembers that the person chose this command for this
+// project. It is called when Atrui itself saves a command the person asked for,
+// which is the moment they approved it.
+func approveProjectCommand(dir, command string) error {
+	path, key := approvedChecksPath(), projectKey(dir)
+	if command == "" || path == "" || key == "" {
+		return nil
+	}
+	checks, err := readApprovedChecks(path)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", path, err)
+	}
+	if checks.Projects == nil {
+		checks.Projects = map[string]string{}
+	}
+	checks.Projects[key] = commandHash(command)
+	data, err := json.MarshalIndent(checks, "", "  ")
+	if err != nil {
+		return err
+	}
+	// The file is written beside where it belongs and renamed, so a crash never
+	// leaves half an approvals list. It and its folder are for this person's
+	// eyes only, like the rest of Atrui's settings.
+	folder := filepath.Dir(path)
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		return err
+	}
+	if err := os.Chmod(folder, 0o700); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// readApprovedChecks reads the approvals file. A missing file is no approvals,
+// and a damaged one is treated the same way: the cost is one command that has to
+// be approved again, never a program that refuses to run.
+func readApprovedChecks(path string) (approvedChecks, error) {
+	var checks approvedChecks
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return checks, nil
+	}
+	if err != nil {
+		return checks, err
+	}
+	if err := json.Unmarshal(data, &checks); err != nil {
+		return approvedChecks{}, nil
+	}
+	return checks, nil
 }
 
 // detectedCheck is the test command worked out from the project's own files.

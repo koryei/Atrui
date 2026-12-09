@@ -3,6 +3,9 @@ package blackboard
 import (
 	"context"
 	"fmt"
+	"os"
+	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -40,6 +43,14 @@ func (s *store) commitTicketWork(ctx context.Context, t Ticket, req MergeRequest
 	if len(changed) == 0 {
 		// Matches both ErrNothingToCommit and ErrUnresolvedBlocker.
 		return fmt.Errorf("%w: %w", ErrUnresolvedBlocker, ErrNothingToCommit)
+	}
+	if protected := protectedCommitPaths(changed); len(protected) > 0 {
+		return &ScopeViolationError{Paths: protected}
+	}
+	if badLinks, err := outOfTreeSymlinks(ctx, req.WorktreePath, target, changed); err != nil {
+		return err
+	} else if len(badLinks) > 0 {
+		return &ScopeViolationError{Paths: badLinks}
 	}
 	if outside := outsideScope(changed, t.FileScope); len(outside) > 0 {
 		return &ScopeViolationError{Paths: outside}
@@ -112,4 +123,97 @@ func outsideScope(paths, scope []string) []string {
 		}
 	}
 	return outside
+}
+
+// protectedCommitPaths rejects changes to git metadata, Atrui state, or .env*
+// files regardless of the ticket's FileScope.
+func protectedCommitPaths(paths []string) []string {
+	var bad []string
+	for _, p := range paths {
+		if isProtectedCommitPath(p) {
+			bad = append(bad, p)
+		}
+	}
+	return bad
+}
+
+func isProtectedCommitPath(p string) bool {
+	for _, seg := range strings.Split(filepath.ToSlash(p), "/") {
+		lower := strings.ToLower(seg)
+		if lower == ".git" || lower == ".atrui" || lower == ".gitmodules" || strings.HasPrefix(lower, ".env") {
+			return true
+		}
+	}
+	return false
+}
+
+// outOfTreeSymlinks detects any changed path that is a symlink (mode 120000)
+// pointing outside the worktree, using an absolute target, or dangling.
+func outOfTreeSymlinks(ctx context.Context, worktree, target string, changed []string) ([]string, error) {
+	realRoot, err := filepath.EvalSymlinks(worktree)
+	if err != nil {
+		return nil, fmt.Errorf("resolve worktree root: %w", err)
+	}
+	committedLinks, err := committedSymlinkModes(ctx, worktree, target)
+	if err != nil {
+		return nil, err
+	}
+	var bad []string
+	for _, p := range changed {
+		slash := filepath.ToSlash(p)
+		abs := filepath.Join(worktree, filepath.FromSlash(slash))
+		info, lerr := os.Lstat(abs)
+		if lerr == nil && info.Mode()&os.ModeSymlink != 0 {
+			linkTarget, rerr := os.Readlink(abs)
+			if rerr != nil || !symlinkStaysInside(realRoot, worktree, slash, linkTarget) {
+				bad = append(bad, p)
+				continue
+			}
+		}
+		if sha, ok := committedLinks[slash]; ok {
+			linkTarget, cerr := git(ctx, worktree, "cat-file", "-p", sha)
+			if cerr != nil || !symlinkStaysInside(realRoot, worktree, slash, strings.TrimSpace(linkTarget)) {
+				bad = append(bad, p)
+			}
+		}
+	}
+	return bad, nil
+}
+
+func symlinkStaysInside(realRoot, worktree, relPath, linkTarget string) bool {
+	if linkTarget == "" || filepath.IsAbs(linkTarget) || strings.HasPrefix(filepath.ToSlash(linkTarget), "/") {
+		return false
+	}
+	cleaned := path.Clean(path.Join(path.Dir(relPath), filepath.ToSlash(linkTarget)))
+	if cleaned == ".." || strings.HasPrefix(cleaned, "../") {
+		return false
+	}
+	real, err := filepath.EvalSymlinks(filepath.Join(worktree, filepath.FromSlash(relPath)))
+	if err != nil {
+		return false
+	}
+	return real == realRoot || strings.HasPrefix(real, realRoot+string(filepath.Separator))
+}
+
+func committedSymlinkModes(ctx context.Context, worktree, target string) (map[string]string, error) {
+	out, err := git(ctx, worktree, "diff", "--raw", "-z", "--no-renames", target+"...HEAD")
+	if err != nil {
+		return nil, err
+	}
+	links := map[string]string{}
+	parts := strings.Split(out, "\x00")
+	for i := 0; i+1 < len(parts); i += 2 {
+		meta := strings.TrimPrefix(parts[i], ":")
+		filePath := parts[i+1]
+		fields := strings.Fields(meta)
+		if len(fields) < 5 {
+			continue
+		}
+		newMode := fields[1]
+		newSHA := fields[3]
+		if newMode == "120000" && filePath != "" {
+			links[filepath.ToSlash(filePath)] = newSHA
+		}
+	}
+	return links, nil
 }

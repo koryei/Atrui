@@ -276,3 +276,45 @@ func TestParseStatusZ(t *testing.T) {
 		t.Errorf("parseStatusZ = %q, want %q", got, want)
 	}
 }
+
+func TestOpenRejectsUnsafeFileScopeEntries(t *testing.T) {
+	bad := []string{
+		"../secret.go",
+		"a/../b.go",
+		".",
+		"./a.go",
+		"/etc/passwd",
+		"-rf",
+		"a//b.go",
+		"a b.go",
+		"$(id).go",
+		"`id`.go",
+		"a;rm -rf /",
+		"a\nb.go",
+		"a\rb.go",
+		"a\\b.go",
+		"a(b).go",
+		"a#b.go",
+		"a'b.go",
+	}
+	for _, entry := range bad {
+		if ValidScopePath(entry) {
+			t.Errorf("ValidScopePath(%q) = true, want false", entry)
+		}
+		line := fmt.Sprintf(`{"id":"A","title":"t","role":"dev","file_scope":[%q]}`, entry)
+		path := filepath.Join(t.TempDir(), "TASKS.jsonl")
+		if err := os.WriteFile(path, []byte(line+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Open(path); !errors.Is(err, ErrInvalidFileScope) {
+			t.Errorf("Open(%q) err = %v, want ErrInvalidFileScope", entry, err)
+		}
+	}
+
+	good := []string{"README.md", "internal/pool/", "src/routes/@user/+page.svelte", ".env.example", "a-b_c.go"}
+	for _, entry := range good {
+		if !ValidScopePath(entry) {
+			t.Errorf("ValidScopePath(%q) = false, want true", entry)
+		}
+	}
+}

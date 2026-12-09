@@ -140,3 +140,31 @@ func TestLeftoversBecomeOneSmallFixTaskPerFile(t *testing.T) {
 		t.Errorf("the limit was not kept: %d", len(got))
 	}
 }
+
+// A name is text to look for, never an option: -e keeps a file called "-v" from
+// being read as a flag by git grep.
+func TestALookedUpNameIsNeverReadAsAGitOption(t *testing.T) {
+	var ran [][]string
+	o := &orchestrator{repo: "/tmp/project"}
+	o.cfg.Run = func(_ context.Context, dir, name string, args ...string) (string, error) {
+		ran = append(ran, append([]string{name}, args...))
+		return "", nil
+	}
+
+	o.mentionedElsewhere(context.Background(), "abc1234", "-v", "own.txt")
+
+	if len(ran) != 1 {
+		t.Fatalf("ran %d commands, want 1: %v", len(ran), ran)
+	}
+	args := ran[0]
+	next := 0
+	found := false
+	for i, arg := range args {
+		if arg == "-e" {
+			next, found = i+1, true
+		}
+	}
+	if !found || next >= len(args) || args[next] != "-v" {
+		t.Fatalf("the name is not behind -e: %v", args)
+	}
+}

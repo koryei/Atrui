@@ -37,12 +37,20 @@ func readCache(path string) (Cache, error) {
 // writeCache remembers an answer for next time. The folder is made first, so
 // the very first check on a new computer works.
 func writeCache(path string, c Cache) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
+	}
+	// MkdirAll leaves an existing folder's mode alone, and older Atrui versions
+	// made .atrui world-readable, so tighten our own folder every time.
+	if filepath.Base(dir) == ".atrui" {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			return err
+		}
 	}
 	data, err := json.Marshal(c)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(data, '\n'), 0o644)
+	return os.WriteFile(path, append(data, '\n'), 0o600)
 }

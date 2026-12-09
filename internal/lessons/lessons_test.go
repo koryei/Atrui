@@ -178,3 +178,18 @@ func TestALessonWithNoSentenceIsRefused(t *testing.T) {
 		t.Error("an empty lesson was accepted")
 	}
 }
+
+// Lessons describe what went wrong in a project, sometimes naming internal
+// hosts and commands. They live in .atrui, which stays owner-only.
+func TestTheLessonsFolderStaysOwnerOnly(t *testing.T) {
+	dir := t.TempDir()
+	record(t, Open(dir), Lesson{Kind: "test_repeat", Signature: "a", Task: "Add login", What: "The login test failed twice."})
+
+	info, err := os.Stat(filepath.Join(dir, ".atrui"))
+	if err != nil {
+		t.Fatalf("stat .atrui: %v", err)
+	}
+	if got := info.Mode().Perm(); got != 0o700 {
+		t.Fatalf(".atrui mode = %o, want 700", got)
+	}
+}

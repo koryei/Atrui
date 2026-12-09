@@ -51,11 +51,40 @@ func isReal(value string) bool {
 	return value != "" && !strings.HasPrefix(value, placeholderPrefix)
 }
 
+// validEnvName reports whether name is a setting a program can be given: a letter
+// or an underscore first, then letters, digits and underscores.
+func validEnvName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for i, r := range name {
+		switch {
+		case r == '_', r >= 'A' && r <= 'Z', r >= 'a' && r <= 'z':
+		case i > 0 && r >= '0' && r <= '9':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // setEnv writes the given variables into a .env file, replacing a line that
 // already sets the same name and adding the others at the end. Everything else
 // in the file (comments, other keys, order) stays exactly as it was. The file is
 // private to its owner because it holds keys.
+//
+// A value is one line, so a newline in one is refused rather than written: it
+// would end the line early and turn the rest of the value into other settings,
+// which could replace a key or point Atrui at another address.
 func setEnv(path string, values map[string]string, order []string) error {
+	for name, value := range values {
+		if !validEnvName(name) {
+			return fmt.Errorf("%q is not a setting name", name)
+		}
+		if strings.ContainsAny(value, "\r\n") {
+			return fmt.Errorf("the value of %s must be one line, without a line break", name)
+		}
+	}
 	existing, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("read %s: %w", path, err)

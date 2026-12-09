@@ -129,3 +129,41 @@ func TestInstallerRefusesABuildTheChecksumsDoNotList(t *testing.T) {
 		t.Fatalf("failed=%v, installed %q\n%s", failed, installed, out)
 	}
 }
+
+// A download address can be answered by anyone unless the installer insists on
+// https, and a redirect is where that insistence is easiest to lose. These are
+// one flag each in the script, so they are checked by reading it: nothing else
+// would notice the day one of them is dropped. The build folder is checked in
+// the same place, because an install that fails halfway must leave nothing
+// behind wherever it stopped.
+func TestInstallerFetchesOnlyOverHttpsAndCleansUpEverything(t *testing.T) {
+	script := read(t, "install.sh")
+	for _, want := range []string{
+		"--proto '=https'",       // the first request
+		"--proto-redir '=https'", // and every redirect it leads to
+		"--tlsv1.2",
+		"--max-filesize",
+		"--https-only", // the wget path, for computers without curl
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("install.sh lacks %q", want)
+		}
+	}
+
+	start := strings.Index(script, "trap 'rm -f \"$tmp\" \"$sums\"")
+	if start < 0 {
+		t.Fatal("install.sh has no cleanup trap for its temporary files")
+	}
+	trapLine := script[start:]
+	if end := strings.Index(trapLine, "\n"); end >= 0 {
+		trapLine = trapLine[:end]
+	}
+	if !strings.Contains(trapLine, `rm -rf "$build"`) {
+		t.Error("the cleanup trap does not remove the folder a failed build made")
+	}
+	// The folder is named before the trap is set, or `set -u` would stop a
+	// failed install with a message about an unset variable.
+	if !strings.Contains(script[:start], `build=""`) {
+		t.Error("build is named only after the cleanup trap that removes it")
+	}
+}

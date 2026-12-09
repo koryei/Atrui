@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/koryei/atrui/internal/blackboard"
 )
 
 // Rust and WebAssembly projects. A Rust project is told apart by its
@@ -179,8 +181,11 @@ func rustPackagesOf(dir string, scope []string) []string {
 // plainScopeEntry cleans one file-scope entry and says whether it is a plain
 // relative path (no wildcards, no shell characters, nothing outside the project).
 func plainScopeEntry(entry string) (string, bool) {
-	entry = strings.TrimSpace(filepath.ToSlash(entry))
-	if entry == "" || strings.ContainsAny(entry, " *?[]{}$\"'`;&|<>") || strings.HasPrefix(entry, "/") || strings.Contains(entry, "..") {
+	if strings.Contains(entry, "\\") {
+		return "", false
+	}
+	entry = filepath.ToSlash(entry)
+	if !blackboard.ValidScopePath(entry) {
 		return "", false
 	}
 	return entry, true

@@ -61,6 +61,10 @@ func serveFleet(ctx context.Context, a *app, dir string, opts fleetOptions, cfg 
 	if err != nil {
 		return err
 	}
+	controlSock, err := bus.DefaultControlSocketPath()
+	if err != nil {
+		return err
+	}
 	f, err := newFleet(a, list, cfg, events, sock, opts.stage)
 	if err != nil {
 		return err
@@ -108,7 +112,7 @@ func serveFleet(ctx context.Context, a *app, dir string, opts fleetOptions, cfg 
 
 	fmt.Fprintf(stdout, "Atrui is running (%d projects, %d seats, %d API accounts, workers: %d, tests at once: %d)\n",
 		len(f.runs), len(a.pool.ListSeats()), len(a.pool.ListAccounts()), cfg.Workers, cfg.withDefaults().MaxConcurrentTests)
-	fmt.Fprintf(stdout, "Dashboard: %s\nAgent commands: %s\n", dashboardURL(srv.Addr()), sock)
+	fmt.Fprintf(stdout, "Dashboard: %s\nAgent commands: %s\nOwner commands: %s\n", dashboardURL(srv.Addr()), sock, controlSock)
 
 	stopDiscordLog := startDiscordLog(os.Getenv(logWebhookEnv), f, events, stdout, diag)
 	defer stopDiscordLog()
@@ -124,7 +128,7 @@ func serveFleet(ctx context.Context, a *app, dir string, opts fleetOptions, cfg 
 	loopErr := make(chan error, 1)
 	go func() {
 		defer finished()
-		loopErr <- f.run(runCtx, sock)
+		loopErr <- f.run(runCtx, sock, controlSock)
 	}()
 
 	var uiErr error

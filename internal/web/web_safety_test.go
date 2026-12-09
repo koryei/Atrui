@@ -50,21 +50,38 @@ func startSafetyServer(t *testing.T, safety Safety) string {
 	return "http://" + srv.Addr()
 }
 
-func TestOwnersAndCollaboratorsCanUndoAndShipAGoal(t *testing.T) {
+func TestTheOwnerCanUndoAndShipAGoal(t *testing.T) {
 	safety := &fakeSafety{}
 	base := startSafetyServer(t, safety)
 
-	resp, body := do(t, "POST", base+"/api/goals/g1/rollback", "collab-token", "{}", true, nil)
+	resp, body := do(t, "POST", base+"/api/goals/g1/rollback", "", "{}", false, nil) // the owner, on this computer
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Undid 3 changes.") {
 		t.Fatalf("rollback: %d %s", resp.StatusCode, body)
 	}
-	resp, body = do(t, "POST", base+"/api/goals/g1/ship", "", "{}", false, nil) // the owner, on this computer
+	resp, body = do(t, "POST", base+"/api/goals/g1/ship", "", "{}", false, nil)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "pull/7") {
 		t.Fatalf("ship: %d %s", resp.StatusCode, body)
 	}
-	want := []string{"rollback g1 by Collaborator", "ship g1 by Owner"}
+	want := []string{"rollback g1 by Owner", "ship g1 by Owner"}
 	if strings.Join(safety.calls, "|") != strings.Join(want, "|") {
 		t.Errorf("calls = %v, want %v", safety.calls, want)
+	}
+}
+
+// A collaborator may add goals, but rolling back throws away the owner's
+// commits and shipping pushes to the owner's branch. An invite that leaked
+// must not hand those over.
+func TestACollaboratorCannotUndoOrShip(t *testing.T) {
+	safety := &fakeSafety{}
+	base := startSafetyServer(t, safety)
+	for _, action := range []string{"rollback", "ship"} {
+		resp, body := do(t, "POST", base+"/api/goals/g1/"+action, "collab-token", "{}", true, nil)
+		if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "only the owner") {
+			t.Errorf("a collaborator using %s got %d %s", action, resp.StatusCode, body)
+		}
+	}
+	if len(safety.calls) != 0 {
+		t.Errorf("owner-only controls ran for a collaborator: %v", safety.calls)
 	}
 }
 
@@ -112,10 +129,10 @@ func TestControlsRefuseRequestsFromOtherWebsites(t *testing.T) {
 
 func TestControlsReportUnknownGoalsAndRefusalsInPlainWords(t *testing.T) {
 	base := startSafetyServer(t, &fakeSafety{})
-	if resp, _ := do(t, "POST", base+"/api/goals/nope/rollback", "collab-token", "{}", true, nil); resp.StatusCode != http.StatusNotFound {
+	if resp, _ := do(t, "POST", base+"/api/goals/nope/rollback", "", "{}", false, nil); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("unknown goal: %d", resp.StatusCode)
 	}
-	resp, body := do(t, "POST", base+"/api/goals/tangled/rollback", "collab-token", "{}", true, nil)
+	resp, body := do(t, "POST", base+"/api/goals/tangled/rollback", "", "{}", false, nil)
 	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "builds on this goal") {
 		t.Errorf("refusal: %d %s", resp.StatusCode, body)
 	}

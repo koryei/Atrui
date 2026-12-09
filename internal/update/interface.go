@@ -112,4 +112,13 @@ var (
 	// ErrChecksumMismatch means the downloaded build is not the file the
 	// release's SHA256SUMS describes, so it was thrown away.
 	ErrChecksumMismatch = errors.New("the download does not match the release's checksum")
+	// ErrUntrustedDownload means a download address, or the address it
+	// redirected to, was not an https address on a GitHub host, so nothing was
+	// fetched. Only GitHub ever serves a release, so anything else is either a
+	// mistake in the release or an attempt to hand this computer a program
+	// that is not Atrui.
+	ErrUntrustedDownload = errors.New("the download address is not a GitHub address over https")
+	// ErrDownloadTooLarge means the download claimed more bytes than any
+	// Atrui build has, so it was refused rather than written to disk.
+	ErrDownloadTooLarge = errors.New("the download is larger than any Atrui build")
 )

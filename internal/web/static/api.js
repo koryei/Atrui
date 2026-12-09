@@ -88,7 +88,9 @@ export function login(code) {
 }
 
 export function logout() {
-  return post("api/logout");
+  // An empty body, so the request carries the JSON content type the daemon
+  // requires of every state-changing call.
+  return post("api/logout", {});
 }
 
 export function submitGoal(text) {

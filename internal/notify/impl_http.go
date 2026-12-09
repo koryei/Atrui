@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -17,6 +18,40 @@ import (
 // requestTimeout bounds one call to Discord or Telegram so a stuck network
 // can never freeze the daemon.
 const requestTimeout = 15 * time.Second
+
+// allowedSet turns a configured list of people into a lookup. An empty list
+// stays empty, which means "no allowlist": the chat is private and whoever can
+// post in it is the owner.
+func allowedSet(ids []string) map[string]bool {
+	var set map[string]bool
+	for _, id := range ids {
+		if id = strings.TrimSpace(id); id != "" {
+			if set == nil {
+				set = map[string]bool{}
+			}
+			set[id] = true
+		}
+	}
+	return set
+}
+
+// allowedNumbers is allowedSet for Telegram, whose user IDs are numbers. An
+// entry that is not a number is skipped rather than failing the whole notifier:
+// a typo in one ID must not stop alerts from being sent.
+func allowedNumbers(ids []string) map[int64]bool {
+	var set map[int64]bool
+	for _, id := range ids {
+		n, err := strconv.ParseInt(strings.TrimSpace(id), 10, 64)
+		if err != nil {
+			continue
+		}
+		if set == nil {
+			set = map[int64]bool{}
+		}
+		set[n] = true
+	}
+	return set
+}
 
 // maxResponseBytes caps how much of a reply is read into memory.
 const maxResponseBytes = 1 << 20

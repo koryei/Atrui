@@ -62,16 +62,30 @@ target="$dir/$NAME"
 # ---- 3. Fetch the newest build --------------------------------------------
 
 if command -v curl >/dev/null 2>&1; then
-	fetch() { curl -fsSL "$1" -o "$2"; }
+	# Only https is allowed, and only a modern version of it: --proto and
+	# --proto-redir keep the first request and every redirect it leads to on
+	# https, so a download can never be quietly moved to a plain-http address
+	# where someone else could answer it. --max-filesize stops an address that
+	# is not a release from filling the disk.
+	fetch() {
+		curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
+			--max-filesize 134217728 "$1" -o "$2"
+	}
 elif command -v wget >/dev/null 2>&1; then
-	fetch() { wget -qO "$2" "$1"; }
+	fetch() {
+		wget --https-only --max-redirect=5 -qO "$2" "$1"
+	}
 else
 	fail "this installer needs curl or wget to download Atrui."
 fi
 
 tmp=$(mktemp "${TMPDIR:-/tmp}/atrui-install.XXXXXX") || fail "could not make a temporary file."
 sums=$(mktemp "${TMPDIR:-/tmp}/atrui-sums.XXXXXX") || fail "could not make a temporary file."
-trap 'rm -f "$tmp" "$sums"' EXIT INT TERM
+# build is empty unless the code has to be compiled below. It is named here so
+# the cleanup trap can remove that folder too: an install that fails halfway
+# leaves nothing behind, wherever it stopped.
+build=""
+trap 'rm -f "$tmp" "$sums"; [ -z "$build" ] || rm -rf "$build"' EXIT INT TERM
 
 asset="${NAME}_${os}_${cpu}"
 base="https://github.com/$REPO/releases/latest/download"
