@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/koryei/atrui/internal/sandbox"
 )
 
 // The toolbox is everything the gateway agent can DO to the project. An HTTP
@@ -437,7 +439,7 @@ func (t *toolbox) runCheck(ctx context.Context) (string, error) {
 		cmd = exec.CommandContext(ctx, "sh", "-c", t.check)
 	}
 	cmd.Dir = t.root
-	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+	cmd.Env = sandbox.ScrubbedEnv("CGO_ENABLED=0")
 	cmd.WaitDelay = 3 * time.Second
 	output, err := cmd.CombinedOutput()
 

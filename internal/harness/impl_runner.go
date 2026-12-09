@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/koryei/atrui/internal/sandbox"
 )
 
 // maxCapturedOutput caps how much of each output stream is kept. Agents can be
@@ -63,7 +65,7 @@ func runProcess(ctx context.Context, inv invocation) (processResult, error) {
 	cmd.Dir = inv.Dir
 	// Later entries win: the non-interactive settings override the machine's,
 	// and the invocation's (ticket and seat) settings override both.
-	cmd.Env = append(append(os.Environ(), nonInteractiveEnv...), inv.Env...)
+	cmd.Env = sandbox.ScrubbedEnv(append(slices.Clone(nonInteractiveEnv), inv.Env...)...)
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	// Stdin stays empty on purpose: a headless run must never wait for typing.
 	cmd.WaitDelay = 3 * time.Second // do not hang on grandchildren that keep the pipes open
