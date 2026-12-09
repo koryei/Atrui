@@ -62,7 +62,9 @@ func TestWhenEveryNearbyPortIsTakenAnyFreePortIsUsed(t *testing.T) {
 		}
 	})
 	for p := first; p <= first+FallbackPorts; p++ {
-		if l, err := net.Listen("tcp", ":"+strconv.Itoa(p)); err == nil {
+		// Held on the loopback address, which is where the dashboard looks for
+		// a free port: taking the wildcard would not stop it there.
+		if l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(p)); err == nil {
 			held = append(held, l)
 			heldPort[p] = true
 		}
@@ -96,11 +98,29 @@ func TestAnAddressGivenByNameIsNotChanged(t *testing.T) {
 }
 
 func TestTheDefaultPortIsNotThe3000ManyToolsUse(t *testing.T) {
-	if DefaultPort == "3000" || DefaultAddr != ":"+DefaultPort {
+	if DefaultPort == "3000" || DefaultAddr != "127.0.0.1:"+DefaultPort {
 		t.Errorf("DefaultPort %q, DefaultAddr %q", DefaultPort, DefaultAddr)
 	}
 	if n, _ := strconv.Atoi(DefaultPort); n >= 32768 || n < 1024 {
 		t.Errorf("port %d is inside the range other programs are handed at random, or reserved", n)
+	}
+}
+
+// The dashboard can start goals and ship code, so by default it must answer
+// this computer only. A listener reachable from the whole network would let
+// anyone on it try to sign in, and would make an unset passcode a wide-open
+// dashboard.
+func TestTheDashboardListensOnThisComputerOnlyByDefault(t *testing.T) {
+	srv, err := startOn(t, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, _, err := net.SplitHostPort(srv.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if host != "127.0.0.1" {
+		t.Fatalf("the default dashboard listens on %q, want 127.0.0.1 only", host)
 	}
 }
 
