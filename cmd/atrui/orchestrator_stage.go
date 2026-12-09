@@ -135,9 +135,7 @@ func (o *orchestrator) promote(ctx context.Context) bool {
 		return false
 	}
 	title := "chore: promote " + strconv.Itoa(o.stage.greens) + " verified commits from " + o.cfg.Stage
-	body := "Every commit on this branch passed gofmt, go vet and its acceptance command before it landed.\n\n" +
-		"Opened by Atrui."
-	out, err := o.run(ctx, "gh", "pr", "create", "--base", o.baseBranch(ctx), "--head", o.cfg.Stage, "--title", title, "--body", body)
+	out, err := o.run(ctx, "gh", "pr", "create", "--base", o.baseBranch(ctx), "--head", o.cfg.Stage, "--title", title, "--body", o.promotionBody())
 	if err != nil {
 		o.logf("could not open the promotion pull request: %v", err)
 		return false
@@ -151,6 +149,25 @@ func (o *orchestrator) promote(ctx context.Context) bool {
 	o.publish(bus.EventStagePromoted, "", title, map[string]any{"url": url, "commits": o.stage.greens})
 	o.logf("promotion: %s", url)
 	return true
+}
+
+// promotionBody says what the commits on stage were checked with, so whoever
+// reviews the pull request sees the command that actually ran.
+//
+// It names the project's own test command rather than "gofmt and go vet": a
+// TypeScript, Rust or Python project is held to its own tests, and claiming a
+// Go check on it would be untrue. A project with no tests Atrui could detect
+// says so, instead of promising checks that never happened.
+func (o *orchestrator) promotionBody() string {
+	var b strings.Builder
+	b.WriteString("Every commit on this branch passed its check before it landed.")
+	if check := o.cfg.FullCheck; check != "" {
+		b.WriteString("\n\nThe project's own check, run on this branch before it was pushed:\n\n    " + check)
+	} else {
+		b.WriteString(" Atrui found no test command for this project, so each commit was checked against its own task.")
+	}
+	b.WriteString("\n\nOpened by Atrui. Each commit message names the task it finished.")
+	return b.String()
 }
 
 // pushHint explains the most common reason a push fails on a server: git has
