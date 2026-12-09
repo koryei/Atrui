@@ -132,6 +132,35 @@ func TestAGatewayGetsOneAccountThatServesEveryKindOfWork(t *testing.T) {
 	}
 }
 
+func TestAnthropicKeySavesWithProviderAnthropicAndRealModel(t *testing.T) {
+	dir := t.TempDir()
+
+	saved, err := Save(dir, Connection{Kind: ClaudeKey, Keys: []string{"sk-ant-test-1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saved.Accounts) != 1 || saved.Accounts[0] != "claude_1" {
+		t.Fatalf("saved = %+v", saved)
+	}
+	accounts := loadRoster(t, dir).ListAccounts()
+	if len(accounts) != 1 {
+		t.Fatalf("accounts = %+v", accounts)
+	}
+	a := accounts[0]
+	if a.ProviderType != pool.ProviderAnthropic {
+		t.Errorf("ProviderType = %q, want %q", a.ProviderType, pool.ProviderAnthropic)
+	}
+	if a.BaseURL != "https://api.anthropic.com/v1" {
+		t.Errorf("BaseURL = %q", a.BaseURL)
+	}
+	if got := a.Tiers[pool.TierVolume].Model; got != "claude-sonnet-4-6" {
+		t.Errorf("Model = %q, want claude-sonnet-4-6", got)
+	}
+	if !strings.Contains(read(t, filepath.Join(dir, ".env")), "CLAUDE_KEY_1=sk-ant-test-1") {
+		t.Error("the key was not saved to .env")
+	}
+}
+
 func TestSubscriptionsAddSeatsAndNoKey(t *testing.T) {
 	dir := t.TempDir()
 

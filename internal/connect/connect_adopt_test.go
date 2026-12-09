@@ -153,3 +153,23 @@ func TestAMistralKeyInDotEnvIsRecognisedAndAddedBesideAgentRun(t *testing.T) {
 		t.Error("the two providers did not keep their own kinds in one roster")
 	}
 }
+
+func TestAnAnthropicKeyInDotEnvAdoptsWithProviderAnthropic(t *testing.T) {
+	dir := t.TempDir()
+	writeEnvFile(t, dir, "ANTHROPIC_API_KEY=sk-ant-adopt\n")
+
+	found := Detect(dir)
+	if len(found) != 1 || found[0].Kind != ClaudeKey {
+		t.Fatalf("detected %+v, want one ClaudeKey", found)
+	}
+	if _, err := Adopt(dir, found[0]); err != nil {
+		t.Fatal(err)
+	}
+	accounts := loadRoster(t, dir).ListAccounts()
+	if len(accounts) != 1 || accounts[0].ProviderType != pool.ProviderAnthropic {
+		t.Fatalf("accounts = %+v, want ProviderAnthropic", accounts)
+	}
+	if accounts[0].Tiers[pool.TierBrain].Model != "claude-sonnet-4-6" {
+		t.Errorf("model = %q, want claude-sonnet-4-6", accounts[0].Tiers[pool.TierBrain].Model)
+	}
+}
