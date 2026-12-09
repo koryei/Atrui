@@ -1,8 +1,10 @@
 package bus
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -185,5 +187,56 @@ func TestTruncateStaysWithinTheLimit(t *testing.T) {
 		if !utf8.ValidString(got) {
 			t.Errorf("truncate(%d) split a character: %q", max, got)
 		}
+	}
+}
+
+func TestConcurrentMultiHandleOnDiskBus(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "log", "bus.db")
+	b1, err := Open(path)
+	if err != nil {
+		t.Fatalf("open b1: %v", err)
+	}
+	defer b1.Close()
+	b2, err := Open(path)
+	if err != nil {
+		t.Fatalf("open b2: %v", err)
+	}
+	defer b2.Close()
+
+	const perHandle = 15
+	errs := make(chan error, perHandle*4)
+	var wg sync.WaitGroup
+	for i := 0; i < perHandle; i++ {
+		wg.Add(2)
+		go func(idx int) {
+			defer wg.Done()
+			if _, err := b1.Publish(Event{Type: EventNote, Message: fmt.Sprintf("b1-%d", idx)}); err != nil {
+				errs <- fmt.Errorf("b1 publish: %w", err)
+			}
+			if _, err := b1.Query(Filter{Limit: 10}); err != nil {
+				errs <- fmt.Errorf("b1 query: %w", err)
+			}
+		}(i)
+		go func(idx int) {
+			defer wg.Done()
+			if _, err := b2.Publish(Event{Type: EventNote, Message: fmt.Sprintf("b2-%d", idx)}); err != nil {
+				errs <- fmt.Errorf("b2 publish: %w", err)
+			}
+			if _, err := b2.Query(Filter{Limit: 10}); err != nil {
+				errs <- fmt.Errorf("b2 query: %w", err)
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
+	got, err := b1.Query(Filter{Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != perHandle*2 {
+		t.Errorf("stored events = %d, want %d", len(got), perHandle*2)
 	}
 }
