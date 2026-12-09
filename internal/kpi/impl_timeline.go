@@ -32,9 +32,7 @@ func openTimeline(path string) (Timeline, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open the replay timeline: %w", err)
 	}
-	if path == ":memory:" {
-		db.SetMaxOpenConns(1) // every new connection to ":memory:" is a separate database
-	}
+	db.SetMaxOpenConns(1) // one writer at a time avoids SQLITE_BUSY across pooled connections
 	_, err = db.Exec(`
 CREATE TABLE IF NOT EXISTS keyframes (
 	id      INTEGER PRIMARY KEY AUTOINCREMENT,
