@@ -226,6 +226,9 @@ func splitFiles(list string) []string {
 	var files []string
 	for _, f := range strings.Split(list, ",") {
 		if f = strings.TrimSpace(f); f != "" {
+			if !blackboard.ValidScopePath(f) {
+				return nil
+			}
 			files = append(files, f)
 		}
 	}

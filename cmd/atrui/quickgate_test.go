@@ -79,7 +79,7 @@ func TestAPersonsQuickCommandWinsAndMayNameTheFiles(t *testing.T) {
 	if !quickGateOn(dir) {
 		t.Error("a project with a quick command of its own should be quick-gated at any size")
 	}
-	if got := quickCheckFor(dir, []string{"src/a.ts", "src/b.ts"}); got != "pnpm exec vitest related --run src/a.ts src/b.ts" {
+	if got := quickCheckFor(dir, []string{"src/a.ts", "src/b.ts"}); got != "pnpm exec vitest related --run 'src/a.ts' 'src/b.ts'" {
 		t.Errorf("got %q", got)
 	}
 }

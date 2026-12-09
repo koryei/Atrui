@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/koryei/atrui/internal/blackboard"
 )
 
 // A project with thousands of tests can take minutes to run them all, and every
@@ -62,7 +64,14 @@ func readOneLine(file string) string {
 // project's full command.
 func quickCheckFor(dir string, scope []string) string {
 	if custom := readOneLine(filepath.Join(dir, stateDirName, quickCmdFile)); custom != "" && !strings.EqualFold(custom, "off") {
-		command := strings.ReplaceAll(custom, "{files}", strings.Join(scope, " "))
+		command := custom
+		if strings.Contains(command, "{files}") {
+			quoted := quoteValidScope(scope)
+			if len(quoted) == 0 {
+				return ""
+			}
+			command = strings.ReplaceAll(command, "{files}", strings.Join(quoted, " "))
+		}
 		return expandPackages(command, rustPackagesOf(dir, scope))
 	}
 	if isRustProject(dir) {
@@ -79,14 +88,35 @@ func quickCheckFor(dir string, scope []string) string {
 	return "go vet " + list + " && go test " + list
 }
 
+func quoteValidScope(scope []string) []string {
+	if len(scope) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(scope))
+	for _, entry := range scope {
+		if strings.Contains(entry, "\\") {
+			return nil
+		}
+		entry = filepath.ToSlash(entry)
+		if !blackboard.ValidScopePath(entry) {
+			return nil
+		}
+		out = append(out, "'"+strings.ReplaceAll(entry, "'", "'\\''")+"'")
+	}
+	return out
+}
+
 // goPackagesOf names the Go packages a scope touches, as "./folder" patterns. A
 // scope that reaches the project's top folder or is not made of plain paths has
 // no narrow answer, so none is returned.
 func goPackagesOf(scope []string) []string {
 	seen := map[string]bool{}
 	for _, entry := range scope {
-		entry = strings.TrimSpace(filepath.ToSlash(entry))
-		if entry == "" || strings.ContainsAny(entry, " *?[]{}$\"'`;&|<>") || strings.HasPrefix(entry, "/") || strings.Contains(entry, "..") {
+		if strings.Contains(entry, "\\") {
+			return nil
+		}
+		entry = filepath.ToSlash(entry)
+		if !blackboard.ValidScopePath(entry) {
 			return nil
 		}
 		folder := strings.TrimSuffix(entry, "/")
