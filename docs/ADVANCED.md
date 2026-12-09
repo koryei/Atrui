@@ -859,10 +859,22 @@ is already ignored):
 | `ATRUI_WEBHOOK_URL`     | Discord webhook address                                    |
 | `ATRUI_BOT_TOKEN`       | Telegram bot token (Discord: only needed to read replies)  |
 | `ATRUI_CHAT_ID`         | Telegram chat to message                                   |
+| `DISCORD_ALLOWED_USER_IDS`  | who may answer, comma separated (see below)            |
+| `TELEGRAM_ALLOWED_USER_IDS` | same, for Telegram                                    |
 
 You are alerted when a ticket fails three times in a row and when every ticket
 is done. Reply to an alert with a message containing `retry` to put a blocked
 ticket back on the queue.
+
+A reply is an instruction, so the swarm has to know whose reply counts. In a
+private chat with the bot the only person who can answer is you, and nothing
+needs setting. In a Discord server or a Telegram group anyone present can type
+`cancel`, so list yourself and anyone else you trust: set
+`DISCORD_ALLOWED_USER_IDS` (Discord user IDs) or `TELEGRAM_ALLOWED_USER_IDS`
+(Telegram user IDs) to a comma-separated list. Replies from anyone not on the
+list are ignored, exactly like a bot's own echo. To find your ID, enable
+Discord's developer mode and use "Copy User ID", or ask
+[@userinfobot](https://t.me/userinfobot) on Telegram.
 
 ### A running log in Discord
 
