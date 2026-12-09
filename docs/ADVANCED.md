@@ -882,12 +882,15 @@ small VPS), run Atrui as a background service instead of in a terminal.
 4. Install the service file `deploy/atrui.service` (the comments at its top
    list the commands), after changing the user and the two paths in it.
 
-The dashboard listens on all interfaces by default, on port 28784 (the next free port when another program has it; it prints the address it chose, and `--addr` picks one yourself). The computer it
-runs on is always the owner; anyone else needs an invite link made with
-`atrui share` (look-only, or `--collaborator` to let them add goals). To keep it
-off your network entirely, start with `--addr 127.0.0.1:28784` and use an SSH
+The dashboard listens on `127.0.0.1:28784` by default, so only this computer
+can reach it (the next free port when another program has 28784; it prints the
+address it chose, and `--addr` picks one yourself). To open it from elsewhere on
+your network, start it with `--addr :28784` and keep the computer behind a
+firewall; to reach a remote server safely, leave the default and use an SSH
 tunnel (`ssh -L 28784:127.0.0.1:28784 you@server`), then open
-`http://localhost:28784`.
+`http://localhost:28784`. The computer it runs on is always the owner; anyone
+else needs an invite link made with `atrui share` (look-only, or
+`--collaborator` to let them add goals).
 
 Money is tracked in `.atrui/pool.db`. When a run ends, AgentRun may take a few
 minutes to say what it really cost; until then the run's spending cap counts
@@ -939,12 +942,12 @@ talking to each other only through their `interface.go`.
   git-ignored, as are `*.db` files, `worktrees/`, `profiles/` and `.env`.
 - Webhook URLs and bot tokens are read from the environment and scrubbed from
   error messages.
-- The dashboard listens on all interfaces by default. The local computer is the
-  owner; every other visitor needs an invite token (viewer: look only,
-  collaborator: can also add goals), which expires and can be revoked
-  (`atrui share --revoke`). Anyone with a link can read your project's feed and
-  diffs, so share it only with people you trust, or use
-  `atrui start --addr 127.0.0.1:28784` on a shared network.
+- The dashboard listens on `127.0.0.1` by default, so other machines cannot
+  reach it at all. Widening it is a deliberate `atrui start --addr :28784`. The
+  local computer is the owner; every other visitor needs an invite token
+  (viewer: look only, collaborator: can also add goals), which expires and can
+  be revoked (`atrui share --revoke`). Anyone with a link can read your
+  project's feed and diffs, so share it only with people you trust.
 
 ## Status and limits
 
