@@ -25,10 +25,13 @@ import (
 // serves no dashboard, and stops nothing when it quits.
 
 // How long a single request to the daemon may take. A status read is a few
-// milliseconds; a typed command can plan a goal, so it gets longer.
+// milliseconds; a typed command can plan a goal, so it gets longer; undoing or
+// sending a goal runs git over its commits and pushes a branch, which is slower
+// still.
 const (
-	attachStatusWait = 5 * time.Second
-	attachSubmitWait = 60 * time.Second
+	attachStatusWait  = 5 * time.Second
+	attachSubmitWait  = 60 * time.Second
+	attachGoalActWait = 2 * time.Minute
 )
 
 // socketSource is a tui.Source that reads and acts through the daemon's socket.
@@ -40,10 +43,12 @@ type socketSource struct {
 }
 
 var (
-	_ tui.Source     = socketSource{}
-	_ tui.FileLister = socketSource{}
-	_ tui.Differ     = socketSource{}
-	_ tui.Starter    = socketSource{}
+	_ tui.Source      = socketSource{}
+	_ tui.FileLister  = socketSource{}
+	_ tui.Differ      = socketSource{}
+	_ tui.Starter     = socketSource{}
+	_ tui.Rollbacker  = socketSource{}
+	_ tui.Preferencer = socketSource{}
 )
 
 // Snapshot asks the daemon for the status the dashboard is served.
@@ -112,6 +117,46 @@ func (s socketSource) Diff(ctx context.Context, commit string) (string, error) {
 // StartProject makes the attached screen open on the folder it was started in,
 // when that folder is one of the daemon's projects.
 func (s socketSource) StartProject() string { return s.project }
+
+// RollbackGoal undoes every commit a goal made, through the daemon that owns
+// the project. An attached screen is a client, so it must not touch the
+// repository itself: the daemon does it, with the same code the dashboard's
+// button uses.
+func (s socketSource) RollbackGoal(ctx context.Context, goalID, by string) (string, error) {
+	return s.actOnGoal(ctx, attachGoalActWait, bus.Request{Op: opRollback, Args: []string{goalID, by}})
+}
+
+// ShipGoal sends one goal's commits to the trunk through a pull request, again
+// through the daemon, so the goal can be finished from an attached screen and
+// not only from the browser.
+func (s socketSource) ShipGoal(ctx context.Context, goalID, by string) (string, error) {
+	return s.actOnGoal(ctx, attachGoalActWait, bus.Request{Op: opShip, Args: []string{goalID, by}})
+}
+
+// actOnGoal sends one operation about a goal and returns what it printed.
+func (s socketSource) actOnGoal(ctx context.Context, wait time.Duration, req bus.Request) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	reply, err := bus.Call(ctx, s.sock, req)
+	if err != nil {
+		return "", err
+	}
+	if !reply.OK {
+		return "", errors.New(reply.Error)
+	}
+	return reply.Output, nil
+}
+
+// Preferences makes an attached screen a tui.Preferencer too. The look and the
+// font are kept in Atrui's own settings folder rather than in the daemon, and
+// both screens run as the same person on the same computer, so there is nothing
+// to ask over the socket: the file is read here.
+func (s socketSource) Preferences() (look, font string) { return readUIPrefs() }
+
+// SavePreferences remembers the choice for next time, in the same file the
+// daemon reads, so a look picked in an attached screen is the look the next
+// screen opens with.
+func (s socketSource) SavePreferences(look, font string) error { return writeUIPrefs(look, font) }
 
 // attachToRunning shows the running swarm when a daemon already holds the
 // socket. It reports whether it attached; when nothing is listening it returns
