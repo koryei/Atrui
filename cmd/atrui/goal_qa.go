@@ -280,7 +280,10 @@ func (o *orchestrator) stillAtTip(ctx context.Context, tip, file string) bool {
 
 // mentionedElsewhere is true when some other file at tip uses the name.
 func (o *orchestrator) mentionedElsewhere(ctx context.Context, tip, name, own string) bool {
-	out, _ := o.run(ctx, "git", "grep", "-l", "-w", "-F", name, tip)
+	// -e keeps a name that starts with a dash from being read as an option, and
+	// keeps it from being read as a path either: it is only ever text to look
+	// for.
+	out, _ := o.run(ctx, "git", "grep", "-l", "-w", "-F", "-e", name, tip)
 	for _, line := range strings.Split(out, "\n") {
 		file := strings.TrimPrefix(strings.TrimSpace(line), tip+":")
 		if file != "" && file != own && !skippedForLeftovers(file) {
