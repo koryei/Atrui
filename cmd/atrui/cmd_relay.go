@@ -93,6 +93,8 @@ func runServeRelay(args []string, stdout, stderr io.Writer) error {
 	subdomains := flags.Bool("subdomains", os.Getenv("ATRUI_RELAY_SUBDOMAINS") == "1", "give each computer its own address <room>.<host> (needs wildcard DNS and a wildcard certificate; keeps dashboards apart in the browser)")
 	registerKey := flags.String("register-key", os.Getenv("ATRUI_RELAY_KEY"), "require this key from computers that open a room")
 	maxRooms := flags.Int("max-rooms", 0, "most computers connected at once (default 1000)")
+	trustProxy := flags.Bool("trust-proxy", os.Getenv("ATRUI_RELAY_TRUST_PROXY") == "1",
+		"believe X-Forwarded-For, for a relay behind a proxy you control (Cloudflare, nginx)")
 	if err := parseFlags(flags, args); err != nil {
 		return err
 	}
@@ -104,7 +106,7 @@ func runServeRelay(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintf(stdout, time.Now().Format("15:04:05 ")+format+"\n", args...)
 	}
 	handler := relay.NewServer(relay.Options{PublicURL: *public, Subdomains: *subdomains,
-		RegisterKey: *registerKey, MaxRooms: *maxRooms, Logf: logger})
+		RegisterKey: *registerKey, MaxRooms: *maxRooms, TrustProxy: *trustProxy, Logf: logger})
 	srv := &http.Server{Addr: *addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

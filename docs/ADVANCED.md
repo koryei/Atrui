@@ -621,12 +621,21 @@ What the relay can and cannot do:
   gives every room its own origin.
 
 Hosting a relay: `atrui serve-relay [--addr :8080] [--public-url https://...]
-[--subdomains] [--register-key KEY] [--max-rooms N]`. It reads `$PORT` for the
-address, `ATRUI_RELAY_PUBLIC_URL`, `ATRUI_RELAY_SUBDOMAINS=1` and
-`ATRUI_RELAY_KEY` (computers then pass the same key with `--key` or
+[--subdomains] [--register-key KEY] [--max-rooms N] [--trust-proxy]`. It reads
+`$PORT` for the address, `ATRUI_RELAY_PUBLIC_URL`, `ATRUI_RELAY_SUBDOMAINS=1`
+and `ATRUI_RELAY_KEY` (computers then pass the same key with `--key` or
 `ATRUI_RELAY_KEY`). The repository's `Procfile` runs it on Heroku. Limits: 64
-open requests per room, 1 MiB per request, 1000 rooms. There is no rate limiting
-per visitor; put one in front of a public relay.
+open requests per room, 1 MiB per request, 1000 rooms.
+
+Add `--trust-proxy` (`ATRUI_RELAY_TRUST_PROXY=1`) **only** when the relay sits
+behind a proxy you control, such as Cloudflare or nginx. It tells the relay to
+believe the `X-Forwarded-For` header, which is how the wrong-code limit tells
+visitors apart; on a relay reached directly, that header is whatever the caller
+typed, so it is ignored and each visitor is counted by its connection instead.
+
+The relay always answers over HTTPS when it is configured with an `https`
+`--public-url`: it sends `Strict-Transport-Security` and marks every cookie
+`Secure`, so a session cannot be replayed over plain HTTP.
 
 ### The terminal view and the Wrapped scorecard
 

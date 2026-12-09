@@ -23,6 +23,10 @@ const (
 	// stallTimeout is how long the relay waits on a visitor that has stopped
 	// reading before it drops that one stream (so it cannot hold up the rest).
 	stallTimeout = 10 * time.Second
+	// hstsValue tells a browser to keep using HTTPS for this host for a year.
+	// A relay exists to carry private dashboards, so a plain-HTTP visit is
+	// always a downgrade attempt worth refusing.
+	hstsValue = "max-age=31536000; includeSubDomains"
 )
 
 type server struct {
@@ -88,6 +92,9 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Whatever a relay shows is somebody's private dashboard or a notice: none
 	// of it belongs in a search engine.
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	if r.TLS != nil || (s.public != nil && s.public.Scheme == "https") {
+		w.Header().Set("Strict-Transport-Security", hstsValue)
+	}
 	if id, ok := s.roomFromHost(r.Host); ok {
 		s.forward(w, r, id, "", r.URL.EscapedPath())
 		return

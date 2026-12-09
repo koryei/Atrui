@@ -41,6 +41,13 @@ type Options struct {
 	// MaxRooms bounds how many computers may be connected at once.
 	// Zero means a sensible default.
 	MaxRooms int
+	// TrustProxy says this relay runs behind a proxy you control (Cloudflare,
+	// nginx, a load balancer), so the address in X-Forwarded-For is a real
+	// visitor rather than something the caller typed. Leave it false on a relay
+	// that is reached directly: a visitor who can write that header could
+	// otherwise give themselves a new identity for every guess at a pairing
+	// code, which is exactly what the guessing limit exists to stop.
+	TrustProxy bool
 	// Logf receives a line for notable events. Nil discards them.
 	Logf func(format string, args ...any)
 }
