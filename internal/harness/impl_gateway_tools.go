@@ -179,7 +179,8 @@ func (t *toolbox) resolve(p string) (abs, rel string, err error) {
 		return "", "", errors.New("the path leaves the project")
 	}
 	for _, part := range strings.Split(rel, "/") {
-		if part == ".git" || strings.HasPrefix(part, ".env") {
+		lower := strings.ToLower(part)
+		if lower == ".git" || lower == ".atrui" || strings.HasPrefix(lower, ".env") {
 			return "", "", fmt.Errorf("%q is off limits", part)
 		}
 	}
@@ -191,29 +192,45 @@ func (t *toolbox) resolve(p string) (abs, rel string, err error) {
 	return abs, rel, nil
 }
 
-// insideRoot checks, after resolving symbolic links, that p is still within
-// the worktree. For a file that does not exist yet, its nearest existing
-// parent folder is checked instead.
+// insideRoot checks, walking each path segment with os.Lstat and resolving
+// symbolic links, that p stays within the worktree. Dangling symlinks are
+// refused so writes cannot create files outside the project.
 func (t *toolbox) insideRoot(p string) error {
 	root, err := filepath.EvalSymlinks(t.root)
 	if err != nil {
 		return fmt.Errorf("the project folder is not readable: %w", err)
 	}
-	probe := p
-	for {
-		real, err := filepath.EvalSymlinks(probe)
-		if err == nil {
+	rel, err := filepath.Rel(t.root, p)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return errors.New("the path leads outside the project")
+	}
+	if rel == "." {
+		return nil
+	}
+	cur := t.root
+	for _, seg := range strings.Split(rel, string(filepath.Separator)) {
+		if seg == "" || seg == "." {
+			continue
+		}
+		cur = filepath.Join(cur, seg)
+		info, err := os.Lstat(cur)
+		if errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		if err != nil {
+			return fmt.Errorf("the path is not readable: %w", err)
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			real, err := filepath.EvalSymlinks(cur)
+			if err != nil {
+				return errors.New("the path leads outside the project")
+			}
 			if real != root && !strings.HasPrefix(real, root+string(filepath.Separator)) {
 				return errors.New("the path leads outside the project")
 			}
-			return nil
 		}
-		parent := filepath.Dir(probe)
-		if parent == probe {
-			return errors.New("the path is not valid")
-		}
-		probe = parent
 	}
+	return nil
 }
 
 // inScope reports whether rel (slash form, already cleaned) is a file the
@@ -270,10 +287,11 @@ func (t *toolbox) inScope(rel string) bool {
 // its scope: secrets, git's own folder, and Atrui's state.
 func protectedPath(rel string) bool {
 	for _, part := range strings.Split(rel, "/") {
+		lower := strings.ToLower(part)
 		switch {
-		case part == ".git", part == ".atrui":
+		case lower == ".git", lower == ".atrui", lower == ".gitmodules":
 			return true
-		case strings.HasPrefix(part, ".env"):
+		case strings.HasPrefix(lower, ".env"):
 			return true
 		}
 	}
@@ -319,17 +337,28 @@ func (t *toolbox) listFiles(p string) (string, error) {
 	if strings.TrimSpace(p) == "" {
 		p = "."
 	}
-	abs, _, err := t.resolve(p)
+	_, rel, err := t.resolve(p)
 	if err != nil {
 		return "", err
 	}
-	entries, err := os.ReadDir(abs)
+	root, err := os.OpenRoot(t.root)
+	if err != nil {
+		return "", fmt.Errorf("cannot open project root: %w", err)
+	}
+	defer root.Close()
+	dir, err := root.Open(rel)
+	if err != nil {
+		return "", fmt.Errorf("cannot list %s: %w", p, err)
+	}
+	defer dir.Close()
+	entries, err := dir.ReadDir(-1)
 	if err != nil {
 		return "", fmt.Errorf("cannot list %s: %w", p, err)
 	}
 	var names []string
 	for _, e := range entries {
-		if e.Name() == ".git" || strings.HasPrefix(e.Name(), ".env") {
+		lower := strings.ToLower(e.Name())
+		if lower == ".git" || lower == ".atrui" || strings.HasPrefix(lower, ".env") {
 			continue
 		}
 		name := e.Name()
@@ -350,14 +379,23 @@ func (t *toolbox) listFiles(p string) (string, error) {
 }
 
 func (t *toolbox) readFile(p string, offset int) (string, error) {
-	abs, _, err := t.resolve(p)
+	_, rel, err := t.resolve(p)
 	if err != nil {
 		return "", err
 	}
-	data, err := os.ReadFile(abs)
+	if secretName.MatchString(path.Base(rel)) {
+		return "", fmt.Errorf("%q is off limits", rel)
+	}
+	root, err := os.OpenRoot(t.root)
+	if err != nil {
+		return "", fmt.Errorf("cannot open project root: %w", err)
+	}
+	defer root.Close()
+	data, err := root.ReadFile(rel)
 	if err != nil {
 		return "", fmt.Errorf("cannot read %s: %w", p, err)
 	}
+	data, _ = redact(data)
 	if offset < 0 || offset > len(data) {
 		return "", fmt.Errorf("offset %d is outside the file (%d bytes)", offset, len(data))
 	}
@@ -380,8 +418,15 @@ func (t *toolbox) writeFile(p, content string, appendTo bool) (string, error) {
 	if len(content) > maxWriteBytes {
 		return "", fmt.Errorf("content is %d bytes; send at most %d per call and use append=true for the rest", len(content), maxWriteBytes)
 	}
-	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-		return "", fmt.Errorf("cannot create the folder: %w", err)
+	root, err := os.OpenRoot(t.root)
+	if err != nil {
+		return "", fmt.Errorf("cannot open project root: %w", err)
+	}
+	defer root.Close()
+	if dir := path.Dir(rel); dir != "." {
+		if err := root.MkdirAll(dir, 0o755); err != nil {
+			return "", fmt.Errorf("cannot create the folder: %w", err)
+		}
 	}
 	if err := t.insideRoot(abs); err != nil { // the new folder could itself be a link
 		return "", err
@@ -390,14 +435,14 @@ func (t *toolbox) writeFile(p, content string, appendTo bool) (string, error) {
 	// What the file held before, so the live view can say "+12 -3".
 	var before []byte
 	if t.progress != nil && !appendTo {
-		before, _ = os.ReadFile(abs)
+		before, _ = root.ReadFile(rel)
 	}
 
 	flags := os.O_WRONLY | os.O_CREATE | os.O_TRUNC
 	if appendTo {
 		flags = os.O_WRONLY | os.O_CREATE | os.O_APPEND
 	}
-	file, err := os.OpenFile(abs, flags, 0o644)
+	file, err := root.OpenFile(rel, flags, 0o644)
 	if err != nil {
 		return "", fmt.Errorf("cannot write %s: %w", rel, err)
 	}
