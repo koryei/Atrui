@@ -142,7 +142,7 @@ func absSame(a, b string) bool {
 // projectSettings turns a registered project into the work loop's Pass 7
 // settings. Worker routing only applies when API accounts exist.
 func projectSettings(p projects.Project, a *app, cache contract.Cache, accounts, stage bool) pass7 {
-	s := pass7{PreviewCmd: p.PreviewCmd, PreviewURL: p.PreviewURL, Groundbox: p.Groundbox, Project: p.Name, Moonshot: p.Mode == projects.ModeMoonshot, DailyTargetUSD: p.DailyBudgetUSD}
+	s := pass7{PreviewCmd: p.PreviewCmd, PreviewURL: p.PreviewURL, Project: p.Name, Moonshot: p.Mode == projects.ModeMoonshot, DailyTargetUSD: p.DailyBudgetUSD}
 	if stage {
 		s.Stage, s.PromoteEvery, s.PromoteMode = stageBranch, promoteEvery, p.Promote
 		if _, err := execRunner(context.Background(), p.Path, "git", "remote", "get-url", "origin"); err == nil {
@@ -189,13 +189,32 @@ func (sw *fleet) run(ctx context.Context, agentSock, controlSock string) error {
 	sw.server, sw.control = srv, control
 	d.register(srv)
 	d.registerScreen(control)
-	go srv.Serve(ctx)
-	go control.Serve(ctx)
+	bgCtx, stopBg := context.WithCancel(ctx)
+	var bg sync.WaitGroup
+	defer bg.Wait()
 	defer srv.Close()
 	defer control.Close()
+	// Both command servers run under bgCtx and are joined by the deferred
+	// bg.Wait above, so neither socket outlives the loops that use them.
+	bg.Add(1)
+	go func() {
+		defer bg.Done()
+		_ = srv.Serve(bgCtx)
+	}()
+	bg.Add(1)
+	go func() {
+		defer bg.Done()
+		_ = control.Serve(bgCtx)
+	}()
 
-	go sw.writePortfoliosOnMilestone(ctx)
-	sw.swarm.start(ctx, sw.bus)
+	bg.Add(1)
+	go func() {
+		defer bg.Done()
+		sw.writePortfoliosOnMilestone(bgCtx)
+	}()
+	waitSwarm := sw.swarm.start(bgCtx, sw.bus)
+	defer waitSwarm()
+	defer stopBg()
 
 	var wg sync.WaitGroup
 	errs := make(chan error, len(sw.runs))

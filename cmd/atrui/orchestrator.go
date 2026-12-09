@@ -184,6 +184,9 @@ type orchestrator struct {
 	// verifier runs the project's full tests on stage before it is pushed, for
 	// projects whose tasks get the quick check (see stage_verify.go).
 	verifier stageVerifier
+	// verifyDirMu serializes access to the shared .atrui/verify checkout across
+	// stage verification (fullSuiteAt) and goal QA (runQAChecks).
+	verifyDirMu sync.Mutex
 	// failures remembers what each ticket's last failed attempt looked like.
 	failures failureMemory
 
@@ -265,6 +268,7 @@ func (o *orchestrator) Run(ctx context.Context) error {
 	workers.Wait()
 	stopReplies()
 	<-watcherDone
+	o.background.Wait()
 
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()

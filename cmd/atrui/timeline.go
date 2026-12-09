@@ -70,10 +70,12 @@ type timelineRecorder struct {
 }
 
 // start follows the bus until ctx ends. It subscribes before it returns, so
-// nothing published afterwards is missed.
-func (r *timelineRecorder) start(ctx context.Context, b bus.Bus) {
+// nothing published afterwards is missed, and returns a wait function.
+func (r *timelineRecorder) start(ctx context.Context, b bus.Bus) func() {
 	events, cancel := b.Subscribe(512, timelineEvents...)
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		defer cancel()
 		for {
 			select {
@@ -87,6 +89,7 @@ func (r *timelineRecorder) start(ctx context.Context, b bus.Bus) {
 			}
 		}
 	}()
+	return func() { <-done }
 }
 
 // record saves one event under its goal, when it has one.

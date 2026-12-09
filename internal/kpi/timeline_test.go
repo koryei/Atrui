@@ -1,6 +1,7 @@
 package kpi
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -121,5 +122,36 @@ func TestReplayShortensLongPausesButKeepsTheOrder(t *testing.T) {
 	}
 	if empty := Replay(nil, time.Second); empty.DurationMS != 0 || len(empty.Frames) != 0 {
 		t.Errorf("an empty goal replays as nothing: %+v", empty)
+	}
+}
+
+func TestTimelineSizesEvictsCompletedAndBoundsCache(t *testing.T) {
+	raw, err := OpenTimeline(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	tl := raw.(*timeline)
+
+	if err := tl.Record("g-done", Keyframe{Kind: FramePlan}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := tl.sizes["g-done"]; !ok {
+		t.Fatal("expected g-done in sizes before completion")
+	}
+	if err := tl.Record("g-done", Keyframe{Kind: FrameCompleted}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := tl.sizes["g-done"]; ok {
+		t.Error("expected g-done to be evicted from sizes on FrameCompleted")
+	}
+
+	for i := 0; i < maxTimelineSizeCache+50; i++ {
+		if err := tl.Record(fmt.Sprintf("g-%d", i), Keyframe{Kind: FramePlan}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(tl.sizes) > maxTimelineSizeCache {
+		t.Errorf("len(sizes) = %d, want <= %d", len(tl.sizes), maxTimelineSizeCache)
 	}
 }

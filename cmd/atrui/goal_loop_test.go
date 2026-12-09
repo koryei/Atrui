@@ -3,7 +3,11 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -308,5 +312,94 @@ func TestAMilestoneWaitsForGoalsStillInTheLoop(t *testing.T) {
 	advance(f)
 	if f.o.goalsOpen() {
 		t.Fatal("a verified goal should not count as open")
+	}
+}
+
+func TestGoalLogCanonicalizesConcurrentAppendsAndCompactsOnUpdate(t *testing.T) {
+	dir := t.TempDir()
+	g1 := newGoalLog(dir)
+	g2 := newGoalLog(filepath.Join(dir, ".", "sub", ".."))
+	if g1 != g2 {
+		t.Fatal("newGoalLog with equivalent relative paths returned different instances")
+	}
+	if err := g1.append(goalRecord{ID: "g-base", Title: "Base", Created: time.Now(), State: goalPlanned}); err != nil {
+		t.Fatal(err)
+	}
+
+	const n = 20
+	errs := make(chan error, n*2)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(2)
+		go func(idx int) {
+			defer wg.Done()
+			err := g1.append(goalRecord{
+				ID:      fmt.Sprintf("g-%d", idx),
+				Title:   fmt.Sprintf("Goal %d", idx),
+				Created: time.Now().Add(time.Duration(idx) * time.Millisecond),
+				State:   goalPlanned,
+			})
+			if err != nil {
+				errs <- err
+			}
+		}(i)
+		go func(idx int) {
+			defer wg.Done()
+			_, err := g2.update("g-base", func(r *goalRecord) {
+				r.Tasks++
+				r.PhaseNote = fmt.Sprintf("step %d", idx)
+			})
+			if err != nil {
+				errs <- err
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+
+	goals, err := g1.list()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(goals) != n+1 {
+		t.Fatalf("got %d goals, want %d", len(goals), n+1)
+	}
+	base, ok := g1.find("g-base")
+	if !ok || base.Tasks != n {
+		t.Fatalf("g-base = %+v (ok=%v), want Tasks=%d", base, ok, n)
+	}
+	// Compacted file should hold one line per distinct goal.
+	if _, err := g1.update("g-base", func(r *goalRecord) { r.Phase = phaseVerified }); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(g1.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != n+1 {
+		t.Errorf("goals.jsonl has %d lines after compaction, want %d", len(lines), n+1)
+	}
+}
+
+func TestGoalLoopStateEvictsFinishedGoals(t *testing.T) {
+	f := loopGoal(t, "Add profile")
+	rec, _ := newGoalLog(f.repo).find("g1")
+	f.o.waitGoal(rec, "temporary outage")
+	if _, ok := f.o.loop.retryAt["g1"]; !ok {
+		t.Fatal("expected g1 in retryAt while paused")
+	}
+	f.o.verifyGoal(rec)
+	if _, ok := f.o.loop.retryAt["g1"]; ok {
+		t.Error("expected g1 to be evicted from retryAt after verifyGoal")
+	}
+
+	f.o.loop.rest("g-cancelled", time.Now().Add(time.Minute))
+	f.o.loop.prune(map[string]bool{})
+	if len(f.o.loop.retryAt) != 0 {
+		t.Errorf("retryAt = %v, want empty after prune", f.o.loop.retryAt)
 	}
 }

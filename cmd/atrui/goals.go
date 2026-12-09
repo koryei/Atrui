@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -118,6 +119,9 @@ var goalLogs sync.Map
 
 func newGoalLog(projectDir string) *goalLog {
 	path := filepath.Join(projectDir, stateDirName, "goals.jsonl")
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
 	shared, _ := goalLogs.LoadOrStore(path, &goalLog{path: path})
 	return shared.(*goalLog)
 }
@@ -128,6 +132,8 @@ func newGoalID(now time.Time) string {
 }
 
 func (g *goalLog) append(rec goalRecord) error {
+	g.updateMu.Lock()
+	defer g.updateMu.Unlock()
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if err := os.MkdirAll(filepath.Dir(g.path), 0o755); err != nil {
@@ -137,19 +143,28 @@ func (g *goalLog) append(rec goalRecord) error {
 	if err != nil {
 		return err
 	}
-	defer file.Close()
 	line, err := json.Marshal(rec)
 	if err != nil {
+		file.Close()
 		return err
 	}
-	_, err = file.Write(append(line, '\n'))
-	return err
+	_, writeErr := file.Write(append(line, '\n'))
+	var syncErr error
+	if writeErr == nil {
+		syncErr = file.Sync()
+	}
+	closeErr := file.Close()
+	return errors.Join(writeErr, syncErr, closeErr)
 }
 
 // list returns every goal, newest first.
 func (g *goalLog) list() ([]goalRecord, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	return g.listLocked()
+}
+
+func (g *goalLog) listLocked() ([]goalRecord, error) {
 	file, err := os.Open(g.path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -190,18 +205,64 @@ func (g *goalLog) find(id string) (goalRecord, bool) {
 	return goalRecord{}, false
 }
 
-// update changes the newest record of a goal and saves it again. Several
-// workers can finish tasks at once, so the read, change and write happen as
-// one step.
+// update changes the newest record of a goal and compacts goals.jsonl
+// atomically. Several workers can finish tasks at once, so the read, change
+// and write happen as one step.
 func (g *goalLog) update(id string, change func(*goalRecord)) (goalRecord, error) {
 	g.updateMu.Lock()
 	defer g.updateMu.Unlock()
-	rec, ok := g.find(id)
-	if !ok {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	goals, err := g.listLocked()
+	if err != nil {
+		return goalRecord{}, err
+	}
+	idx := -1
+	for i := range goals {
+		if goals[i].ID == id {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
 		return goalRecord{}, errGoalUnknown
 	}
-	change(&rec)
-	return rec, g.append(rec)
+	change(&goals[idx])
+	if err := g.writeLocked(goals); err != nil {
+		return goalRecord{}, err
+	}
+	return goals[idx], nil
+}
+
+func (g *goalLog) writeLocked(goals []goalRecord) error {
+	if err := os.MkdirAll(filepath.Dir(g.path), 0o755); err != nil {
+		return err
+	}
+	var buf bytes.Buffer
+	for _, rec := range goals {
+		line, err := json.Marshal(rec)
+		if err != nil {
+			return err
+		}
+		buf.Write(line)
+		buf.WriteByte('\n')
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(g.path), ".goals-*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	_, writeErr := tmp.Write(buf.Bytes())
+	var syncErr error
+	if writeErr == nil {
+		syncErr = tmp.Sync()
+	}
+	closeErr := tmp.Close()
+	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), g.path)
 }
 
 var errGoalUnknown = errors.New("no such goal")

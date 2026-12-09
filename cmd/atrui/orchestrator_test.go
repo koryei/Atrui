@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -537,6 +538,63 @@ func TestTicketsLeftInProgressByADeadRunAreRecovered(t *testing.T) {
 	}
 	if got.Attempts != 1 {
 		t.Errorf("attempts = %d, want 1 (the dead run's attempt must not be counted twice)", got.Attempts)
+	}
+}
+
+type destroyCheckEnv struct {
+	sandbox.Environment
+	onDestroyAll func()
+}
+
+func (e *destroyCheckEnv) DestroyAll(ctx context.Context) error {
+	if e.onDestroyAll != nil {
+		e.onDestroyAll()
+	}
+	return e.Environment.DestroyAll(ctx)
+}
+
+func TestShutdownWaitsForBackgroundBeforeDestroyAll(t *testing.T) {
+	f := newSwarm(t, ownFileTicket("T-1"))
+	f.agent.act = writesOwnFile
+	f.o.cfg.Drain = false
+	f.o.cfg.Stage = "stage"
+	f.o.cfg.FullCheck = "true"
+
+	verifyStarted := make(chan struct{})
+	var verifyOnce sync.Once
+	var verifyDone atomic.Bool
+	var destroyStarted atomic.Bool
+
+	f.o.cfg.FullSuite = func(context.Context, string) (string, error) {
+		verifyOnce.Do(func() { close(verifyStarted) })
+		time.Sleep(40 * time.Millisecond)
+		if destroyStarted.Load() {
+			t.Error("background verifier was still running when DestroyAll started")
+		}
+		verifyDone.Store(true)
+		return "", nil
+	}
+	f.o.env = &destroyCheckEnv{
+		Environment: f.env,
+		onDestroyAll: func() {
+			destroyStarted.Store(true)
+			if !verifyDone.Load() {
+				t.Error("DestroyAll ran before background verifier finished")
+			}
+		},
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- f.o.Run(ctx) }()
+
+	<-verifyStarted
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if !verifyDone.Load() || !destroyStarted.Load() {
+		t.Fatalf("verifyDone=%v destroyStarted=%v, want both true", verifyDone.Load(), destroyStarted.Load())
 	}
 }
 

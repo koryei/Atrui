@@ -1,6 +1,7 @@
 package pool
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -221,7 +222,7 @@ func (l *ledger) reserve(accountID, ticketID string, tier Tier, limit budgetLimi
 		rowID int64
 		grant int64
 	)
-	err := inTx(l.db, func(tx *sql.Tx) error {
+	err := inTx(l.db, func(tx sqlTX) error {
 		ceilings, err := l.ceilings(tx, accountID, ticketID, tier, limit, day)
 		if err != nil {
 			return err
@@ -274,7 +275,7 @@ func (l *ledger) counted() string {
 // ceilings lists, in the order they are reported, the room left under each
 // limit that applies to this account and tier today. Money that is only
 // reserved counts as spent, so the room can never be promised twice.
-func (l *ledger) ceilings(tx *sql.Tx, accountID, ticketID string, tier Tier, limit budgetLimits, day string) ([]ceiling, error) {
+func (l *ledger) ceilings(tx sqlTX, accountID, ticketID string, tier Tier, limit budgetLimits, day string) ([]ceiling, error) {
 	today, total, err := sums(tx, accountID, day, l.counted())
 	if err != nil {
 		return nil, err
@@ -335,10 +336,17 @@ type spendSummary struct {
 	tierToday map[Tier]int64
 }
 
-// spendByAccount reads every account's spending in one query.
+// spendByAccount reads every account's spending and tier breakdown in one read
+// transaction so account totals and tier totals see the same snapshot.
 func (l *ledger) spendByAccount() (map[string]spendSummary, error) {
 	day := dayOf(l.now())
-	rows, err := l.db.Query(`SELECT account_id,
+	tx, err := l.db.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	rows, err := tx.Query(`SELECT account_id,
 			COALESCE(SUM(CASE WHEN day = ? THEN cost_micro ELSE 0 END), 0),
 			COALESCE(SUM(cost_micro), 0),
 			COALESCE(SUM(CASE WHEN day = ? THEN 1 ELSE 0 END), 0),
@@ -363,12 +371,15 @@ func (l *ledger) spendByAccount() (map[string]spendSummary, error) {
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return nil, err
 	}
-	return out, l.addTierSpending(out, day)
+	if err := l.addTierSpending(tx, out, day); err != nil {
+		return nil, err
+	}
+	return out, tx.Commit()
 }
 
 // addTierSpending fills in each account's spending on each tier today.
-func (l *ledger) addTierSpending(out map[string]spendSummary, day string) error {
-	rows, err := l.db.Query(`SELECT account_id, tier, COALESCE(SUM(cost_micro), 0)
+func (l *ledger) addTierSpending(tx *sql.Tx, out map[string]spendSummary, day string) error {
+	rows, err := tx.Query(`SELECT account_id, tier, COALESCE(SUM(cost_micro), 0)
 		FROM ledger WHERE day = ? GROUP BY account_id, tier`, day)
 	if err != nil {
 		return err
@@ -420,8 +431,10 @@ func (r *reservation) Settle(u Usage) (float64, error) {
 	if u.PromptTokens < 0 || u.CompletionTokens < 0 || u.CachedTokens < 0 || u.CachedTokens > u.PromptTokens {
 		return 0, fmt.Errorf("impossible token counts: %+v", u)
 	}
-	if err := r.finish(); err != nil {
-		return 0, err
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.done {
+		return 0, errors.New("reservation already settled or cancelled")
 	}
 	cost := costMicro(r.prices, u)
 	_, err := r.l.db.Exec(`UPDATE ledger SET prompt_tokens = ?, completion_tokens = ?, cached_tokens = ?,
@@ -429,6 +442,7 @@ func (r *reservation) Settle(u Usage) (float64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("record spending: %w", err)
 	}
+	r.done = true
 	return usdOf(cost), nil
 }
 
@@ -440,8 +454,10 @@ func (r *reservation) SettleUSD(costUSD float64, u Usage) (float64, error) {
 	if u.PromptTokens < 0 || u.CompletionTokens < 0 || u.CachedTokens < 0 || u.CachedTokens > u.PromptTokens {
 		return 0, fmt.Errorf("impossible token counts: %+v", u)
 	}
-	if err := r.finish(); err != nil {
-		return 0, err
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.done {
+		return 0, errors.New("reservation already settled or cancelled")
 	}
 	cost := microOf(costUSD)
 	_, err := r.l.db.Exec(`UPDATE ledger SET prompt_tokens = ?, completion_tokens = ?, cached_tokens = ?,
@@ -449,6 +465,7 @@ func (r *reservation) SettleUSD(costUSD float64, u Usage) (float64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("record spending: %w", err)
 	}
+	r.done = true
 	return usdOf(cost), nil
 }
 
@@ -460,8 +477,10 @@ func (r *reservation) Park(ref string, u Usage) error {
 	if u.PromptTokens < 0 || u.CompletionTokens < 0 || u.CachedTokens < 0 || u.CachedTokens > u.PromptTokens {
 		return fmt.Errorf("impossible token counts: %+v", u)
 	}
-	if err := r.finish(); err != nil {
-		return err
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.done {
+		return errors.New("reservation already settled or cancelled")
 	}
 	// cost_micro keeps the worst case and settled stays 0: the row counts
 	// against every ceiling until SettleParked replaces the figure.
@@ -470,6 +489,7 @@ func (r *reservation) Park(ref string, u Usage) error {
 	if err != nil {
 		return fmt.Errorf("record the parked run: %w", err)
 	}
+	r.done = true
 	return nil
 }
 
@@ -523,15 +543,48 @@ func (r *reservation) Cancel() {
 	r.l.db.Exec(`DELETE FROM ledger WHERE id = ? AND settled = 0`, r.id)
 }
 
-// inTx runs fn in a transaction, committing only if it succeeds.
-func inTx(db *sql.DB, fn func(*sql.Tx) error) error {
-	tx, err := db.Begin()
+type sqlTX interface {
+	Exec(query string, args ...any) (sql.Result, error)
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+type connTx struct {
+	conn *sql.Conn
+}
+
+func (c connTx) Exec(query string, args ...any) (sql.Result, error) {
+	return c.conn.ExecContext(context.Background(), query, args...)
+}
+
+func (c connTx) QueryRow(query string, args ...any) *sql.Row {
+	return c.conn.QueryRowContext(context.Background(), query, args...)
+}
+
+// inTx runs fn in a BEGIN IMMEDIATE write transaction, committing only if it
+// succeeds. Using BEGIN IMMEDIATE avoids SQLite deferred-lock upgrade deadlocks
+// across concurrent handles.
+func inTx(db *sql.DB, fn func(sqlTX) error) error {
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
 	if err != nil {
 		return err
 	}
-	if err := fn(tx); err != nil {
-		tx.Rollback()
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
 		return err
 	}
-	return tx.Commit()
+	committed := false
+	defer func() {
+		if !committed {
+			_, _ = conn.ExecContext(ctx, "ROLLBACK")
+		}
+	}()
+	if err := fn(connTx{conn: conn}); err != nil {
+		return err
+	}
+	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
+		return err
+	}
+	committed = true
+	return nil
 }

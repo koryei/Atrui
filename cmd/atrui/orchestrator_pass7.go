@@ -57,12 +57,6 @@ type pass7 struct {
 	PreviewCmd string
 	PreviewURL string
 
-	// Groundbox is the hook for sending QA tickets to Groundbox sandboxes.
-	// Groundbox (ticket T-010) is not built, so this is read but not acted
-	// on: QA tickets run like any other ticket. When it exists, routeFor is
-	// where QA tickets get their own destination.
-	Groundbox bool
-
 	// SystemPrefix is the frozen prompt prefix for gateway runs (see
 	// prefix.go). Empty: the gateway's own short instructions.
 	SystemPrefix string

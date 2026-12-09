@@ -66,10 +66,15 @@ var swarmEventTypes = []string{
 // start follows the bus until ctx ends. It subscribes before returning, so no
 // event published after start is missed, and it reads back the recent messages,
 // so a screen opened after the daemon restarted still has a feed.
-func (t *swarmTracker) start(ctx context.Context, b bus.Bus) {
+func (t *swarmTracker) start(ctx context.Context, b bus.Bus) func() {
 	events, cancel := b.Subscribe(256, swarmEventTypes...)
 	t.restoreCollab(b)
-	go t.follow(ctx, events, cancel)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		t.follow(ctx, events, cancel)
+	}()
+	return func() { <-done }
 }
 
 func (t *swarmTracker) follow(ctx context.Context, events <-chan bus.Event, cancel func()) {
@@ -160,6 +165,8 @@ func (t *swarmTracker) spawn(ev bus.Event) {
 }
 
 // dropOldestEnded keeps memory bounded when many agents come and go.
+// If EventAgentFinished was dropped for older agents, it falls back to
+// evicting the oldest stale agent.
 func (t *swarmTracker) dropOldestEnded() {
 	var oldestKey string
 	var oldest time.Time
@@ -169,6 +176,17 @@ func (t *swarmTracker) dropOldestEnded() {
 		}
 		if oldestKey == "" || a.view.Ended.Before(oldest) {
 			oldestKey, oldest = key, a.view.Ended
+		}
+	}
+	if oldestKey == "" {
+		for key, a := range t.agents {
+			at := a.view.Started
+			if n := len(a.view.Stream); n > 0 && a.view.Stream[n-1].At.After(at) {
+				at = a.view.Stream[n-1].At
+			}
+			if oldestKey == "" || at.Before(oldest) {
+				oldestKey, oldest = key, at
+			}
 		}
 	}
 	delete(t.agents, oldestKey)

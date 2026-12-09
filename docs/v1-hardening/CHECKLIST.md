@@ -59,28 +59,28 @@ Strictly ordered, file-by-file fix checklist grouped into 4 independent batches.
 **Goal:** Eliminate build-tree corruption, shutdown races, goroutine leaks, SQLite lock failures, and stranded budget holds.
 
 ### 2A. Fix `.atrui/verify` Working Tree Race
-- [ ] `cmd/atrui/orchestrator.go` — Add `verifyDirMu sync.Mutex` field on `orchestrator`.
-- [ ] `cmd/atrui/stage_verify.go` — Acquire `o.verifyDirMu` around the entire `verifyCheckout` -> `setup` -> `build` -> `test` sequence in `fullSuiteAt` (lines 139-183).
-- [ ] `cmd/atrui/goal_qa.go` — Acquire the same `o.verifyDirMu` around `verifyCheckout` -> `setup` -> `build` -> `test` in `runQAChecks` (lines 84-126).
-- [ ] `cmd/atrui/stage_verify_test.go` — Add a `-race` test invoking `fullSuiteAt` and `runQAChecks` concurrently against the same repo to verify zero working-tree collisions or `.git/index.lock` errors.
+- [x] `cmd/atrui/orchestrator.go` — Add `verifyDirMu sync.Mutex` field on `orchestrator`.
+- [x] `cmd/atrui/stage_verify.go` — Acquire `o.verifyDirMu` around the entire `verifyCheckout` -> `setup` -> `build` -> `test` sequence in `fullSuiteAt` (lines 139-183).
+- [x] `cmd/atrui/goal_qa.go` — Acquire the same `o.verifyDirMu` around `verifyCheckout` -> `setup` -> `build` -> `test` in `runQAChecks` (lines 84-126).
+- [x] `cmd/atrui/stage_verify_test.go` — Add a `-race` test invoking `fullSuiteAt` and `runQAChecks` concurrently against the same repo to verify zero working-tree collisions or `.git/index.lock` errors.
 
 ### 2B. Fix Shutdown Ordering & Untracked Goroutines
-- [ ] `cmd/atrui/orchestrator.go` — Move `o.background.Wait()` to execute **before** `o.env.DestroyAll(cleanup)` (currently `defer o.background.Wait()` at line 236 runs after line 271).
-- [ ] `cmd/atrui/goal_loop.go` — Track `makePreview(rec)` (line 173) under `o.background` and pass a cancellable context instead of launching an unmanaged goroutine.
-- [ ] `cmd/atrui/fleet_serve.go` — Bind `timelineRecorder.start` (line 76) and `f.ipc.Run` (line 102) to `runCtx` and join them on exit before `defer tl.Close()` / `defer events.Close()`; track and join `charges.run(runCtx)` (line 123) **before** calling `charges.settleAll(finalCtx)` (line 142) and closing `events`.
-- [ ] `cmd/atrui/fleet.go` — Track `srv.Serve(ctx)` (line 182) and cleanly wait on background loops on context cancel.
-- [ ] `cmd/atrui/orchestrator_test.go` & `cmd/atrui/charges_test.go` — Add shutdown `-race` tests verifying no writes hit closed DBs/event buses and no background git ops run during `DestroyAll`.
+- [x] `cmd/atrui/orchestrator.go` — Move `o.background.Wait()` to execute **before** `o.env.DestroyAll(cleanup)` (currently `defer o.background.Wait()` at line 236 runs after line 271).
+- [x] `cmd/atrui/goal_loop.go` — Track `makePreview(rec)` (line 173) under `o.background` and pass a cancellable context instead of launching an unmanaged goroutine.
+- [x] `cmd/atrui/fleet_serve.go` — Bind `timelineRecorder.start` (line 76) and `f.ipc.Run` (line 102) to `runCtx` and join them on exit before `defer tl.Close()` / `defer events.Close()`; track and join `charges.run(runCtx)` (line 123) **before** calling `charges.settleAll(finalCtx)` (line 142) and closing `events`.
+- [x] `cmd/atrui/fleet.go` — Track `srv.Serve(ctx)` (line 182) and cleanly wait on background loops on context cancel.
+- [x] `cmd/atrui/orchestrator_test.go` & `cmd/atrui/charges_test.go` — Add shutdown `-race` tests verifying no writes hit closed DBs/event buses and no background git ops run during `DestroyAll`.
 
 ### 2C. Fix SQLite Contention & Stranded Ledger Reservations
-- [ ] `internal/bus/impl_bus.go` — Call `db.SetMaxOpenConns(1)` for on-disk `bus.db` (lines 54-62), not only `:memory:`.
-- [ ] `internal/kpi/impl_timeline.go` — Call `db.SetMaxOpenConns(1)` for on-disk `timeline.db` (lines 29-37), not only `:memory:`.
-- [ ] `internal/pool/impl_ledger.go` — Switch write transactions in `inTx` (lines 224, 527) to `BEGIN IMMEDIATE`; move `r.finish()` **after** successful `r.l.db.Exec(...)` in `Settle`, `SettleUSD`, and `Park` (lines 419-474) so a DB error does not permanently strand a hold; wrap `spendByAccount()` + `addTierSpending()` (lines 339-393) in one read transaction.
-- [ ] `internal/pool/pool_ledger_test.go` & `internal/bus/bus_test.go` — Add concurrent multi-handle `-race` tests and failed-DB-write retry tests for `SettleUSD`/`Park`.
+- [x] `internal/bus/impl_bus.go` — Call `db.SetMaxOpenConns(1)` for on-disk `bus.db` (lines 54-62), not only `:memory:`.
+- [x] `internal/kpi/impl_timeline.go` — Call `db.SetMaxOpenConns(1)` for on-disk `timeline.db` (lines 29-37), not only `:memory:`.
+- [x] `internal/pool/impl_ledger.go` — Switch write transactions in `inTx` (lines 224, 527) to `BEGIN IMMEDIATE`; move `r.finish()` **after** successful `r.l.db.Exec(...)` in `Settle`, `SettleUSD`, and `Park` (lines 419-474) so a DB error does not permanently strand a hold; wrap `spendByAccount()` + `addTierSpending()` (lines 339-393) in one read transaction.
+- [x] `internal/pool/pool_ledger_test.go` & `internal/bus/bus_test.go` — Add concurrent multi-handle `-race` tests and failed-DB-write retry tests for `SettleUSD`/`Park`.
 
 ### 2D. Harden JSONL Stores & Bound In-Memory Maps
-- [ ] `cmd/atrui/goals.go` — Canonicalize paths with `filepath.Abs` in `goalLogs` (line 117), take `g.updateMu` in `append()`, compact `goals.jsonl` atomically on `update()`, and call `tmp.Sync()` before `os.Rename`.
-- [ ] `internal/blackboard/impl_store.go` & `internal/lessons/impl_store.go` — Add `tmp.Sync()` before `os.Rename` on atomic writes.
-- [ ] `cmd/atrui/charges.go`, `cmd/atrui/goal_loop.go`, `internal/kpi/impl_timeline.go`, `cmd/atrui/swarm.go` — Evict settled entries from `chargeReconciler.warned`, finished goals from `goalLoopState.retryAt` and `timeline.sizes`, and fix `swarm.dropOldestEnded()` (lines 157-175) to fall back to evicting the oldest stale agent if `EventAgentFinished` was dropped.
+- [x] `cmd/atrui/goals.go` — Canonicalize paths with `filepath.Abs` in `goalLogs` (line 117), take `g.updateMu` in `append()`, compact `goals.jsonl` atomically on `update()`, and call `tmp.Sync()` before `os.Rename`.
+- [x] `internal/blackboard/impl_store.go` & `internal/lessons/impl_store.go` — Add `tmp.Sync()` before `os.Rename` on atomic writes.
+- [x] `cmd/atrui/charges.go`, `cmd/atrui/goal_loop.go`, `internal/kpi/impl_timeline.go`, `cmd/atrui/swarm.go` — Evict settled entries from `chargeReconciler.warned`, finished goals from `goalLoopState.retryAt` and `timeline.sizes`, and fix `swarm.dropOldestEnded()` (lines 157-175) to fall back to evicting the oldest stale agent if `EventAgentFinished` was dropped.
 
 ---
 

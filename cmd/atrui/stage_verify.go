@@ -145,6 +145,8 @@ func (o *orchestrator) fullSuiteAt(ctx context.Context, sha string) (string, err
 		return "", err
 	}
 	defer release()
+	o.verifyDirMu.Lock()
+	defer o.verifyDirMu.Unlock()
 	dir, err := o.verifyCheckout(ctx, sha)
 	if err != nil {
 		return "", err

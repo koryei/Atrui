@@ -55,12 +55,16 @@ func (o *orchestrator) goalCommits(thread string) []string {
 // A failure is remembered as a sentence, never raised: the work is finished
 // either way.
 func (o *orchestrator) makePreview(rec goalRecord) {
+	o.makePreviewCtx(context.Background(), rec)
+}
+
+func (o *orchestrator) makePreviewCtx(ctx context.Context, rec goalRecord) {
 	commits := o.goalCommits(rec.ID)
 	tip := ""
 	if len(commits) > 0 {
 		tip = commits[0]
 	}
-	link, problem := o.previewFor(rec, tip)
+	link, problem := o.previewFor(ctx, rec, tip)
 	if _, err := newGoalLog(o.repo).update(rec.ID, func(r *goalRecord) { r.Preview, r.PreviewError = link, problem }); err != nil {
 		o.logf("could not save the preview of goal %s: %v", rec.ID, err)
 	}
@@ -69,7 +73,7 @@ func (o *orchestrator) makePreview(rec goalRecord) {
 	}
 }
 
-func (o *orchestrator) previewFor(rec goalRecord, tip string) (link, problem string) {
+func (o *orchestrator) previewFor(parent context.Context, rec goalRecord, tip string) (link, problem string) {
 	if o.cfg.PreviewCmd == "" {
 		replacer := strings.NewReplacer("{goal}", rec.ID, "{commit}", shortSHA(tip))
 		link = replacer.Replace(o.cfg.PreviewURL)
@@ -78,7 +82,10 @@ func (o *orchestrator) previewFor(rec goalRecord, tip string) (link, problem str
 		}
 		return link, ""
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), previewTimeout)
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, previewTimeout)
 	defer cancel()
 	if tip == "" {
 		return "", "no finished work to preview"

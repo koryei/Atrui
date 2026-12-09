@@ -214,3 +214,38 @@ func TestTheRealSuiteFailingKeepsStageOffTheRemote(t *testing.T) {
 		t.Error("work that fails the project's own suite was pushed")
 	}
 }
+
+func TestFullSuiteAndQAChecksSerializeVerifyCheckout(t *testing.T) {
+	v := newVerifyFixture(t, "T-1.txt", "T-2.txt")
+	v.f.o.cfg.FullCheck = `head1=$(git rev-parse HEAD); sleep 0.05; head2=$(git rev-parse HEAD); test "$head1" = "$head2"`
+
+	// Seed .atrui/verify once or let concurrent callers race on creation + checkout.
+	const workers = 4
+	errs := make(chan error, workers*2)
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			if out, err := v.f.o.fullSuiteAt(context.Background(), v.shas[0]); err != nil {
+				errs <- fmt.Errorf("fullSuiteAt(%s): %v\n%s", v.shas[0], err, out)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			checks, err := v.f.o.runQAChecks(context.Background(), v.shas[1])
+			if err != nil {
+				errs <- fmt.Errorf("runQAChecks(%s): %v", v.shas[1], err)
+				return
+			}
+			if !checks.TestsOK {
+				errs <- fmt.Errorf("runQAChecks(%s) failed: %s", v.shas[1], checks.TestOutput)
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
+}
