@@ -27,7 +27,7 @@ type wizard struct {
 
 	// secret reads a value the person pastes. On a terminal it is hidden.
 	secret   func() (string, error)
-	validate func(ctx context.Context, kind connect.Kind, address, key string) error
+	validate func(ctx context.Context, c connect.Connection) error
 	save     func(dir string, c connect.Connection) (connect.Saved, error)
 	// signIn runs a seat's own sign-in program (Codex or Claude Code).
 	signIn func(seatID string) error
@@ -38,7 +38,7 @@ func newWizard(dir string, in io.Reader, out io.Writer) *wizard {
 	reader := bufio.NewReader(in)
 	w := &wizard{
 		dir: dir, in: reader, out: out,
-		validate: connect.Validate, save: connect.Save, color: isTerminal(out),
+		validate: connect.ValidateConnection, save: connect.Save, color: isTerminal(out),
 	}
 	w.secret = func() (string, error) { return readSecret(reader, in, out) }
 	w.signIn = func(id string) error {
@@ -129,7 +129,7 @@ func (w *wizard) connectOne(ctx context.Context, p connect.Provider) (bool, erro
 
 	switch {
 	case !p.UsesKey:
-		if err := w.validate(ctx, p.Kind, "", ""); err != nil {
+		if err := w.validate(ctx, conn); err != nil {
 			w.bad("%v", err)
 			return false, nil
 		}
@@ -140,18 +140,34 @@ func (w *wizard) connectOne(ctx context.Context, p connect.Provider) (bool, erro
 		}
 		conn.Seats = seats
 	default:
-		if p.AsksAddress {
+		switch {
+		case p.AsksRegion:
+			region, err := w.ask("AWS region:", "us-east-1")
+			if err != nil {
+				return false, err
+			}
+			conn.Region = region
+		case p.AsksAddress:
 			address, err := w.ask("Address of the service (for example https://openrouter.ai/api/v1):", "")
 			if err != nil {
 				return false, err
 			}
 			conn.Address = address
 		}
-		keys, err := w.collectKeys(ctx, p, conn.Address)
-		if err != nil || len(keys) == 0 {
-			return false, err
+		if p.UsesSecret {
+			if err := w.collectAWS(ctx, &conn); err != nil {
+				return false, err
+			}
+			if len(conn.Keys) == 0 {
+				return false, nil
+			}
+		} else {
+			keys, err := w.collectKeys(ctx, p, conn.Address)
+			if err != nil || len(keys) == 0 {
+				return false, err
+			}
+			conn.Keys = keys
 		}
-		conn.Keys = keys
 		if p.AsksModel {
 			model, err := w.ask("Which model should it use?", p.DefaultModel)
 			if err != nil {
@@ -196,7 +212,7 @@ func (w *wizard) collectKeys(ctx context.Context, p connect.Provider, address st
 		}
 		fmt.Fprintln(w.out)
 		checkCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		err = w.validate(checkCtx, p.Kind, address, key)
+		err = w.validate(checkCtx, connect.Connection{Kind: p.Kind, Address: address, Keys: []string{key}})
 		cancel()
 		if err != nil {
 			w.bad("%v", err)
@@ -208,6 +224,40 @@ func (w *wizard) collectKeys(ctx context.Context, p connect.Provider, address st
 			return keys, nil
 		}
 	}
+}
+
+// collectAWS asks for the parts of an AWS credential and checks them together.
+// The secret is optional: a Bedrock API key is one bearer token.
+func (w *wizard) collectAWS(ctx context.Context, conn *connect.Connection) error {
+	fmt.Fprintf(w.out, "  AWS access key id (or a Bedrock API key): ")
+	key, err := w.secret()
+	if err != nil || key == "" {
+		return err
+	}
+	conn.Keys = []string{key}
+	fmt.Fprintf(w.out, "  AWS secret access key (press Enter if you only have a Bedrock API key): ")
+	secret, err := w.secret()
+	if err != nil {
+		return err
+	}
+	conn.Secret = secret
+	if secret != "" {
+		fmt.Fprintf(w.out, "  Session token, if the credential is temporary (press Enter otherwise): ")
+		token, err := w.secret()
+		if err != nil {
+			return err
+		}
+		conn.SessionToken = token
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	if err := w.validate(checkCtx, *conn); err != nil {
+		w.bad("%v", err)
+		conn.Keys = nil // let the person give up on this provider
+		return nil
+	}
+	w.good("Those AWS credentials work.")
+	return nil
 }
 
 func (w *wizard) askNumber(question string, fallback int) (int, error) {

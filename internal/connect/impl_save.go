@@ -22,15 +22,17 @@ const (
 // account is one entry of the roster's "accounts" list, in the order the
 // fields read best.
 type account struct {
-	ID            string                       `yaml:"id"`
-	ProviderType  pool.ProviderType            `yaml:"provider_type"`
-	BaseURL       string                       `yaml:"base_url"`
-	APIKeyEnv     string                       `yaml:"api_key_env"`
-	Tiers         map[pool.Tier]pool.TierModel `yaml:"tiers"`
-	Priority      int                          `yaml:"priority"`
-	MaxConcurrent int                          `yaml:"max_concurrent"`
-	DailyBudget   float64                      `yaml:"daily_budget_usd"`
-	TotalBudget   float64                      `yaml:"total_budget_usd"`
+	ID              string                       `yaml:"id"`
+	ProviderType    pool.ProviderType            `yaml:"provider_type"`
+	BaseURL         string                       `yaml:"base_url"`
+	APIKeyEnv       string                       `yaml:"api_key_env"`
+	SecretKeyEnv    string                       `yaml:"secret_key_env,omitempty"`
+	SessionTokenEnv string                       `yaml:"session_token_env,omitempty"`
+	Tiers           map[pool.Tier]pool.TierModel `yaml:"tiers"`
+	Priority        int                          `yaml:"priority"`
+	MaxConcurrent   int                          `yaml:"max_concurrent"`
+	DailyBudget     float64                      `yaml:"daily_budget_usd"`
+	TotalBudget     float64                      `yaml:"total_budget_usd"`
 }
 
 // seat is one entry of the roster's "seats" list.
@@ -72,6 +74,8 @@ func save(dir string, c Connection) (Saved, error) {
 		err = addSeats(r, p, c, &saved)
 	case c.Kind == AgentRun:
 		err = addAgentRun(r, env, p, c, &saved, set)
+	case c.Kind == Bedrock:
+		err = addBedrock(r, p, c, &saved, set)
 	default:
 		err = addGateway(r, p, c, &saved, set)
 	}
@@ -154,6 +158,66 @@ var estimatedPrices = map[Kind]pool.Prices{
 	OpenAIKey: {InputPerMTok: 2, CachedInputPerMTok: 0.5, OutputPerMTok: 8},
 	ClaudeKey: {InputPerMTok: 3, CachedInputPerMTok: 0.3, OutputPerMTok: 15},
 	Gateway:   {InputPerMTok: 1, CachedInputPerMTok: 0.25, OutputPerMTok: 4},
+	Bedrock:   {InputPerMTok: 0.3, CachedInputPerMTok: 0.03, OutputPerMTok: 1.2},
+}
+
+// defaultRegion is where Bedrock is reached when no region was given.
+const defaultRegion = "us-east-1"
+
+// addBedrock connects Amazon Bedrock: an AWS access key (and secret), or one
+// Bedrock API key. The credential parts go into their own environment
+// variables, one set per account, so several can be connected side by side.
+func addBedrock(r *roster, p Provider, c Connection, saved *Saved, set func(name, value string)) error {
+	if len(c.Keys) != 1 || strings.TrimSpace(c.Keys[0]) == "" {
+		return errors.New("an AWS access key id (or a Bedrock API key) is needed")
+	}
+	model := orDefault(c.Model, p.DefaultModel)
+	if model == "" {
+		return errors.New("a model id is needed, for example amazon.nova-lite-v1:0")
+	}
+	region := strings.TrimSpace(c.Region)
+	if region == "" {
+		region = defaultRegion
+	}
+	daily := c.DailyBudgetUSD
+	if daily <= 0 {
+		daily = defaultDailyUSD
+	}
+
+	used := r.ids()
+	n := 1
+	for used[fmt.Sprintf("bedrock_%d", n)] {
+		n++
+	}
+	id := fmt.Sprintf("bedrock_%d", n)
+	accessName := fmt.Sprintf("BEDROCK_%d_ACCESS_KEY_ID", n)
+	regionName := fmt.Sprintf("BEDROCK_%d_REGION", n)
+	set(accessName, strings.TrimSpace(c.Keys[0]))
+	set(regionName, region)
+	account := account{
+		ID: id, ProviderType: pool.ProviderBedrock,
+		BaseURL:   fmt.Sprintf("https://bedrock-runtime.${%s}.amazonaws.com", regionName),
+		APIKeyEnv: accessName,
+		Priority:  1, MaxConcurrent: 3, DailyBudget: daily, TotalBudget: daily * totalPerDaily,
+	}
+	if secret := strings.TrimSpace(c.Secret); secret != "" {
+		account.SecretKeyEnv = fmt.Sprintf("BEDROCK_%d_SECRET_ACCESS_KEY", n)
+		set(account.SecretKeyEnv, secret)
+	}
+	if token := strings.TrimSpace(c.SessionToken); token != "" {
+		account.SessionTokenEnv = fmt.Sprintf("BEDROCK_%d_SESSION_TOKEN", n)
+		set(account.SessionTokenEnv, token)
+	}
+	tier := pool.TierModel{Model: model, Prices: estimatedPrices[Bedrock]}
+	account.Tiers = map[pool.Tier]pool.TierModel{pool.TierVolume: tier, pool.TierBrain: tier}
+	if err := r.add("accounts", account); err != nil {
+		return err
+	}
+	saved.Accounts = append(saved.Accounts, id)
+	saved.Notes = append(saved.Notes, fmt.Sprintf(
+		"Bedrock model ids and prices differ per model: check %q and correct the prices in swarm/seats.yaml so the spending numbers are exact.",
+		model))
+	return nil
 }
 
 // addGateway connects a provider reached through the OpenAI chat protocol:

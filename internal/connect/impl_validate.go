@@ -1,14 +1,18 @@
 package connect
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
+
+	"github.com/koryei/atrui/internal/aws"
 )
 
 // checkTimeout bounds one key check, so a wrong address never hangs the wizard.
@@ -47,6 +51,79 @@ func validate(ctx context.Context, kind Kind, address, key string) error {
 		return err
 	}
 	return interpret(p, address, httpClient.Do, req)
+}
+
+// validateConnection checks a whole connection. Bedrock is checked here
+// because its credential has more than one part; every other provider is
+// checked from its first key alone.
+func validateConnection(ctx context.Context, c Connection) error {
+	if c.Kind != Bedrock {
+		key := ""
+		if len(c.Keys) > 0 {
+			key = c.Keys[0]
+		}
+		return validate(ctx, c.Kind, c.Address, key)
+	}
+	return validateBedrock(ctx, c)
+}
+
+// awsRegionPattern keeps the region safe to put in an address.
+var awsRegionPattern = regexp.MustCompile(`^[a-z0-9-]+$`)
+
+// validateBedrock sends a signed (or bearer) request to the Bedrock runtime
+// for a model that does not exist. A wrong credential is refused before the
+// model is looked at, so "not found" or "invalid" means the credential works,
+// while 401/403 means it does not. The request is free: it never reaches a model.
+func validateBedrock(ctx context.Context, c Connection) error {
+	if len(c.Keys) != 1 || strings.TrimSpace(c.Keys[0]) == "" {
+		return errors.New("the AWS access key id (or Bedrock API key) is empty: paste it again")
+	}
+	access := strings.TrimSpace(c.Keys[0])
+	secret := strings.TrimSpace(c.Secret)
+	session := strings.TrimSpace(c.SessionToken)
+	if strings.ContainsAny(access+secret+session, " \t\r\n") {
+		return errors.New("the AWS credential contains spaces or line breaks: paste only the value itself")
+	}
+	region := strings.TrimSpace(c.Region)
+	if region == "" {
+		region = defaultRegion
+	}
+	if !awsRegionPattern.MatchString(region) {
+		return fmt.Errorf("%q is not an AWS region name, for example us-east-1", region)
+	}
+
+	endpoint := "https://bedrock-runtime." + region + ".amazonaws.com"
+	if c.Address != "" { // a test stand-in, or a private endpoint
+		endpoint = strings.TrimRight(c.Address, "/")
+	}
+	body := []byte("{}")
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+"/model/atrui-key-check/converse", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if secret != "" {
+		aws.Sign(req, body, region, "bedrock", aws.Credential{AccessKeyID: access, SecretAccessKey: secret, SessionToken: session}, time.Now())
+	} else {
+		req.Header.Set("Authorization", "Bearer "+access)
+	}
+
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("%w at %s: %v. Check your internet connection", ErrUnreachable, req.URL.Host, shortNetErr(err))
+	}
+	defer resp.Body.Close()
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusForbidden:
+		return fmt.Errorf("%w: Amazon Bedrock said %d. Check the access key, the secret key and the region", ErrKeyRejected, resp.StatusCode)
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return nil // rate limited means the credential was recognised
+	case resp.StatusCode >= 500:
+		return fmt.Errorf("%w: Amazon Bedrock answered with an error (%d). Try again in a minute", ErrUnreachable, resp.StatusCode)
+	case resp.StatusCode >= 400:
+		return nil // a refused model or request: the credential itself was accepted
+	}
+	return nil
 }
 
 // checkProgram makes sure the sign-in program of a subscription is installed.

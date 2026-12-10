@@ -27,8 +27,8 @@ func scriptedWizard(t *testing.T, script string) (*wizard, *bytes.Buffer, *[]con
 
 func TestTheWizardRejectsABadKeyAndAcceptsTheNextOne(t *testing.T) {
 	w, out, saved := scriptedWizard(t, "1\nbad-key\ngood-key\n\nn\n")
-	w.validate = func(_ context.Context, _ connect.Kind, _, key string) error {
-		if key == "bad-key" {
+	w.validate = func(_ context.Context, c connect.Connection) error {
+		if key := c.Keys[0]; key == "bad-key" {
 			return fmt.Errorf("%w: copy it again", connect.ErrKeyRejected)
 		}
 		return nil
@@ -52,7 +52,7 @@ func TestTheWizardRejectsABadKeyAndAcceptsTheNextOne(t *testing.T) {
 
 func TestSeveralAgentRunKeysAreCollectedUntilAnEmptyLine(t *testing.T) {
 	w, _, saved := scriptedWizard(t, "1\nkey-a\nkey-b\n\nn\n")
-	w.validate = func(context.Context, connect.Kind, string, string) error { return nil }
+	w.validate = func(context.Context, connect.Connection) error { return nil }
 
 	if _, err := w.run(context.Background()); err != nil {
 		t.Fatal(err)
@@ -65,9 +65,9 @@ func TestSeveralAgentRunKeysAreCollectedUntilAnEmptyLine(t *testing.T) {
 
 func TestAGatewayAsksForAddressKeyModelAndBudget(t *testing.T) {
 	w, _, saved := scriptedWizard(t, "6\nhttps://openrouter.ai/api/v1\nsk-or\ndeepseek/deepseek-chat\n5\nn\n")
-	w.validate = func(_ context.Context, _ connect.Kind, address, _ string) error {
-		if address != "https://openrouter.ai/api/v1" {
-			return errors.New("the key was checked against the wrong address: " + address)
+	w.validate = func(_ context.Context, c connect.Connection) error {
+		if c.Address != "https://openrouter.ai/api/v1" {
+			return errors.New("the key was checked against the wrong address: " + c.Address)
 		}
 		return nil
 	}
@@ -94,7 +94,7 @@ func TestStoppingWithoutAChoiceConnectsNothing(t *testing.T) {
 
 func TestAMissingProgramIsExplainedAndNothingIsSaved(t *testing.T) {
 	w, out, saved := scriptedWizard(t, "2\nn\n")
-	w.validate = func(context.Context, connect.Kind, string, string) error {
+	w.validate = func(context.Context, connect.Connection) error {
 		return errors.New(`the "codex" program is not installed`)
 	}
 
@@ -107,7 +107,7 @@ func TestAMissingProgramIsExplainedAndNothingIsSaved(t *testing.T) {
 
 func TestSeatsCanBeSignedInRightAfterConnecting(t *testing.T) {
 	w, _, _ := scriptedWizard(t, "2\n1\ny\nn\n")
-	w.validate = func(context.Context, connect.Kind, string, string) error { return nil }
+	w.validate = func(context.Context, connect.Connection) error { return nil }
 	w.save = func(string, connect.Connection) (connect.Saved, error) {
 		return connect.Saved{Seats: []string{"codex-1"}}, nil
 	}
