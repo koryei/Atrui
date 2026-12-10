@@ -107,3 +107,57 @@ func TestNoBreakersBypassesProjectHold(t *testing.T) {
 		t.Fatalf("T-3 had 0 attempts (status=%s); expected --no-breakers to keep running", got.Status)
 	}
 }
+
+func TestCommitCoAuthorsFormatsOrchidWorkerAndSubQModel(t *testing.T) {
+	if got := workerCoAuthor("Orchid", "dev", 7); got != "Orchid Builder 07 <builder-07@atrui.tech>" {
+		t.Errorf("dev workerCoAuthor = %q", got)
+	}
+	if got := workerCoAuthor("Orchid", "qa", 12); got != "Orchid QA 12 <qa-12@atrui.tech>" {
+		t.Errorf("qa workerCoAuthor = %q", got)
+	}
+	if got := workerCoAuthor("Orchid", "", 0); got != "Orchid Builder 01 <builder-01@atrui.tech>" {
+		t.Errorf("default workerCoAuthor = %q", got)
+	}
+
+	for _, model := range []string{"subq-savant-1.4", "subq-savant-1-4", "SubQ/Savant-1.4"} {
+		if got := modelCoAuthor(model, "https://api.subq.ai/v1", "subq_1", ""); got != "SubQ Savant 1.4 <savant-1.4@subq.ai>" {
+			t.Errorf("modelCoAuthor(%q) = %q, want SubQ Savant 1.4 <savant-1.4@subq.ai>", model, got)
+		}
+	}
+
+	var c workerCount
+	s1, ok1 := c.tryStartSlot(3)
+	s2, ok2 := c.tryStartSlot(3)
+	s3, ok3 := c.tryStartSlot(3)
+	if !ok1 || !ok2 || !ok3 || s1 != 1 || s2 != 2 || s3 != 3 {
+		t.Fatalf("slots = (%d,%v) (%d,%v) (%d,%v), want 1,2,3", s1, ok1, s2, ok2, s3, ok3)
+	}
+	if !c.retireSlot(s2) {
+		t.Fatal("retireSlot(2) = false")
+	}
+	reused, ok := c.tryStartSlot(3)
+	if !ok || reused != 2 {
+		t.Fatalf("reused slot = (%d,%v), want (2,true)", reused, ok)
+	}
+}
+
+func TestStartAcceptsOrchidUnattendedFlagsAndDefault1_5MContext(t *testing.T) {
+	if harness.DefaultLimits.MaxContextTokens != 1_500_000 {
+		t.Fatalf("DefaultLimits.MaxContextTokens = %d, want 1500000", harness.DefaultLimits.MaxContextTokens)
+	}
+	dir := accountProject(t)
+	t.Setenv("VIBE_API_KEY", "k0")
+	t.Setenv("AGENTRUN_API_KEY_1", "k1")
+	t.Setenv("AGENTRUN_API_KEY_2", "k2")
+
+	code, stdout, stderr := runCLI(t, "start", "--dir", dir, "--once", "--addr", "127.0.0.1:0",
+		"--workers", "40", "--max-concurrent-tests", "6", "--ticket-cap", "-1", "--no-breakers")
+	if code != 0 {
+		t.Fatalf("start exited %d: %s", code, stderr)
+	}
+	for _, want := range []string{"workers: 40", "tests at once: 6"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("stdout missing %q:\n%s", want, stdout)
+		}
+	}
+}

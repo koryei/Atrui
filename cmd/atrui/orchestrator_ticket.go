@@ -22,9 +22,12 @@ const maxNoteLength = 1500
 // seat, a worktree) so that finish can always give both back, however the
 // attempt ends.
 type ticketRun struct {
-	o      *orchestrator
-	ticket blackboard.Ticket
-	seat   pool.Seat
+	o        *orchestrator
+	ticket   blackboard.Ticket
+	workerID int
+	model    string
+	endpoint string
+	seat     pool.Seat
 	// lease and route are set instead of seat when the run uses a paid API
 	// account (see orchestrator_accounts.go).
 	lease *pool.Lease
@@ -57,9 +60,9 @@ type ticketRun struct {
 }
 
 // runTicket carries one claimed ticket from workspace to merge.
-func (o *orchestrator) runTicket(ctx context.Context, j job) {
+func (o *orchestrator) runTicket(ctx context.Context, j job, workerID int) {
 	r := &ticketRun{
-		o: o, ticket: j.ticket, seat: j.seat, lease: j.lease, route: j.route,
+		o: o, ticket: j.ticket, workerID: workerID, seat: j.seat, lease: j.lease, route: j.route,
 		holding: true, cleanup: context.WithoutCancel(ctx),
 	}
 	r.timing.begin()
@@ -135,7 +138,9 @@ func (r *ticketRun) runAgent(ctx context.Context) bool {
 	defer func() { stopWatching(); <-watched }()
 
 	for swaps := 0; ; {
-		res, err := o.agents.ExecuteTicket(ctx, r.request())
+		req := r.request()
+		r.model = req.Model
+		res, err := o.agents.ExecuteTicket(ctx, req)
 		switch {
 		case ctx.Err() != nil:
 			r.requeue("interrupted by shutdown")
@@ -212,11 +217,13 @@ func (o *orchestrator) cooldownFor(retryAfter time.Duration) time.Duration {
 func (r *ticketRun) merge(ctx context.Context) {
 	o, t := r.o, r.ticket
 
+	authorName, authorEmail := o.commitAuthor()
 	endGate := r.timing.stage(&r.timing.gate)
 	merged, err := o.board.CommitAndMerge(ctx, blackboard.MergeRequest{
 		TicketID: t.ID, WorktreePath: r.env.Path, Branch: r.env.Branch, Message: o.messageFor(t),
 		TestGate: o.testGate, Target: o.cfg.Stage, FailedCheck: r.failedCheck,
-		Setup: projectSetup(r.env.Path),
+		Setup:      projectSetup(r.env.Path),
+		AuthorName: authorName, AuthorEmail: authorEmail, CoAuthors: r.commitCoAuthors(),
 	})
 	endGate()
 	if err != nil {

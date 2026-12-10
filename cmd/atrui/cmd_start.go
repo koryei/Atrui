@@ -34,7 +34,7 @@ func runStart(args []string, stdout, stderr io.Writer) error {
 	flags.Float64Var(&cfg.TicketCapUSD, "ticket-cap", 0,
 		"the most one task may cost across all its tries, in dollars (default 0.50; negative turns the cap off)")
 	flags.IntVar(&cfg.MaxContextTokens, "max-context", 0,
-		"maximum context tokens per API request (default 200000; e.g. 3500000 for large-context models)")
+		"maximum context tokens per API request (default 1500000; e.g. 3500000 for large-context models)")
 	flags.IntVar(&cfg.MaxTurns, "max-turns", 0,
 		"maximum tool turns per API run (default 40)")
 	flags.Float64Var(&cfg.MaxRunCostUSD, "max-run-cost", 0,

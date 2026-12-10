@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 
@@ -20,9 +21,16 @@ import (
 // (The sandbox package has a similar helper. The two packages are deliberately
 // independent black boxes, so a few lines are repeated instead of shared.)
 func git(ctx context.Context, dir string, args ...string) (string, error) {
+	return gitEnv(ctx, dir, nil, args...)
+}
+
+func gitEnv(ctx context.Context, dir string, extraEnv []string, args ...string) (string, error) {
 	fullArgs := append([]string{"-C", dir, "-c", "core.hooksPath=/dev/null"}, args...)
 	cmd := exec.CommandContext(ctx, "git", fullArgs...)
-	cmd.Env = sandbox.ScrubbedEnv("GIT_TERMINAL_PROMPT=0")
+	envExtra := make([]string, 0, 1+len(extraEnv))
+	envExtra = append(envExtra, "GIT_TERMINAL_PROMPT=0")
+	envExtra = append(envExtra, extraEnv...)
+	cmd.Env = sandbox.ScrubbedEnv(envExtra...)
 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -46,13 +54,56 @@ func gitText(ctx context.Context, dir string, args ...string) (string, error) {
 }
 
 // gitAs is git with a commit identity guaranteed, for commands that create
-// commits (commit, rebase, revert). If the repository already has an identity
-// configured it is used as is; otherwise commits are made as "Atrui".
+// commits (commit, rebase, revert).
 func gitAs(ctx context.Context, dir string, args ...string) (string, error) {
-	if email, _ := gitText(ctx, dir, "config", "user.email"); email == "" {
-		args = append([]string{"-c", "user.name=Atrui", "-c", "user.email=atrui@localhost"}, args...)
+	return gitAsAuthor(ctx, dir, "", "", args...)
+}
+
+// gitAsAuthor runs git with GIT_AUTHOR_NAME / GIT_AUTHOR_EMAIL (and matching
+// committer identity) guaranteed. Priority: explicit request fields, process
+// GIT_AUTHOR_* env, repo git config user.*, then fallback "Atrui <atrui@localhost>".
+func gitAsAuthor(ctx context.Context, dir, authorName, authorEmail string, args ...string) (string, error) {
+	reqName := strings.TrimSpace(authorName)
+	reqEmail := strings.TrimSpace(authorEmail)
+
+	name := reqName
+	if name == "" {
+		name = strings.TrimSpace(os.Getenv("GIT_AUTHOR_NAME"))
 	}
-	return git(ctx, dir, args...)
+	if name == "" {
+		name, _ = gitText(ctx, dir, "config", "user.name")
+	}
+	if name == "" {
+		name = "Atrui"
+	}
+
+	email := reqEmail
+	if email == "" {
+		email = strings.TrimSpace(os.Getenv("GIT_AUTHOR_EMAIL"))
+	}
+	if email == "" {
+		email, _ = gitText(ctx, dir, "config", "user.email")
+	}
+	if email == "" {
+		email = "atrui@localhost"
+	}
+
+	committerName := strings.TrimSpace(os.Getenv("GIT_COMMITTER_NAME"))
+	if reqName != "" || committerName == "" {
+		committerName = name
+	}
+	committerEmail := strings.TrimSpace(os.Getenv("GIT_COMMITTER_EMAIL"))
+	if reqEmail != "" || committerEmail == "" {
+		committerEmail = email
+	}
+
+	extra := []string{
+		"GIT_AUTHOR_NAME=" + name,
+		"GIT_AUTHOR_EMAIL=" + email,
+		"GIT_COMMITTER_NAME=" + committerName,
+		"GIT_COMMITTER_EMAIL=" + committerEmail,
+	}
+	return gitEnv(ctx, dir, extra, args...)
 }
 
 // subcommand names the git command for error messages, skipping "-c k=v" pairs.

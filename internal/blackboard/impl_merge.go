@@ -59,7 +59,7 @@ func (s *store) CommitAndMerge(ctx context.Context, req MergeRequest) (MergeResu
 	if err := checkBlockers(ctx, req, baseSHA); err != nil {
 		return MergeResult{}, err
 	}
-	if err := rebaseOnto(ctx, req.WorktreePath, baseSHA); err != nil {
+	if err := rebaseOnto(ctx, req.WorktreePath, baseSHA, req.AuthorName, req.AuthorEmail); err != nil {
 		return MergeResult{}, err
 	}
 	if ticket.AcceptanceCmd != "" {
@@ -81,7 +81,7 @@ func (s *store) CommitAndMerge(ctx context.Context, req MergeRequest) (MergeResu
 		return MergeResult{}, err
 	}
 	if nowSHA != baseSHA {
-		if err := rebaseOnto(ctx, req.WorktreePath, target); err != nil {
+		if err := rebaseOnto(ctx, req.WorktreePath, target, req.AuthorName, req.AuthorEmail); err != nil {
 			return MergeResult{}, err
 		}
 		if ticket.AcceptanceCmd != "" {
@@ -251,8 +251,8 @@ func (s *store) requireOnMain(ctx context.Context) error {
 // rebaseOnto replays the ticket's commits on top of the latest target. Scope
 // locks keep tickets apart, so this normally succeeds without conflicts. If it
 // does not, the rebase is aborted and the branch is left as it was.
-func rebaseOnto(ctx context.Context, worktree, target string) error {
-	if _, err := gitAs(ctx, worktree, "rebase", target); err != nil {
+func rebaseOnto(ctx context.Context, worktree, target, authorName, authorEmail string) error {
+	if _, err := gitAsAuthor(ctx, worktree, authorName, authorEmail, "rebase", target); err != nil {
 		git(ctx, worktree, "rebase", "--abort")
 		return fmt.Errorf("%w: %v", ErrMergeConflict, err)
 	}

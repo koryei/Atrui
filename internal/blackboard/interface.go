@@ -104,6 +104,14 @@ type MergeRequest struct {
 	// inside the merge lock only if the target branch moved while the full
 	// acceptance command was running outside the lock.
 	RebaseCheck string
+	// AuthorName and AuthorEmail, when set, supply GIT_AUTHOR_NAME and
+	// GIT_AUTHOR_EMAIL for the ticket commit (and matching committer identity
+	// when none is configured) so commits are attributed to the human owner.
+	AuthorName  string
+	AuthorEmail string
+	// CoAuthors lists "Name <email>" identities appended as Co-authored-by
+	// trailers on the ticket commit (for example the worker role/ID and model).
+	CoAuthors []string
 }
 
 // MergeResult describes a landed ticket.
