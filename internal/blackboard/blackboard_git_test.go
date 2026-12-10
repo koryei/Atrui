@@ -386,3 +386,104 @@ func TestMergeRejectsProtectedPathsAndOutOfTreeSymlinks(t *testing.T) {
 		})
 	}
 }
+
+func TestMergeSetsPrimaryAuthorAndCoAuthorTrailers(t *testing.T) {
+	f := newFixture(t, ticket("A", "pkg/a/", ""))
+	wt, branch := f.worktree("A")
+	writeFile(t, filepath.Join(wt, "pkg/a/new.txt"), "hello\n")
+
+	res, err := f.board.CommitAndMerge(context.Background(), MergeRequest{
+		TicketID:     "A",
+		WorktreePath: wt,
+		Branch:       branch,
+		Message:      "feat(a): add package",
+		AuthorName:   "Koryei",
+		AuthorEmail:  "owner@example.com",
+		CoAuthors: []string{
+			"Orchid Builder 07 <builder-07@atrui.tech>",
+			"Co-authored-by: SubQ Savant 1.4 <savant-1.4@subq.ai>",
+			"Orchid Builder 07 <builder-07@atrui.tech>",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gotAuthor := mustGit(t, f.repo, "log", "-1", "--format=%an <%ae>", res.CommitSHA)
+	if gotAuthor != "Koryei <owner@example.com>" {
+		t.Errorf("author = %q, want Koryei <owner@example.com>", gotAuthor)
+	}
+	body := mustGit(t, f.repo, "log", "-1", "--format=%B", res.CommitSHA)
+	for _, want := range []string{
+		"Atrui-Ticket: A",
+		"Co-authored-by: Orchid Builder 07 <builder-07@atrui.tech>",
+		"Co-authored-by: SubQ Savant 1.4 <savant-1.4@subq.ai>",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("commit body missing %q:\n%s", want, body)
+		}
+	}
+	if strings.Count(body, "Orchid Builder 07") != 1 {
+		t.Errorf("expected deduplicated co-author trailer:\n%s", body)
+	}
+	commits, err := f.board.RecentCommits(1)
+	if err != nil || len(commits) != 1 || commits[0].TicketID != "A" {
+		t.Errorf("RecentCommits = %+v, err=%v; want TicketID=A", commits, err)
+	}
+}
+
+func TestMergeAmendsPreCommittedWorkWithAuthorAndCoAuthors(t *testing.T) {
+	f := newFixture(t, ticket("A", "pkg/a/", ""))
+	wt, branch := f.worktree("A")
+	writeFile(t, filepath.Join(wt, "pkg/a/new.txt"), "hello\n")
+	mustGit(t, wt, "add", "pkg/a/new.txt")
+	mustGit(t, wt, "-c", "user.name=Bot", "-c", "user.email=bot@local", "commit", "-q", "-m", "feat(a): precommitted")
+
+	res, err := f.board.CommitAndMerge(context.Background(), MergeRequest{
+		TicketID:     "A",
+		WorktreePath: wt,
+		Branch:       branch,
+		Message:      "feat(a): ignored",
+		AuthorName:   "Koryei",
+		AuthorEmail:  "owner@example.com",
+		CoAuthors: []string{
+			"Orchid Builder 02 <builder-02@atrui.tech>",
+			"SubQ Savant 1.4 <savant-1.4@subq.ai>",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gotAuthor := mustGit(t, f.repo, "log", "-1", "--format=%an <%ae>", res.CommitSHA)
+	if gotAuthor != "Koryei <owner@example.com>" {
+		t.Errorf("author = %q, want Koryei <owner@example.com>", gotAuthor)
+	}
+	body := mustGit(t, f.repo, "log", "-1", "--format=%B", res.CommitSHA)
+	for _, want := range []string{
+		"Atrui-Ticket: A",
+		"Co-authored-by: Orchid Builder 02 <builder-02@atrui.tech>",
+		"Co-authored-by: SubQ Savant 1.4 <savant-1.4@subq.ai>",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("amended commit body missing %q:\n%s", want, body)
+		}
+	}
+}
+
+func TestMergeUsesEnvGitAuthorWhenRequestAuthorEmpty(t *testing.T) {
+	f := newFixture(t, ticket("A", "pkg/a/", ""))
+	t.Setenv("GIT_AUTHOR_NAME", "Env Owner")
+	t.Setenv("GIT_AUTHOR_EMAIL", "env@example.com")
+	wt, branch := f.worktree("A")
+	writeFile(t, filepath.Join(wt, "pkg/a/new.txt"), "hello\n")
+
+	res, err := f.merge("A", wt, branch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotAuthor := mustGit(t, f.repo, "log", "-1", "--format=%an <%ae>", res.CommitSHA)
+	if gotAuthor != "Env Owner <env@example.com>" {
+		t.Errorf("author = %q, want Env Owner <env@example.com>", gotAuthor)
+	}
+}
