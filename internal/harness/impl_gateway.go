@@ -232,7 +232,7 @@ func unresolvedCheck(exits []int) string {
 }
 
 func (r *gatewayRun) finished(final chatMessage) Result {
-	summary := "gateway agent finished"
+	summary := "the agent finished without a closing message"
 	if final.Content != nil && strings.TrimSpace(*final.Content) != "" {
 		summary = firstLine(strings.TrimSpace(*final.Content))
 	}

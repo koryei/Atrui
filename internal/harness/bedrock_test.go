@@ -221,7 +221,7 @@ func TestConverseMessagesMergeResultsAndKeepToolInputAsAnObject(t *testing.T) {
 		c.Function.Name, c.Function.Arguments = name, args
 		return c
 	}
-	_, msgs, err := converseMessages([]chatMessage{
+	_, msgs := converseMessages([]chatMessage{
 		{Role: "system", Content: text("rules")},
 		{Role: "user", Content: text("do it")},
 		{Role: "assistant", ToolCalls: []toolCall{
@@ -231,9 +231,6 @@ func TestConverseMessagesMergeResultsAndKeepToolInputAsAnObject(t *testing.T) {
 		{Role: "tool", ToolCallID: "a", Content: text("one")},
 		{Role: "tool", ToolCallID: "b", Content: text("two")},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	if len(msgs) != 3 {
 		t.Fatalf("%d messages, want 3 (user, assistant, merged tool results)", len(msgs))
 	}

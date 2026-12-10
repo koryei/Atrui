@@ -295,7 +295,7 @@ func (r converseResponse) reply() chatReply {
 
 // converseRequestFor translates one chat request into Bedrock's shape.
 func converseRequestFor(body chatRequest) converseRequest {
-	system, messages, _ := converseMessages(body.Messages)
+	system, messages := converseMessages(body.Messages)
 	out := converseRequest{Messages: messages, System: system, ToolConfig: converseTools(body.Tools)}
 	if body.MaxAnswerTokens > 0 {
 		out.InferenceConfig = &converseInference{MaxTokens: body.MaxAnswerTokens}
@@ -309,7 +309,7 @@ func textBlock(s string) converseBlock { return converseBlock{Text: &s} }
 // messages. Bedrock wants the messages to alternate between user and
 // assistant, starting with user, so neighbouring messages of the same role
 // (several tool results, say) are merged into one.
-func converseMessages(msgs []chatMessage) (system []converseBlock, out []converseMessage, err error) {
+func converseMessages(msgs []chatMessage) (system []converseBlock, out []converseMessage) {
 	appendBlocks := func(role string, blocks ...converseBlock) {
 		if len(blocks) == 0 {
 			return
@@ -353,7 +353,7 @@ func converseMessages(msgs []chatMessage) (system []converseBlock, out []convers
 			}})
 		}
 	}
-	return system, out, nil
+	return system, out
 }
 
 // toolInput turns the model's arguments string into the JSON object Bedrock
