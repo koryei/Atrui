@@ -109,8 +109,11 @@ func seatState(s pool.Seat) string {
 }
 
 func seatProviderName(p pool.Provider) string {
-	if p == pool.ProviderClaude {
+	switch p {
+	case pool.ProviderClaude:
 		return "Claude subscription"
+	case pool.ProviderVibe:
+		return "Mistral Vibe subscription"
 	}
 	return "ChatGPT subscription"
 }

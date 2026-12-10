@@ -15,7 +15,8 @@ import (
 //
 // Each seat keeps its login in a private folder (its "home"), so seats never
 // share credentials. This command creates that folder if needed and then runs
-// the provider's own sign-in program (`codex login` or `claude auth login`)
+// the provider's own sign-in program (`codex login`, `claude auth login` or
+// `vibe --setup`)
 // pointed at it. The sign-in is interactive, so it is connected to your
 // terminal; Atrui never sees or stores the credentials itself.
 func runSeatsLogin(args []string, stdout, stderr io.Writer) error {
@@ -77,6 +78,8 @@ func loginCommand(seat pool.Seat) (*exec.Cmd, error) {
 		program, args, homeVar = "codex", []string{"login"}, "CODEX_HOME"
 	case pool.ProviderClaude:
 		program, args, homeVar = "claude", []string{"auth", "login"}, "CLAUDE_CONFIG_DIR"
+	case pool.ProviderVibe:
+		program, args, homeVar = "vibe", []string{"--setup"}, "VIBE_HOME"
 	default:
 		return nil, fmt.Errorf("seat %s has provider %q, which Atrui cannot sign in", seat.ID, seat.Provider)
 	}

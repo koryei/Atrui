@@ -38,6 +38,8 @@ type Provider string
 const (
 	ProviderCodex  Provider = "codex"
 	ProviderClaude Provider = "claude"
+	// ProviderVibe is a Mistral Vibe subscription, run through the `vibe` CLI.
+	ProviderVibe Provider = "vibe"
 )
 
 // State is what a seat is doing right now.

@@ -23,6 +23,11 @@ func catalog() []Provider {
 			Program: "claude",
 		},
 		{
+			Kind: VibeSubscription, Name: "Mistral Vibe subscription",
+			Blurb:   "Use your Mistral Vibe plan through the vibe program. No API key needed.",
+			Program: "vibe",
+		},
+		{
 			Kind: ClaudeKey, Name: "Anthropic API key",
 			Blurb:   "Pay per use with a key from console.anthropic.com.",
 			UsesKey: true, AsksModel: true, DefaultAddress: "https://api.anthropic.com/v1", DefaultModel: "claude-sonnet-4-6",

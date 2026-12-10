@@ -28,6 +28,8 @@ type Agent string
 const (
 	AgentCodex  Agent = "codex"
 	AgentClaude Agent = "claude"
+	// AgentVibe runs Mistral Vibe's headless CLI.
+	AgentVibe Agent = "vibe"
 	// AgentGateway is the built-in agent for OpenAI-compatible HTTP APIs.
 	AgentGateway Agent = "gateway"
 	// AgentAnthropic is the built-in agent for the native Anthropic Messages API.

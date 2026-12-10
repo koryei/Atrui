@@ -283,8 +283,11 @@ func addSeats(r *roster, p Provider, c Connection, saved *Saved) error {
 	}
 	provider := pool.ProviderCodex
 	prefix := "codex"
-	if c.Kind == ClaudeSubscription {
+	switch c.Kind {
+	case ClaudeSubscription:
 		provider, prefix = pool.ProviderClaude, "claude"
+	case VibeSubscription:
+		provider, prefix = pool.ProviderVibe, "vibe"
 	}
 	used := r.ids()
 	n := 0

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -63,8 +64,21 @@ func TestSeveralAgentRunKeysAreCollectedUntilAnEmptyLine(t *testing.T) {
 	}
 }
 
+// providerChoice is the number the menu shows for a provider, so a test does
+// not break every time the catalog gains an entry.
+func providerChoice(t *testing.T, kind connect.Kind) string {
+	t.Helper()
+	for i, p := range connect.Catalog() {
+		if p.Kind == kind {
+			return strconv.Itoa(i + 1)
+		}
+	}
+	t.Fatalf("%s is not in the catalog", kind)
+	return ""
+}
+
 func TestAGatewayAsksForAddressKeyModelAndBudget(t *testing.T) {
-	w, _, saved := scriptedWizard(t, "6\nhttps://openrouter.ai/api/v1\nsk-or\ndeepseek/deepseek-chat\n5\nn\n")
+	w, _, saved := scriptedWizard(t, providerChoice(t, connect.Gateway)+"\nhttps://openrouter.ai/api/v1\nsk-or\ndeepseek/deepseek-chat\n5\nn\n")
 	w.validate = func(_ context.Context, c connect.Connection) error {
 		if c.Address != "https://openrouter.ai/api/v1" {
 			return errors.New("the key was checked against the wrong address: " + c.Address)
@@ -120,5 +134,17 @@ func TestSeatsCanBeSignedInRightAfterConnecting(t *testing.T) {
 
 	if len(signedIn) != 1 || signedIn[0] != "codex-1" {
 		t.Errorf("signed in = %v, want codex-1", signedIn)
+	}
+}
+
+func TestAVibeSubscriptionAsksForSeatsAndSaves(t *testing.T) {
+	w, _, saved := scriptedWizard(t, providerChoice(t, connect.VibeSubscription)+"\n1\nn\n")
+	w.validate = func(context.Context, connect.Connection) error { return nil }
+
+	if _, err := w.run(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := (*saved)[0]; got.Kind != connect.VibeSubscription || got.Seats != 1 {
+		t.Errorf("connection = %+v, want one vibe seat", got)
 	}
 }

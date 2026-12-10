@@ -245,3 +245,19 @@ func TestASettingValueWithALineBreakIsRefused(t *testing.T) {
 		t.Errorf("the value was not written: %q", got)
 	}
 }
+
+func TestAVibeSubscriptionAddsAVibeSeat(t *testing.T) {
+	dir := t.TempDir()
+
+	saved, err := Save(dir, Connection{Kind: VibeSubscription, Seats: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saved.Seats) != 1 || saved.Seats[0] != "vibe-1" {
+		t.Errorf("saved = %+v, want vibe-1", saved)
+	}
+	seats := loadRoster(t, dir).ListSeats()
+	if len(seats) != 1 || seats[0].Provider != pool.ProviderVibe || !strings.HasSuffix(seats[0].Home, "/.atrui/seats/vibe-1") {
+		t.Errorf("seats = %+v", seats)
+	}
+}
