@@ -22,7 +22,7 @@ type gatewayAdapter struct {
 }
 
 func newGatewayAdapter() gatewayAdapter {
-	return gatewayAdapter{client: noRedirectClient(3 * time.Minute)}
+	return gatewayAdapter{client: noRedirectClient(10 * time.Minute)}
 }
 
 // noRedirectClient talks to a provider and never follows a redirect. The key
@@ -44,7 +44,7 @@ func (gatewayAdapter) Agent() Agent { return AgentGateway }
 // Per-turn caps on tool use, so one answer cannot flood the next request.
 const (
 	maxToolCallsPerTurn = 4
-	maxTurnToolBytes    = 9000
+	maxTurnToolBytes    = 1_000_000
 )
 
 func (g gatewayAdapter) Execute(ctx context.Context, req Request) (Result, error) {
@@ -277,9 +277,15 @@ func (r *gatewayRun) requestFailed(ctx context.Context, err error) (Result, erro
 	var api *apiError
 	if errors.As(err, &api) {
 		res := r.failure(api.Error())
-		if api.RateLimited {
+		switch {
+		case api.RateLimited:
 			res.RateLimited, res.RetryAfter = true, api.RetryAfter
 			res.Summary = "the API rate limit was hit (429)"
+		case api.Status == http.StatusUnauthorized || api.Status == http.StatusForbidden:
+			res.KeyRefused = true
+		case api.Status == http.StatusBadGateway || api.Status == http.StatusServiceUnavailable ||
+			api.Status == http.StatusGatewayTimeout:
+			res.Unavailable, res.RetryAfter = true, api.RetryAfter
 		}
 		return res, nil
 	}

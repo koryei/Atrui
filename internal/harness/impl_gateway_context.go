@@ -30,8 +30,8 @@ const (
 	messageOverheadTokens  = 6
 	toolCallOverheadTokens = 8
 	// maxToolMessageBytes is the most one tool answer may add to the
-	// conversation (about 1,300 tokens). The rest is cut off when it is added.
-	maxToolMessageBytes = 4000
+	// conversation (about 80,000 tokens). The rest is cut off when it is added.
+	maxToolMessageBytes = 250_000
 	// roomForWork is how much of the prompt budget is kept free for the tool
 	// results the model is about to receive.
 	roomForWork = 1500

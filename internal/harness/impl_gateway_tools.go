@@ -31,9 +31,9 @@ import (
 // as a Go error) so the model can read it and correct itself.
 
 const (
-	maxReadBytes    = 6000   // what one read_file call returns (about 2,000 tokens)
-	maxWriteBytes   = 60_000 // the biggest content one write_file call accepts
-	maxListEntries  = 80
+	maxReadBytes    = 500_000 // what one read_file call returns (enough for full OpenAPI specs)
+	maxWriteBytes   = 250_000 // the biggest content one write_file call accepts
+	maxListEntries  = 1000
 	maxCheckOutput  = 2500
 	checkTimeout    = 2 * time.Minute
 	toolErrorPrefix = "error: "
