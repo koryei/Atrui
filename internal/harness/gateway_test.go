@@ -329,7 +329,9 @@ func TestGatewayHistoryIsAppendOnly(t *testing.T) {
 	api := newFakeAPI(t, script...)
 	req, dir := gatewayRequest(t, api, &fakeMeter{})
 	must(t, os.WriteFile(filepath.Join(dir, "big.txt"), []byte(strings.Repeat("line of text\n", 3000)), 0o644))
-	req.Limits = Limits{MaxTurns: 40}
+	// A small cap on purpose: the point is what happens when the conversation
+	// outgrows it, not the default size.
+	req.Limits = Limits{MaxTurns: 40, MaxContextTokens: 200_000}
 	req.CacheKey = "atrui/p/internal/pool"
 
 	res := runGateway(t, req)
