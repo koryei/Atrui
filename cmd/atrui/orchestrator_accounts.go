@@ -206,21 +206,20 @@ func (r *ticketRun) accountRequest(limits harness.Limits) (harness.Request, erro
 		return harness.Request{}, err
 	}
 	req := harness.Request{
-		TicketID:     t.ID,
-		Title:        t.Title,
-		Prompt:       r.taskPrompt(),
-		Agent:        harness.AgentGateway,
-		WorkDir:      r.env.Path,
-		Timeout:      o.cfg.TicketTimeout,
-		Model:        creds.Model,
-		Endpoint:     creds.Endpoint,
-		APIKey:       creds.APIKey,
-		SecretKey:    creds.SecretKey,
-		SessionToken: creds.SessionToken,
-		FileScope:    t.FileScope,
-		Check:        t.AcceptanceCmd,
-		Limits:       limits,
-		TestGate:     o.testGate,
+		TicketID:  t.ID,
+		Title:     t.Title,
+		Prompt:    r.taskPrompt(),
+		Agent:     agentForProvider(lease.Account.ProviderType),
+		WorkDir:   r.env.Path,
+		Timeout:   o.cfg.TicketTimeout,
+		Model:     creds.Model,
+		Endpoint:  creds.Endpoint,
+		APIKey:    creds.APIKey,
+		SecretKey: creds.SecretKey, SessionToken: creds.SessionToken,
+		FileScope: t.FileScope,
+		Check:     t.AcceptanceCmd,
+		Limits:    limits,
+		TestGate:  o.testGate,
 
 		OnProgress: r.progressSink(),
 	}
@@ -241,10 +240,6 @@ func (r *ticketRun) accountRequest(limits harness.Limits) (harness.Request, erro
 			req.Limits.MaxCostUSD = min(limits.MaxCostUSD, runCap)
 		}
 		return req, nil
-	}
-
-	if lease.Account.ProviderType == pool.ProviderBedrock {
-		req.Agent = harness.AgentBedrock
 	}
 
 	// Every request is paid through the ledger, which is where the daily and

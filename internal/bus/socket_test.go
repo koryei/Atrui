@@ -139,12 +139,38 @@ func TestHandlingTimeUnderOneMillisecond(t *testing.T) {
 
 func TestDefaultPathsHonourEnvironment(t *testing.T) {
 	t.Setenv("ATRUI_SOCK", "/tmp/x.sock")
+	t.Setenv("ATRUI_CONTROL_SOCK", "/tmp/x-control.sock")
 	t.Setenv("ATRUI_BUS_DB", "/tmp/x.db")
 	if p, _ := DefaultSocketPath(); p != "/tmp/x.sock" {
 		t.Errorf("socket path = %q", p)
 	}
+	if p, _ := DefaultControlSocketPath(); p != "/tmp/x-control.sock" {
+		t.Errorf("control socket path = %q", p)
+	}
 	if p, _ := DefaultLogPath(); p != "/tmp/x.db" {
 		t.Errorf("log path = %q", p)
+	}
+}
+
+// The owner's socket and the agents' socket must be different files even with
+// no environment set. If they were the same, splitting the commands would
+// change nothing: an agent could still reach screen.submit.
+func TestTheAgentSocketAndTheControlSocketAreDifferentFiles(t *testing.T) {
+	t.Setenv("ATRUI_SOCK", "")
+	t.Setenv("ATRUI_CONTROL_SOCK", "")
+	agent, err := DefaultSocketPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	control, err := DefaultControlSocketPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if agent == control {
+		t.Fatalf("both sockets are %q, want separate files", agent)
+	}
+	if filepath.Base(agent) != "agent.sock" || filepath.Base(control) != "control.sock" {
+		t.Fatalf("sockets = %q and %q, want agent.sock and control.sock", agent, control)
 	}
 }
 

@@ -62,6 +62,12 @@ func screenServer(t *testing.T) string {
 	srv.Handle(opDiff, func(_ context.Context, req bus.Request) (string, error) {
 		return "diff for " + strings.Join(req.Args, ","), nil
 	})
+	srv.Handle(opRollback, func(_ context.Context, req bus.Request) (string, error) {
+		return "undid " + strings.Join(req.Args, " by "), nil
+	})
+	srv.Handle(opShip, func(_ context.Context, req bus.Request) (string, error) {
+		return "shipped " + strings.Join(req.Args, " by "), nil
+	})
 	return sock
 }
 
@@ -113,6 +119,62 @@ func TestAnAttachedScreenListsFilesAndReadsDiffs(t *testing.T) {
 	}
 	if diff != "diff for abc123" {
 		t.Errorf("diff = %q", diff)
+	}
+}
+
+// A goal can be undone from an attached screen: the screen asks the daemon, so
+// the repository is only ever changed by the process that owns it.
+func TestAnAttachedScreenUndoesAndShipsAGoalThroughTheDaemon(t *testing.T) {
+	src := socketSource{sock: screenServer(t)}
+
+	answer, err := src.RollbackGoal(context.Background(), "g1", "you")
+	if err != nil {
+		t.Fatalf("rollback: %v", err)
+	}
+	if answer != "undid g1 by you" {
+		t.Errorf("rollback answered %q", answer)
+	}
+
+	answer, err = src.ShipGoal(context.Background(), "g1", "you")
+	if err != nil {
+		t.Fatalf("ship: %v", err)
+	}
+	if answer != "shipped g1 by you" {
+		t.Errorf("ship answered %q", answer)
+	}
+}
+
+// A daemon that cannot act reports why instead of claiming the goal was undone.
+func TestAFailedGoalActionIsReported(t *testing.T) {
+	sock := shortSocketPath(t)
+	srv, err := bus.Listen(sock)
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go srv.Serve(ctx)
+	t.Cleanup(func() { srv.Close() })
+	srv.Handle(opRollback, func(context.Context, bus.Request) (string, error) {
+		return "", errors.New("later changes build on this goal, so it cannot be undone cleanly")
+	})
+
+	src := socketSource{sock: sock}
+	_, err = src.RollbackGoal(context.Background(), "g1", "you")
+	if err == nil || !strings.Contains(err.Error(), "cannot be undone cleanly") {
+		t.Errorf("err = %v, want the daemon's reason", err)
+	}
+}
+
+// An action that names no goal is refused, rather than acting on whichever goal
+// happened to come first.
+func TestAScreenActionNeedsTheGoalItActsOn(t *testing.T) {
+	if _, _, err := goalAndWho(bus.Request{Op: opRollback}, opRollback); err == nil {
+		t.Error("an action without a goal was accepted")
+	}
+	goal, by, err := goalAndWho(bus.Request{Args: []string{" g1 ", "you"}}, opRollback)
+	if err != nil || goal != "g1" || by != "you" {
+		t.Errorf("goal = %q, by = %q, err = %v", goal, by, err)
 	}
 }
 
@@ -204,5 +266,63 @@ func TestASlowDaemonDoesNotHangTheScreen(t *testing.T) {
 	}
 	if took := time.Since(start); took > attachStatusWait+2*time.Second {
 		t.Errorf("the screen waited %v for a status", took)
+	}
+}
+
+// serveDaemonSockets starts the two sockets the daemon now listens on, wired
+// exactly as the fleet wires them: agent commands on one, screen operations on
+// the other. It returns both paths.
+func serveDaemonSockets(t *testing.T) (agentSock, controlSock string) {
+	t.Helper()
+	d := newDaemon(nil)
+	agentSock = shortSocketPath(t)
+	controlSock = filepath.Join(filepath.Dir(agentSock), "control.sock")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	for _, pair := range []struct {
+		path    string
+		connect func(bus.Server)
+	}{
+		{agentSock, d.register},
+		{controlSock, d.registerScreen},
+	} {
+		srv, err := bus.Listen(pair.path)
+		if err != nil {
+			t.Fatalf("listen on %s: %v", pair.path, err)
+		}
+		pair.connect(srv)
+		go srv.Serve(ctx)
+		t.Cleanup(func() { srv.Close() })
+	}
+	return agentSock, controlSock
+}
+
+// An agent or a test can reach the agent socket, so the owner-only operations
+// must not be answered there. The screen socket is the only one that knows
+// screen.submit exists.
+func TestTheAgentSocketRefusesScreenSubmit(t *testing.T) {
+	agentSock, controlSock := serveDaemonSockets(t)
+	req := bus.Request{Op: opSubmit, Params: map[string]string{"line": "ship it"}}
+
+	refused, err := bus.Call(context.Background(), agentSock, req)
+	if err != nil {
+		t.Fatalf("call the agent socket: %v", err)
+	}
+	if refused.OK {
+		t.Fatal("the agent socket answered screen.submit, so an agent could submit work")
+	}
+	if !strings.Contains(refused.Error, bus.ErrUnknownOp.Error()) {
+		t.Fatalf("agent socket said %q, want an unknown-operation refusal", refused.Error)
+	}
+
+	// The control socket has the handler. This daemon has no fleet, so the
+	// handler reports that: reaching it at all is the point of the check.
+	answered, err := bus.Call(context.Background(), controlSock, req)
+	if err != nil {
+		t.Fatalf("call the control socket: %v", err)
+	}
+	if strings.Contains(answered.Error, bus.ErrUnknownOp.Error()) {
+		t.Fatalf("the control socket refused screen.submit: %q", answered.Error)
 	}
 }

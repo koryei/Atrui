@@ -5,17 +5,22 @@
 //     knowing about each other;
 //   - a log of every event in a SQLite database (WAL mode), so nothing is lost
 //     when the program stops and the dashboard can compute statistics later;
-//   - a small server on a Unix domain socket (by default ~/.atrui/run.sock),
-//     so that command-line tools used by agents and humans, such as
-//     "atrui contract" or "atrui lock", can ask the running daemon for an
-//     answer in well under a millisecond, without starting anything heavy.
+//   - a small server on a Unix domain socket, so that command-line tools used
+//     by agents and humans, such as "atrui contract" or "atrui lock", can ask
+//     the running daemon for an answer in well under a millisecond, without
+//     starting anything heavy. The daemon listens on two sockets: agent.sock
+//     answers the commands an agent may run (contract, lock, emit, ping,
+//     done), and control.sock answers the owner-only screen operations. Agents
+//     are only ever told the agent.sock path.
 //
 // The bus knows nothing about git, tickets or models. The program that wires
 // things together registers a Handler for each operation name; the bus only
 // carries the request there and the reply back.
 //
-// The socket's folder is private to the user (mode 0700) and the socket itself
-// is mode 0600, so only programs running as the same user can reach it.
+// The socket's folder is private to the user (mode 0700), the socket itself is
+// mode 0600, and where the platform can say who is on the other end of a
+// connection the server refuses anyone but the user who started it, so only
+// programs running as the same user can reach it.
 //
 // This file is the package's whole public surface. Start with Open and Listen.
 package bus

@@ -98,3 +98,44 @@ func TestAnEditedFileComesBackWithItsRealValuesRestored(t *testing.T) {
 		t.Errorf("file = %q, want %q", got, want)
 	}
 }
+
+// Each of these shapes is a credential somebody could spend or impersonate
+// with. The list is written out one by one so that a shape added later is a
+// test away from being covered.
+func TestEveryShapedSecretIsHidden(t *testing.T) {
+	dashes := strings.Repeat("-", 5)
+	cases := map[string]string{
+		"a fine-grained GitHub token": "github_pat_" + strings.Repeat("A1b2C3", 5),
+		"a Google API key":            "AIza" + strings.Repeat("a1B2c3D4e5", 4),
+		"a Stripe live key":           "sk_live_" + strings.Repeat("a1B2c3", 4),
+		"a webhook signing secret":    "whsec_" + strings.Repeat("a1B2c3", 4),
+		"a Discord webhook":           "https://discord.com/api/webhooks/123456789/" + strings.Repeat("aB1", 12),
+		"a Slack webhook":             "https://hooks.slack.com/services/T000/B000/" + strings.Repeat("aB1", 12),
+		"a password in a URL":         "postgres://shopapp:hunter2isnotenough@db.internal:5432/shop",
+		"a JSON web token":            "eyJhbGciOiJIUzI1NiJ9." + strings.Repeat("eyJzdWIiOiIx", 3) + "." + strings.Repeat("c2lnbmF0dXJl", 3),
+		"an RSA key":                  dashes + "BEGIN RSA PRIVATE KEY" + dashes + "\nMIIEpAIBAAKCAQEA1234\n" + dashes + "END RSA PRIVATE KEY" + dashes,
+	}
+
+	for name, secret := range cases {
+		message := "could not sign in: " + secret + " (reported by the provider)"
+		scrubbed := ScrubSecrets(message)
+		if strings.Contains(scrubbed, secret) {
+			t.Errorf("%s was posted in full: %q", name, scrubbed)
+		}
+		if strings.Contains(scrubbed, "hunter2isnotenough") || strings.Contains(scrubbed, "MIIEpAIBAAKCAQEA1234") {
+			t.Errorf("%s: part of the value survived: %q", name, scrubbed)
+		}
+		if !strings.Contains(scrubbed, "could not sign in") || !strings.Contains(scrubbed, "(reported by the provider)") {
+			t.Errorf("%s: the sentence around it was lost: %q", name, scrubbed)
+		}
+	}
+}
+
+// Ordinary writing must survive: a scrubber that hides whole sentences teaches
+// people to ignore it, and the value of an alert is its words.
+func TestOrdinaryTextIsLeftAlone(t *testing.T) {
+	text := "The test suite passed on main but failed on the stage branch (2 checks)."
+	if got := ScrubSecrets(text); got != text {
+		t.Errorf("ScrubSecrets changed plain text to %q", got)
+	}
+}

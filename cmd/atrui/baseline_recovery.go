@@ -202,7 +202,9 @@ func repairGoalText(offer recoveryOffer) string {
 }
 
 // writeTestCmd saves a person's chosen check for a project, one line, in the
-// project's .atrui folder.
+// project's .atrui folder. Saving it is also how the person approves it: the
+// command's hash is remembered in Atrui's own settings, so it is run even in a
+// project whose .atrui/test-cmd is tracked by git (see trustedProjectCommand).
 func writeTestCmd(dir, command string) error {
 	folder := filepath.Join(dir, stateDirName)
 	if err := os.MkdirAll(folder, 0o755); err != nil {
@@ -212,7 +214,7 @@ func writeTestCmd(dir, command string) error {
 	if err := os.WriteFile(path, []byte(command+"\n"), 0o644); err != nil {
 		return fmt.Errorf("cannot save the check to %s: %w", path, err)
 	}
-	return nil
+	return approveProjectCommand(dir, command)
 }
 
 // forget drops the memory of a commit whose tests passed, because the command

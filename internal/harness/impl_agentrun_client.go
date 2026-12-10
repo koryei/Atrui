@@ -577,9 +577,15 @@ func (c *arClient) sendBytesOnce(ctx context.Context, up fileUpload, data []byte
 	if target.Scheme != "https" && target.Scheme != "http" {
 		return fmt.Errorf("AgentRun gave an upload address that is not http(s): %q", target.Scheme)
 	}
+	// Only the two methods a file upload uses. Anything else would turn the
+	// upload into a request of the caller's choosing against whatever host the
+	// answer named.
 	method := up.Upload.Method
 	if method == "" {
 		method = http.MethodPut
+	}
+	if method != http.MethodPut && method != http.MethodPost {
+		return fmt.Errorf("AgentRun gave an upload method that is not PUT or POST: %q", method)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, target.String(), bytes.NewReader(data))
 	if err != nil {
@@ -592,7 +598,7 @@ func (c *arClient) sendBytesOnce(ctx context.Context, up fileUpload, data []byte
 	if target.Scheme == base.Scheme && target.Host == base.Host {
 		req.Header.Set("Authorization", "Bearer "+c.key)
 	}
-	resp, err := c.http.Do(req)
+	resp, err := c.uploadClient(target).Do(req)
 	if err != nil {
 		return c.scrub(err)
 	}

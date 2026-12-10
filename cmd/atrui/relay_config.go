@@ -38,7 +38,13 @@ func loadRelayConfig(dir string) (cfg relayConfig, ok bool) {
 
 func saveRelayConfig(dir string, cfg relayConfig) error {
 	path := relayConfigPath(dir)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	folder := filepath.Dir(path)
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		return err
+	}
+	// The file holds the relay key. MkdirAll leaves an existing folder's mode
+	// alone, and older Atrui versions made .atrui world-readable.
+	if err := os.Chmod(folder, 0o700); err != nil {
 		return err
 	}
 	data, err := json.MarshalIndent(cfg, "", "  ")

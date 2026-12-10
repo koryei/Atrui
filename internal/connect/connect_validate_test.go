@@ -101,3 +101,33 @@ func TestAKeyIsNeverSentToARedirectTarget(t *testing.T) {
 		t.Errorf("the redirect target was contacted %d time(s), with the key", len(*seen))
 	}
 }
+
+func TestKeylessLoopbackOllamaIsValidatedAndSavedWithoutAuthorization(t *testing.T) {
+	srv, seen := answering(t, http.StatusOK)
+
+	if err := Validate(context.Background(), Gateway, srv.URL+"/v1", ""); err != nil {
+		t.Fatalf("Validate keyless loopback = %v, want nil", err)
+	}
+	if len(*seen) != 1 || (*seen)[0].Header.Get("Authorization") != "" {
+		t.Errorf("request headers = %+v, want no Authorization header", (*seen)[0].Header)
+	}
+	if err := Validate(context.Background(), Gateway, "https://api.example.com/v1", ""); err == nil {
+		t.Error("Validate empty key on remote https host succeeded, want error")
+	}
+
+	dir := t.TempDir()
+	saved, err := Save(dir, Connection{Kind: Gateway, Address: "http://127.0.0.1:11434/v1", Model: "qwen2.5-coder"})
+	if err != nil {
+		t.Fatalf("Save keyless loopback = %v", err)
+	}
+	if len(saved.Accounts) != 1 || saved.EnvFile != "" {
+		t.Errorf("saved = %+v, want 1 account and no .env file", saved)
+	}
+	accounts := loadRoster(t, dir).ListAccounts()
+	if len(accounts) != 1 || accounts[0].APIKeyEnv != "" || accounts[0].BaseURL != "http://127.0.0.1:11434/v1" {
+		t.Errorf("accounts = %+v", accounts)
+	}
+	if !Configured(dir) {
+		t.Error("Configured = false for keyless loopback gateway")
+	}
+}

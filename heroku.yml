@@ -1,5 +1,0 @@
-# Tells Heroku to build the relay from the Dockerfile in this folder.
-# One-time setup:  heroku stack:set container -a <app>
-build:
-  docker:
-    web: Dockerfile

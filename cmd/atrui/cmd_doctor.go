@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/url"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -97,7 +99,13 @@ func doctorAccounts(ctx context.Context, w io.Writer, accounts pool.Pool, candid
 
 	failed := 0
 	for i := 0; i < want; i++ {
-		route := pool.Route{TicketID: fmt.Sprintf("doctor-%d-%d", time.Now().Unix(), i), Role: pool.RoleOrchestrator, Force: pool.TierVolume, Model: "particle"}
+		tier, model := doctorRouteFor(candidates[i])
+		route := pool.Route{
+			TicketID: fmt.Sprintf("doctor-%d-%d", time.Now().Unix(), i),
+			Role:     pool.RoleOrchestrator,
+			Force:    tier,
+			Model:    model,
+		}
 		lease, err := accounts.AcquireAccount(route)
 		if err != nil {
 			fmt.Fprintf(w, "FAIL  could not take an account to test: %v\n", err)
@@ -112,6 +120,26 @@ func doctorAccounts(ctx context.Context, w io.Writer, accounts pool.Pool, candid
 	return failed
 }
 
+// doctorRouteFor picks a candidate account's preferred tier and configured model
+// so doctor tests each account on what it actually serves.
+func doctorRouteFor(a pool.Account) (pool.Tier, string) {
+	for _, tier := range []pool.Tier{pool.TierVolume, pool.TierBrain, pool.TierAstra} {
+		if tm, ok := a.Tiers[tier]; ok {
+			return tier, tm.Model
+		}
+	}
+	tiers := make([]string, 0, len(a.Tiers))
+	for t := range a.Tiers {
+		tiers = append(tiers, string(t))
+	}
+	sort.Strings(tiers)
+	if len(tiers) > 0 {
+		t := pool.Tier(tiers[0])
+		return t, a.Tiers[t].Model
+	}
+	return pool.TierVolume, ""
+}
+
 // testAccount runs the two checks for one account and prints both results.
 // It returns true when the account answered.
 func testAccount(ctx context.Context, w io.Writer, accounts pool.Pool, lease pool.Lease) bool {
@@ -121,7 +149,11 @@ func testAccount(ctx context.Context, w io.Writer, accounts pool.Pool, lease poo
 		fmt.Fprintf(w, "FAIL  %s: %v\n", account.ID, err)
 		return false
 	}
-	fmt.Fprintf(w, "Testing %s  (%s, model %s, key from %s)\n", account.ID, creds.Endpoint, creds.Model, account.APIKeyEnv)
+	if account.APIKeyEnv == "" {
+		fmt.Fprintf(w, "Testing %s  (%s, model %s, keyless)\n", account.ID, creds.Endpoint, creds.Model)
+	} else {
+		fmt.Fprintf(w, "Testing %s  (%s, model %s, key from %s)\n", account.ID, creds.Endpoint, creds.Model, account.APIKeyEnv)
+	}
 
 	// Step 1: does the provider accept the key at all? This is free.
 	if kind, ok := connectKind(account); ok {
@@ -138,20 +170,16 @@ func testAccount(ctx context.Context, w io.Writer, accounts pool.Pool, lease poo
 			fmt.Fprintf(w, "FAIL  the key check: %v\n", err)
 			return false
 		}
-		fmt.Fprintln(w, "  ok    the provider accepted the key")
+		if creds.APIKey == "" {
+			fmt.Fprintln(w, "  ok    the local server answered")
+		} else {
+			fmt.Fprintln(w, "  ok    the provider accepted the key")
+		}
 	}
 
 	// Step 2: ask one tiny question the same way the planner does.
-	q := harness.Question{Agent: harness.AgentGateway, Text: doctorQuestion, Endpoint: creds.Endpoint, APIKey: creds.APIKey, Model: creds.Model, SecretKey: creds.SecretKey, SessionToken: creds.SessionToken}
-	if account.ProviderType == pool.ProviderBedrock {
-		q.Agent = harness.AgentBedrock
-	}
-	if account.ProviderType == pool.ProviderAgentRun {
-		q.Agent = harness.AgentAgentRun
-		q.RunMeter = ledgerRunMeter{ledger: accounts, accountID: account.ID, ticketID: lease.TicketID, tier: lease.Tier}
-	} else {
-		q.Meter = ledgerMeter{ledger: accounts, accountID: account.ID, ticketID: lease.TicketID, tier: lease.Tier}
-	}
+	q := harness.Question{Text: doctorQuestion, Endpoint: creds.Endpoint, APIKey: creds.APIKey, Model: creds.Model, SecretKey: creds.SecretKey, SessionToken: creds.SessionToken}
+	attachQuestionMeter(&q, account, lease.TicketID, lease.Tier, accounts)
 	started := time.Now()
 	ans, err := harness.New().Ask(ctx, q)
 	took := time.Since(started).Round(100 * time.Millisecond)
@@ -183,8 +211,22 @@ func connectKind(account pool.Account) (connect.Kind, bool) {
 		return connect.AgentRun, true
 	case pool.ProviderBedrock:
 		return connect.Bedrock, true
+	case pool.ProviderAnthropic:
+		return connect.ClaudeKey, true
+	case pool.ProviderOpenAICompatible:
+		if u, err := url.Parse(strings.TrimSpace(account.BaseURL)); err == nil {
+			host := strings.ToLower(u.Hostname())
+			switch {
+			case host == "api.openai.com" || strings.HasSuffix(host, ".openai.com"):
+				return connect.OpenAIKey, true
+			case host == "api.anthropic.com" || strings.HasSuffix(host, ".anthropic.com"):
+				return connect.ClaudeKey, true
+			}
+		}
+		return connect.Gateway, true
+	default:
+		return "", false
 	}
-	return "", false
 }
 
 // agentRunMinRunUSD is what AgentRun requires a run's spending cap to be at

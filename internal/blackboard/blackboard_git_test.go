@@ -343,3 +343,46 @@ func TestRecentCommitsOfAnEmptyRepository(t *testing.T) {
 		t.Errorf("RecentCommits = %v, %v; want an empty history, not an error", commits, err)
 	}
 }
+
+func TestMergeRejectsProtectedPathsAndOutOfTreeSymlinks(t *testing.T) {
+	cases := map[string]struct {
+		scope string
+		file  string
+		body  string
+	}{
+		"gitmodules": {scope: ".gitmodules", file: ".gitmodules", body: "[submodule \"x\"]\n"},
+		"atrui":      {scope: ".atrui/", file: ".atrui/passcode", body: "000000\n"},
+		"env":        {scope: ".env.local", file: ".env.local", body: "KEY=1\n"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			f := newFixture(t, ticket("A", tc.scope, ""))
+			wt, branch := f.worktree("A")
+			writeFile(t, filepath.Join(wt, tc.file), tc.body)
+			_, err := f.merge("A", wt, branch)
+			if !errors.Is(err, ErrOutOfScope) {
+				t.Errorf("%s err = %v, want ErrOutOfScope", name, err)
+			}
+		})
+	}
+
+	if runtime.GOOS != "windows" {
+		t.Run("escaping symlink", func(t *testing.T) {
+			outside := t.TempDir()
+			writeFile(t, filepath.Join(outside, "secret.txt"), "top secret\n")
+			f := newFixture(t, ticket("A", "pkg/", ""))
+			wt, branch := f.worktree("A")
+			if err := os.MkdirAll(filepath.Join(wt, "pkg"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(outside, "secret.txt"), filepath.Join(wt, "pkg", "leak.txt")); err != nil {
+				t.Fatal(err)
+			}
+			_, err := f.merge("A", wt, branch)
+			if !errors.Is(err, ErrOutOfScope) {
+				t.Errorf("escaping symlink err = %v, want ErrOutOfScope", err)
+			}
+		})
+	}
+}

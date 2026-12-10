@@ -25,7 +25,7 @@ func catalog() []Provider {
 		{
 			Kind: ClaudeKey, Name: "Anthropic API key",
 			Blurb:   "Pay per use with a key from console.anthropic.com.",
-			UsesKey: true, AsksModel: true, DefaultAddress: "https://api.anthropic.com/v1", DefaultModel: "claude-sonnet-5-5",
+			UsesKey: true, AsksModel: true, DefaultAddress: "https://api.anthropic.com/v1", DefaultModel: "claude-sonnet-4-6",
 		},
 		{
 			Kind: Gateway, Name: "Any OpenAI-compatible gateway",

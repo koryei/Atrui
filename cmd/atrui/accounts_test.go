@@ -184,3 +184,40 @@ accounts:
 		t.Errorf("credentials = %+v", creds)
 	}
 }
+
+func TestKeylessLoopbackAccountPassesStartupChecks(t *testing.T) {
+	const ollamaYAML = `
+accounts:
+  - id: ollama_1
+    provider_type: openai_compatible
+    base_url: "http://127.0.0.1:11434/v1"
+    tier: tier1_particle
+    model: qwen2.5-coder
+    prices: { input_per_mtok: 1, output_per_mtok: 2 }
+    daily_budget_usd: 1
+    total_budget_usd: 10
+`
+	path := filepath.Join(t.TempDir(), "seats.yaml")
+	must(t, os.WriteFile(path, []byte(ollamaYAML), 0o644))
+	p, err := pool.Load(path)
+	must(t, err)
+	defer p.Close()
+
+	accounts := p.ListAccounts()
+	if len(accounts) != 1 {
+		t.Fatalf("accounts = %+v", accounts)
+	}
+	if hasPlaceholderKey(accounts[0]) {
+		t.Error("hasPlaceholderKey = true for keyless loopback account, want false")
+	}
+	if err := checkAccountsReady(accounts); err != nil {
+		t.Errorf("checkAccountsReady = %v, want nil", err)
+	}
+	creds, err := credentialsFor(accounts[0], pool.TierVolume)
+	if err != nil {
+		t.Fatalf("credentialsFor = %v", err)
+	}
+	if creds.Endpoint != "http://127.0.0.1:11434/v1" || creds.Model != "qwen2.5-coder" || creds.APIKey != "" {
+		t.Errorf("creds = %+v", creds)
+	}
+}

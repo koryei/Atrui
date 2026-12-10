@@ -144,12 +144,6 @@ type model struct {
 	// latency is the last measured round trip to the source, in milliseconds.
 	latency float64
 
-	// look and font are how the home canvas draws its picture and its name.
-	// They are the person's choice, kept for the session and remembered by
-	// the program that supplies the screen.
-	look artLook
-	font string
-
 	// pop is the open @file or /command menu above the composer.
 	pop popover
 	// files is the project's file list, read once for the @ picker.
@@ -165,20 +159,7 @@ type model struct {
 func newModel(src Source) model {
 	m := model{
 		src: src, width: 100, height: 30, starter: -1,
-		look: defaultArtLook, font: defaultFigFont,
 		diffs: map[string]diffResult{},
-	}
-	// A program that remembers the person's choice supplies it here, so the
-	// screen opens the way they left it.
-	if prefs, ok := src.(Preferencer); ok {
-		if look, font := prefs.Preferences(); look != "" || font != "" {
-			if named, ok := artLookNamed(look); ok {
-				m.look = named
-			}
-			if _, ok := figFontFiles[font]; ok {
-				m.font = font
-			}
-		}
 	}
 	// A screen attached to a daemon that is already running opens on the
 	// project whose folder it was started in, rather than on whichever project

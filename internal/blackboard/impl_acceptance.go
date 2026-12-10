@@ -3,10 +3,11 @@ package blackboard
 import (
 	"context"
 	"errors"
-	"os"
 	"os/exec"
 	"runtime"
 	"time"
+
+	"github.com/koryei/atrui/internal/sandbox"
 )
 
 // acceptanceTimeout bounds how long one ticket's acceptance command may run.
@@ -34,7 +35,7 @@ func runCommand(ctx context.Context, dir, command string, setup bool) error {
 
 	cmd := shellCommand(ctx, command)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+	cmd.Env = sandbox.ScrubbedEnv("CGO_ENABLED=0")
 	out := &lastBytes{max: acceptanceOutputLimit}
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.WaitDelay = 3 * time.Second

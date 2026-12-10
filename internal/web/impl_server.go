@@ -19,6 +19,10 @@ import (
 //go:embed index.html
 var indexHTML []byte
 
+// localBindHost is the address the dashboard listens on when nothing else was
+// asked for: this computer only.
+const localBindHost = "127.0.0.1"
+
 type server struct {
 	http      *http.Server
 	listener  net.Listener
@@ -73,17 +77,20 @@ func StartServerWith(ctx context.Context, addr string, provider StatusProvider, 
 // listenNearDefault listens on DefaultPort, or the next free port after it. If
 // every one of those is taken it lets the computer choose, so starting Atrui
 // never fails just because other programs are using ports.
+//
+// Every attempt is on the loopback address. This dashboard can start goals and
+// ship code, so it is a local tool until the owner names another address.
 func listenNearDefault() (net.Listener, error) {
 	first, _ := strconv.Atoi(DefaultPort)
 	var lastErr error
 	for port := first; port <= first+FallbackPorts; port++ {
-		listener, err := net.Listen("tcp", ":"+strconv.Itoa(port))
+		listener, err := net.Listen("tcp", net.JoinHostPort(localBindHost, strconv.Itoa(port)))
 		if err == nil {
 			return listener, nil
 		}
 		lastErr = err
 	}
-	if listener, err := net.Listen("tcp", ":0"); err == nil {
+	if listener, err := net.Listen("tcp", net.JoinHostPort(localBindHost, "0")); err == nil {
 		return listener, nil
 	}
 	return nil, lastErr
@@ -136,7 +143,16 @@ func newMuxWith(provider StatusProvider, opts Options, stopStreams <-chan struct
 		})
 	})
 	mux.HandleFunc("POST /api/login", func(w http.ResponseWriter, r *http.Request) { serveLogin(w, r, opts.Passcode, tries) })
-	mux.HandleFunc("POST /api/logout", serveLogout)
+	mux.HandleFunc("POST /api/logout", func(w http.ResponseWriter, r *http.Request) {
+		// Signing out changes state, so it needs the same check as the other
+		// mutating routes: a JSON request the dashboard itself made. Otherwise
+		// any page could sign the owner out by posting here.
+		if !sameOriginJSON(r) {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "this request did not come from the dashboard"})
+			return
+		}
+		serveLogout(w, r)
+	})
 	mux.HandleFunc("POST /api/goals", func(w http.ResponseWriter, r *http.Request) { submitGoal(w, r, opts.Actions) })
 	mux.HandleFunc("GET /api/swarm/stream", func(w http.ResponseWriter, r *http.Request) {
 		serveSwarm(w, r, opts.Swarm, stopStreams)
@@ -156,9 +172,6 @@ func newMuxWith(provider StatusProvider, opts Options, stopStreams <-chan struct
 	mux.HandleFunc("POST /api/budget", func(w http.ResponseWriter, r *http.Request) { setBudget(w, r, opts.Controller) })
 	mux.HandleFunc("POST /api/goals/{id}/rollback", func(w http.ResponseWriter, r *http.Request) { serveSafety(w, r, opts.Safety, false) })
 	mux.HandleFunc("POST /api/goals/{id}/ship", func(w http.ResponseWriter, r *http.Request) { serveSafety(w, r, opts.Safety, true) })
-	seen := newDispatchMemory(time.Now)
-	mux.HandleFunc("POST /api/v1/remy/dispatch", func(w http.ResponseWriter, r *http.Request) { serveRemyDispatch(w, r, opts.Actions, seen) })
-	mux.HandleFunc("GET /api/v1/remy/digest", func(w http.ResponseWriter, r *http.Request) { serveRemyDigest(w, r, provider) })
 	mux.HandleFunc("GET /api/goals/{id}/replay", func(w http.ResponseWriter, r *http.Request) { serveReplay(w, r, opts.Replay) })
 	return guard(mux, opts)
 }

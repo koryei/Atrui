@@ -22,7 +22,21 @@ type gatewayAdapter struct {
 }
 
 func newGatewayAdapter() gatewayAdapter {
-	return gatewayAdapter{client: &http.Client{Timeout: 3 * time.Minute}}
+	return gatewayAdapter{client: noRedirectClient(3 * time.Minute)}
+}
+
+// noRedirectClient talks to a provider and never follows a redirect. The key
+// that opens the account travels in the Authorization header of every call, and
+// a redirect is the cheapest way to have that header sent to an address nobody
+// intended: the provider's answer decides where the next request goes, so the
+// answer is taken as final and a redirect becomes an error the caller reports.
+func noRedirectClient(timeout time.Duration) *http.Client {
+	return &http.Client{
+		Timeout: timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 }
 
 func (gatewayAdapter) Agent() Agent { return AgentGateway }

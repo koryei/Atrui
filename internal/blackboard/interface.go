@@ -192,6 +192,7 @@ var (
 	ErrNoRunnableTicket = errors.New("no runnable ticket")
 	ErrUnknownTicket    = errors.New("unknown ticket")
 	ErrInvalidStatus    = errors.New("invalid status")
+	ErrInvalidFileScope = errors.New("invalid file scope")
 
 	// ErrNoRepo: the board was opened without a git repository, so it cannot merge.
 	ErrNoRepo = errors.New("board has no git repository")
@@ -344,3 +345,30 @@ func TellingLine(output string) string { return tellingLine(output) }
 // describes, or "" when the note holds none. It lets a repeated failure be
 // spotted even after the program has restarted.
 func SignatureOfNote(note string) string { return signatureOfNote(note) }
+
+// ValidScopePath reports whether entry is a safe relative file or folder path
+// for a ticket's FileScope. It allows only [A-Za-z0-9._/@+-] and rejects empty
+// strings, leading slashes or hyphens, ".." or "." segments, double slashes,
+// and control or shell characters.
+func ValidScopePath(entry string) bool {
+	if entry == "" || entry[0] == '/' || entry[0] == '-' || strings.Contains(entry, "..") {
+		return false
+	}
+	for i := 0; i < len(entry); i++ {
+		c := entry[i]
+		if !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+			c == '.' || c == '_' || c == '/' || c == '@' || c == '+' || c == '-') {
+			return false
+		}
+	}
+	trimmed := strings.TrimSuffix(entry, "/")
+	if trimmed == "" {
+		return false
+	}
+	for _, seg := range strings.Split(trimmed, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return false
+		}
+	}
+	return true
+}

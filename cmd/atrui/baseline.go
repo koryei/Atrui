@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -56,7 +55,7 @@ func runBaseline(ctx context.Context, dir, command string) *baselineError {
 
 	cmd := exec.CommandContext(ctx, shellName(), shellArgs(command)...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+	cmd.Env = scrubbedEnv("CGO_ENABLED=0")
 	cmd.WaitDelay = 3 * time.Second
 	out, err := cmd.CombinedOutput()
 	if err == nil {
@@ -98,5 +97,5 @@ func nothingToTestYet(output string) bool {
 
 // customCheckHint tells a person how to set their own test command.
 func customCheckHint() string {
-	return "write it on one line into `" + stateDirName + "/" + testCmdFile + "` in the project folder, then send the goal again."
+	return "write it on one line into `" + stateDirName + "/" + testCmdFile + "` in the project folder, then send the goal again. A command that came with the repository is not run until you save it here yourself."
 }

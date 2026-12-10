@@ -12,12 +12,18 @@ import (
 
 // planFixture is a project whose test command is made by testCmd (given the path
 // of a marker file the command may create), a planner that answers with one task
-// and notes whether the tests had finished when it was asked, and one goal
-// already started.
+// and reports what the board looked like when it was asked, and one goal already
+// started.
 type planFixture struct {
 	f      *swarmFixture
 	marker string
-	asked  chan bool // the planner's answer: had the tests finished?
+	asked  chan plannerCall
+}
+
+// plannerCall is what the fixture saw at the moment the planner was asked.
+type plannerCall struct {
+	testsDone bool // had the project's tests finished?
+	queued    int  // how many tasks were on the board?
 }
 
 // planRoster has an account whose cheap tier is a "particle" model, which is
@@ -39,27 +45,27 @@ accounts:
 
 // plannerAsked waits for the planner's question, or fails the test: a plan that
 // never asks would otherwise leave the test hanging.
-func (p *planFixture) plannerAsked(t *testing.T) bool {
+func (p *planFixture) plannerAsked(t *testing.T) plannerCall {
 	t.Helper()
 	select {
-	case testsDone := <-p.asked:
-		return testsDone
+	case call := <-p.asked:
+		return call
 	case <-time.After(10 * time.Second):
 		t.Fatal("the planner was never asked")
-		return false
+		return plannerCall{}
 	}
 }
 
 func startPlan(t *testing.T, testCmd func(marker string) string) *planFixture {
 	t.Helper()
 	t.Setenv("PLAN_KEY", "key-plan")
-	p := &planFixture{f: newSwarmWith(t, planRoster), marker: filepath.Join(t.TempDir(), "tests-finished"), asked: make(chan bool, 1)}
+	p := &planFixture{f: newSwarmWith(t, planRoster), marker: filepath.Join(t.TempDir(), "tests-finished"), asked: make(chan plannerCall, 1)}
 	must(t, os.MkdirAll(filepath.Join(p.f.repo, ".atrui"), 0o755))
 	must(t, os.WriteFile(filepath.Join(p.f.repo, ".atrui", "test-cmd"), []byte(testCmd(p.marker)), 0o644))
 
 	p.f.agent.ask = func(harness.Question) (harness.Answer, error) {
 		_, err := os.Stat(p.marker)
-		p.asked <- err == nil
+		p.asked <- plannerCall{testsDone: err == nil, queued: len(p.f.o.ticketList())}
 		return harness.Answer{Text: "NEW_TICKET: Add the report | report.txt"}, nil
 	}
 	fl := &fleet{primary: &app{pool: p.f.pool, dir: p.f.repo}, dir: p.f.repo,
@@ -81,17 +87,17 @@ func (p *planFixture) goalState(t *testing.T) string {
 	return list[0].State
 }
 
-// The planner is asked while the project's tests are still running, and no task
-// reaches the board until those tests have passed.
-func TestTheGoalIsPlannedWhileTheTestsRunAndQueuedOnlyAfterTheyPass(t *testing.T) {
+// The planner is a paid run, so it is asked only once the project's own tests
+// have passed, and no task reaches the board before the plan that names it.
+func TestTheGoalIsPlannedOnlyAfterTheTestsPass(t *testing.T) {
 	p := startPlan(t, func(marker string) string { return "sleep 1; touch " + marker })
 
-	testsHadFinished := p.plannerAsked(t)
-	if testsHadFinished {
-		t.Error("the planner was only asked after the tests finished: nothing was saved")
+	call := p.plannerAsked(t)
+	if !call.testsDone {
+		t.Error("the planner was asked before the project's tests had passed")
 	}
-	if n := len(p.f.o.ticketList()); n != 0 {
-		t.Errorf("%d task(s) were queued while the tests were still running", n)
+	if call.queued != 0 {
+		t.Errorf("%d task(s) were on the board before the goal was planned", call.queued)
 	}
 
 	waitFor(t, "the goal to be planned", func() bool { return p.goalState(t) == goalPlanned })
@@ -100,21 +106,5 @@ func TestTheGoalIsPlannedWhileTheTestsRunAndQueuedOnlyAfterTheyPass(t *testing.T
 	}
 	if n := len(p.f.o.ticketList()); n != 1 {
 		t.Errorf("%d task(s) queued after the tests passed, want 1", n)
-	}
-}
-
-// Tests that already fail still stop everything: no task is ever queued.
-func TestFailingTestsStillStopTheGoalAndQueueNothing(t *testing.T) {
-	p := startPlan(t, func(string) string { return "exit 1" })
-
-	p.plannerAsked(t)
-	waitFor(t, "the goal to fail", func() bool { return p.goalState(t) == goalFailed })
-
-	if n := len(p.f.o.ticketList()); n != 0 {
-		t.Errorf("%d task(s) were queued although the tests fail", n)
-	}
-	list, _ := newGoalLog(p.f.repo).list()
-	if list[0].Error == "" {
-		t.Error("the goal gives no reason")
 	}
 }

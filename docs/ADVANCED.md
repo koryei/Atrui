@@ -405,9 +405,15 @@ This part is about what happens while `atrui start` is running.
 ### Commands the agents use
 
 While the daemon runs, every agent it starts can type these. They reach the
-daemon through a private socket (`~/.atrui/run.sock`, readable only by you) and
-answer at once. If the daemon is not running they say so clearly, and the agent
-can carry on without them.
+daemon through a private socket (`~/.atrui/agent.sock`, readable only by you)
+and answer at once. If the daemon is not running they say so clearly, and the
+agent can carry on without them.
+
+Only those commands are served on that socket. The things that act on your
+behalf rather than for a task — submitting an answer on the screen, for one —
+are served on a second socket, `~/.atrui/control.sock`, whose path is never
+given to an agent. A test run inside the project therefore cannot press the
+screen's buttons. Set `ATRUI_SOCK` or `ATRUI_CONTROL_SOCK` to move either one.
 
 | Command | What it does |
 | --- | --- |
@@ -653,12 +659,21 @@ What the relay can and cannot do:
   gives every room its own origin.
 
 Hosting a relay: `atrui serve-relay [--addr :8080] [--public-url https://...]
-[--subdomains] [--register-key KEY] [--max-rooms N]`. It reads `$PORT` for the
-address, `ATRUI_RELAY_PUBLIC_URL`, `ATRUI_RELAY_SUBDOMAINS=1` and
-`ATRUI_RELAY_KEY` (computers then pass the same key with `--key` or
+[--subdomains] [--register-key KEY] [--max-rooms N] [--trust-proxy]`. It reads
+`$PORT` for the address, `ATRUI_RELAY_PUBLIC_URL`, `ATRUI_RELAY_SUBDOMAINS=1`
+and `ATRUI_RELAY_KEY` (computers then pass the same key with `--key` or
 `ATRUI_RELAY_KEY`). The repository's `Procfile` runs it on Heroku. Limits: 64
-open requests per room, 1 MiB per request, 1000 rooms. There is no rate limiting
-per visitor; put one in front of a public relay.
+open requests per room, 1 MiB per request, 1000 rooms.
+
+Add `--trust-proxy` (`ATRUI_RELAY_TRUST_PROXY=1`) **only** when the relay sits
+behind a proxy you control, such as Cloudflare or nginx. It tells the relay to
+believe the `X-Forwarded-For` header, which is how the wrong-code limit tells
+visitors apart; on a relay reached directly, that header is whatever the caller
+typed, so it is ignored and each visitor is counted by its connection instead.
+
+The relay always answers over HTTPS when it is configured with an `https`
+`--public-url`: it sends `Strict-Transport-Security` and marks every cookie
+`Secure`, so a session cannot be replayed over plain HTTP.
 
 ### The terminal view and the Wrapped scorecard
 
@@ -882,10 +897,22 @@ is already ignored):
 | `ATRUI_WEBHOOK_URL`     | Discord webhook address                                    |
 | `ATRUI_BOT_TOKEN`       | Telegram bot token (Discord: only needed to read replies)  |
 | `ATRUI_CHAT_ID`         | Telegram chat to message                                   |
+| `DISCORD_ALLOWED_USER_IDS`  | who may answer, comma separated (see below)            |
+| `TELEGRAM_ALLOWED_USER_IDS` | same, for Telegram                                    |
 
 You are alerted when a ticket fails three times in a row and when every ticket
 is done. Reply to an alert with a message containing `retry` to put a blocked
 ticket back on the queue.
+
+A reply is an instruction, so the swarm has to know whose reply counts. In a
+private chat with the bot the only person who can answer is you, and nothing
+needs setting. In a Discord server or a Telegram group anyone present can type
+`cancel`, so list yourself and anyone else you trust: set
+`DISCORD_ALLOWED_USER_IDS` (Discord user IDs) or `TELEGRAM_ALLOWED_USER_IDS`
+(Telegram user IDs) to a comma-separated list. Replies from anyone not on the
+list are ignored, exactly like a bot's own echo. To find your ID, enable
+Discord's developer mode and use "Copy User ID", or ask
+[@userinfobot](https://t.me/userinfobot) on Telegram.
 
 ### A running log in Discord
 
@@ -914,12 +941,15 @@ small VPS), run Atrui as a background service instead of in a terminal.
 4. Install the service file `deploy/atrui.service` (the comments at its top
    list the commands), after changing the user and the two paths in it.
 
-The dashboard listens on all interfaces by default, on port 28784 (the next free port when another program has it; it prints the address it chose, and `--addr` picks one yourself). The computer it
-runs on is always the owner; anyone else needs an invite link made with
-`atrui share` (look-only, or `--collaborator` to let them add goals). To keep it
-off your network entirely, start with `--addr 127.0.0.1:28784` and use an SSH
+The dashboard listens on `127.0.0.1:28784` by default, so only this computer
+can reach it (the next free port when another program has 28784; it prints the
+address it chose, and `--addr` picks one yourself). To open it from elsewhere on
+your network, start it with `--addr :28784` and keep the computer behind a
+firewall; to reach a remote server safely, leave the default and use an SSH
 tunnel (`ssh -L 28784:127.0.0.1:28784 you@server`), then open
-`http://localhost:28784`.
+`http://localhost:28784`. The computer it runs on is always the owner; anyone
+else needs an invite link made with `atrui share` (look-only, or
+`--collaborator` to let them add goals).
 
 Money is tracked in `.atrui/pool.db`. When a run ends, AgentRun may take a few
 minutes to say what it really cost; until then the run's spending cap counts
@@ -971,12 +1001,12 @@ talking to each other only through their `interface.go`.
   git-ignored, as are `*.db` files, `worktrees/`, `profiles/` and `.env`.
 - Webhook URLs and bot tokens are read from the environment and scrubbed from
   error messages.
-- The dashboard listens on all interfaces by default. The local computer is the
-  owner; every other visitor needs an invite token (viewer: look only,
-  collaborator: can also add goals), which expires and can be revoked
-  (`atrui share --revoke`). Anyone with a link can read your project's feed and
-  diffs, so share it only with people you trust, or use
-  `atrui start --addr 127.0.0.1:28784` on a shared network.
+- The dashboard listens on `127.0.0.1` by default, so other machines cannot
+  reach it at all. Widening it is a deliberate `atrui start --addr :28784`. The
+  local computer is the owner; every other visitor needs an invite token
+  (viewer: look only, collaborator: can also add goals), which expires and can
+  be revoked (`atrui share --revoke`). Anyone with a link can read your
+  project's feed and diffs, so share it only with people you trust.
 
 ## Status and limits
 

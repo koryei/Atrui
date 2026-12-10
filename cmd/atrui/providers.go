@@ -122,6 +122,8 @@ func accountProviderName(a pool.Account) string {
 		return "AgentRun Cloud"
 	case pool.ProviderBedrock:
 		return "Amazon Bedrock"
+	case pool.ProviderAnthropic:
+		return "Anthropic"
 	}
 	host := a.BaseURL
 	if u, err := url.Parse(a.BaseURL); err == nil && u.Host != "" {

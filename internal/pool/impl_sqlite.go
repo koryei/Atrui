@@ -51,8 +51,16 @@ type persistedSeat struct {
 // openStore opens (creating if needed) the database file at path. Times are
 // stored as Unix nanoseconds so they compare correctly as plain numbers.
 func openStore(path string) (*sqliteStore, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create database folder: %w", err)
+	}
+	// MkdirAll leaves an existing folder's mode alone, and older Atrui versions
+	// made .atrui world-readable, so tighten our own folder every time.
+	if filepath.Base(dir) == ".atrui" {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			return nil, fmt.Errorf("make the database folder private: %w", err)
+		}
 	}
 	// WAL lets `atrui seats` read while the daemon writes; busy_timeout makes
 	// a briefly locked database wait instead of failing.
@@ -65,6 +73,17 @@ func openStore(path string) (*sqliteStore, error) {
 	if _, err := db.Exec(schema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("prepare seat database: %w", err)
+	}
+	// The database records which seats and accounts were used and when; keep it
+	// owner-only. The WAL side files appear with the first write, so they may
+	// not exist yet.
+	for _, f := range []string{path, path + "-wal", path + "-shm"} {
+		if _, err := os.Stat(f); err == nil {
+			if err := os.Chmod(f, 0o600); err != nil {
+				db.Close()
+				return nil, fmt.Errorf("make the seat database private: %w", err)
+			}
+		}
 	}
 	return &sqliteStore{db: db}, nil
 }

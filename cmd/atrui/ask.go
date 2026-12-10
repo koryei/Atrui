@@ -124,19 +124,12 @@ func (o *orchestrator) ask(ctx context.Context, spec askSpec) (string, []string,
 		return "", nil, err
 	}
 	q := harness.Question{
-		Agent: harness.AgentGateway, Text: question, Context: instructions,
-		Endpoint: creds.Endpoint, APIKey: creds.APIKey, SecretKey: creds.SecretKey, SessionToken: creds.SessionToken, Model: creds.Model,
+		Text: question, Context: instructions,
+		Endpoint: creds.Endpoint, APIKey: creds.APIKey, Model: creds.Model,
+		SecretKey: creds.SecretKey, SessionToken: creds.SessionToken,
 		MaxCostUSD: spec.maxCostUSD, MaxAnswerTokens: spec.maxAnswerTokens,
 	}
-	if lease.Account.ProviderType == pool.ProviderBedrock {
-		q.Agent = harness.AgentBedrock
-	}
-	if lease.Account.ProviderType == pool.ProviderAgentRun {
-		q.Agent = harness.AgentAgentRun
-		q.RunMeter = ledgerRunMeter{ledger: o.pool, accountID: lease.Account.ID, ticketID: route.TicketID, tier: lease.Tier}
-	} else {
-		q.Meter = ledgerMeter{ledger: o.pool, accountID: lease.Account.ID, ticketID: route.TicketID, tier: lease.Tier}
-	}
+	attachQuestionMeter(&q, lease.Account, route.TicketID, lease.Tier, o.pool)
 	ans, err := o.agents.Ask(ctx, q)
 	switch {
 	case err != nil:
@@ -229,6 +222,9 @@ func splitFiles(list string) []string {
 	var files []string
 	for _, f := range strings.Split(list, ",") {
 		if f = strings.TrimSpace(f); f != "" {
+			if !blackboard.ValidScopePath(f) {
+				return nil
+			}
 			files = append(files, f)
 		}
 	}

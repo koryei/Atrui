@@ -88,6 +88,7 @@ func (l *localEnvironment) RunCmd(ctx context.Context, envID, name string, args 
 	var stdout, stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = env.Path
+	cmd.Env = scrubbedEnv()
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 
 	started := time.Now()

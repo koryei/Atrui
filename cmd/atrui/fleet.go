@@ -33,6 +33,8 @@ type fleet struct {
 	runs    []*projectRun
 	bus     bus.Bus
 	server  bus.Server
+	// control is the owner-only socket (screen.*); agents never learn its path.
+	control bus.Server
 	// ctx is the daemon's lifetime: goals being planned stop with it.
 	ctx context.Context
 	// swarm is the live picture of the agents at work, fed from the event log.
@@ -165,35 +167,46 @@ func projectSettings(p projects.Project, a *app, cache contract.Cache, accounts,
 	return s
 }
 
-// run starts the command socket and every project's work loop, and returns
-// when all loops have ended (when ctx ends, or they ran out of work).
-func (sw *fleet) run(ctx context.Context, sock string) error {
+// run starts the command sockets and every project's work loop, and returns
+// when all loops have ended (when ctx ends, or they ran out of work). Two
+// sockets listen: agentSock answers the commands an agent may run, controlSock
+// the owner-only screen operations.
+func (sw *fleet) run(ctx context.Context, agentSock, controlSock string) error {
 	d := newDaemon(sw.bus)
 	d.fleet = sw
 	for _, r := range sw.runs {
 		d.add(r)
 	}
-	srv, err := bus.Listen(sock)
+	srv, err := bus.Listen(agentSock)
 	if err != nil {
 		return fmt.Errorf("cannot listen for agent commands: %w", err)
 	}
-	sw.server = srv
+	control, err := bus.Listen(controlSock)
+	if err != nil {
+		srv.Close()
+		return fmt.Errorf("cannot listen for owner commands: %w", err)
+	}
+	sw.server, sw.control = srv, control
 	d.register(srv)
+	d.registerScreen(control)
 	bgCtx, stopBg := context.WithCancel(ctx)
 	var bg sync.WaitGroup
 	defer bg.Wait()
 	defer srv.Close()
+	defer control.Close()
+	// Both command servers run under bgCtx and are joined by the deferred
+	// bg.Wait above, so neither socket outlives the loops that use them.
 	bg.Add(1)
 	go func() {
 		defer bg.Done()
 		_ = srv.Serve(bgCtx)
 	}()
-
 	bg.Add(1)
 	go func() {
 		defer bg.Done()
-		sw.writePortfoliosOnMilestone(bgCtx)
+		_ = control.Serve(bgCtx)
 	}()
+
 	waitSwarm := sw.swarm.start(bgCtx, sw.bus)
 	defer waitSwarm()
 	defer stopBg()

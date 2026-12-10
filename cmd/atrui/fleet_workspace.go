@@ -88,17 +88,6 @@ func (sw *fleet) SubmitGoal(_ context.Context, text, by string) error {
 	return err
 }
 
-// DispatchGoal is SubmitGoal for callers (Remy.plus) that need to know which
-// goal their request became, so they can ask about it later.
-func (sw *fleet) DispatchGoal(_ context.Context, text, by string) (web.DispatchedGoal, error) {
-	project, text := sw.splitProject(text)
-	started, err := sw.startGoal(project, text, by)
-	if err != nil {
-		return web.DispatchedGoal{}, err
-	}
-	return web.DispatchedGoal{ID: started.rec.ID, Project: started.project, Title: started.rec.Title}, nil
-}
-
 // startedGoal is a goal that was accepted, and the project it went to.
 type startedGoal struct {
 	rec     goalRecord
@@ -153,10 +142,14 @@ func (sw *fleet) plan(run *projectRun, log *goalLog, rec goalRecord, text string
 	if parent == nil {
 		parent = context.Background()
 	}
-	// The project's tests and the planner's answer are both slow and do not
-	// depend on each other, so they run side by side. No task is queued until the
-	// tests have passed: a goal on a project whose tests already fail starts
-	// nothing, as before (only the planner's few cents are spent).
+	// The project's tests are checked before the planner is asked anything, so
+	// a goal on a project whose tests already fail costs nothing: no task is
+	// queued and no planning run is paid for. Reading the attached links is
+	// free, so it runs alongside the check rather than after it.
+	//
+	// A commit whose tests already passed is recognised by the memo, which is
+	// what keeps the check from running again for every goal of the same
+	// project.
 	baseline := make(chan *baselineError, 1)
 	go func() { baseline <- sw.checkBaseline(parent, run, rec.ID) }()
 
@@ -165,13 +158,7 @@ func (sw *fleet) plan(run *projectRun, log *goalLog, rec goalRecord, text string
 
 	refs := append(files, reader.links(ctx, text)...)
 	sw.announceReferences(run, rec.ID, refs)
-	question, defaults := planningInput(ctx, run, text, refs)
-	if section := run.orch.lessonsFor(text); section != "" {
-		// What went wrong before steers the plan away from the same trap.
-		question += "\n" + section
-	}
 
-	tasks, err := run.orch.planGoal(ctx, rec.ID, question, defaults)
 	if failure := <-baseline; failure != nil {
 		rec.State, rec.Error = goalFailed, failure.Message
 		run.orch.logf("goal %s was not started: %s", rec.ID, failure.Message)
@@ -186,6 +173,14 @@ func (sw *fleet) plan(run *projectRun, log *goalLog, rec goalRecord, text string
 		sw.saveGoal(run, log, rec)
 		return
 	}
+
+	question, defaults := planningInput(ctx, run, text, refs)
+	if section := run.orch.lessonsFor(text); section != "" {
+		// What went wrong before steers the plan away from the same trap.
+		question += "\n" + section
+	}
+
+	tasks, err := run.orch.planGoal(ctx, rec.ID, question, defaults)
 	var ids []string
 	if err == nil {
 		for i := range tasks {
@@ -274,7 +269,13 @@ func (sw *fleet) checkBaseline(ctx context.Context, run *projectRun, thread stri
 	if run.baseline.seen(head) {
 		return nil
 	}
-	run.orch.publish(eventGoalCheck, "", "Checking that the project's tests pass before starting (this can take a few minutes)", map[string]any{"thread": thread})
+	message := "Checking that the project's tests pass before starting (this can take a few minutes)"
+	if refused := customCheckRefusal(run.dir); refused != "" {
+		// The person expected their own command to be used, so why it is not
+		// belongs here, where the check is announced.
+		message += " " + refused
+	}
+	run.orch.publish(eventGoalCheck, "", message, map[string]any{"thread": thread})
 	if failure := runBaseline(ctx, run.dir, command); failure != nil {
 		return failure
 	}

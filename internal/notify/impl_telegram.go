@@ -24,6 +24,10 @@ type telegramNotifier struct {
 	chatID string
 	api    string
 	client *http.Client
+	// allowed, when not empty, is the only people whose replies are obeyed.
+	// Empty means a private chat, where the only person who can reply is the
+	// owner.
+	allowed map[int64]bool
 }
 
 func newTelegram(cfg Config) (Notifier, error) {
@@ -34,7 +38,10 @@ func newTelegram(cfg Config) (Notifier, error) {
 	if api == "" {
 		api = telegramAPI
 	}
-	return &telegramNotifier{token: cfg.BotToken, chatID: cfg.ChatID, api: strings.TrimRight(api, "/"), client: httpClient(cfg)}, nil
+	return &telegramNotifier{
+		token: cfg.BotToken, chatID: cfg.ChatID, api: strings.TrimRight(api, "/"),
+		client: httpClient(cfg), allowed: allowedNumbers(cfg.AllowedUserIDs),
+	}, nil
 }
 
 // endpoint builds the method address. The token is part of the path, which is
@@ -78,7 +85,8 @@ type telegramUpdates struct {
 				ID int64 `json:"id"`
 			} `json:"chat"`
 			From struct {
-				IsBot bool `json:"is_bot"`
+				ID    int64 `json:"id"`
+				IsBot bool  `json:"is_bot"`
 			} `json:"from"`
 			ReplyTo *struct {
 				MessageID int64 `json:"message_id"`
@@ -109,6 +117,11 @@ func (n *telegramNotifier) PollReply(ctx context.Context, alertID string) (*Repl
 	for _, u := range updates.Result {
 		m := u.Message
 		if m == nil || m.From.IsBot || m.Chat.ID != chatNumber || m.ReplyTo == nil || m.ReplyTo.MessageID != alertMessage {
+			continue
+		}
+		// A reply is an instruction. In a group chat anyone present can post,
+		// so only the people named here may give one.
+		if len(n.allowed) > 0 && !n.allowed[m.From.ID] {
 			continue
 		}
 		return &Reply{AlertID: alertID, Text: m.Text, ReceivedAt: time.Unix(m.Date, 0)}, nil

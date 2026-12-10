@@ -15,24 +15,30 @@ import (
 	"github.com/koryei/atrui/internal/web"
 )
 
-// Two Atrui processes cannot share the socket, and a person who types `atrui`
+// Two Atrui processes cannot share the sockets, and a person who types `atrui`
 // in a second folder wants to see the swarm, not an error. So when a daemon is
 // already answering, this one attaches to it: the screen is drawn here, and
-// every question and every command goes over the socket to the daemon that is
-// already working.
+// every question and every command goes over the control socket to the daemon
+// that is already working. The control socket is separate from the one agents
+// are told about, so only the owner can drive the screen operations.
 //
 // The attached screen is a client, not a second daemon. It runs no work loops,
 // serves no dashboard, and stops nothing when it quits.
 
 // How long a single request to the daemon may take. A status read is a few
-// milliseconds; a typed command can plan a goal, so it gets longer.
+// milliseconds; a typed command can plan a goal, so it gets longer; undoing or
+// sending a goal runs git over its commits and pushes a branch, which is slower
+// still.
 const (
-	attachStatusWait = 5 * time.Second
-	attachSubmitWait = 60 * time.Second
+	attachStatusWait  = 5 * time.Second
+	attachSubmitWait  = 60 * time.Second
+	attachGoalActWait = 2 * time.Minute
 )
 
-// socketSource is a tui.Source that reads and acts through the daemon's socket.
+// socketSource is a tui.Source that reads and acts through the daemon's
+// control socket.
 type socketSource struct {
+	// sock is the control socket's path, never the agent socket's.
 	sock string
 	// project is the project the screen opens on, when the folder this was
 	// started in is one of the daemon's projects.
@@ -44,6 +50,7 @@ var (
 	_ tui.FileLister = socketSource{}
 	_ tui.Differ     = socketSource{}
 	_ tui.Starter    = socketSource{}
+	_ tui.Rollbacker = socketSource{}
 )
 
 // Snapshot asks the daemon for the status the dashboard is served.
@@ -112,6 +119,35 @@ func (s socketSource) Diff(ctx context.Context, commit string) (string, error) {
 // StartProject makes the attached screen open on the folder it was started in,
 // when that folder is one of the daemon's projects.
 func (s socketSource) StartProject() string { return s.project }
+
+// RollbackGoal undoes every commit a goal made, through the daemon that owns
+// the project. An attached screen is a client, so it must not touch the
+// repository itself: the daemon does it, with the same code the dashboard's
+// button uses.
+func (s socketSource) RollbackGoal(ctx context.Context, goalID, by string) (string, error) {
+	return s.actOnGoal(ctx, attachGoalActWait, bus.Request{Op: opRollback, Args: []string{goalID, by}})
+}
+
+// ShipGoal sends one goal's commits to the trunk through a pull request, again
+// through the daemon, so the goal can be finished from an attached screen and
+// not only from the browser.
+func (s socketSource) ShipGoal(ctx context.Context, goalID, by string) (string, error) {
+	return s.actOnGoal(ctx, attachGoalActWait, bus.Request{Op: opShip, Args: []string{goalID, by}})
+}
+
+// actOnGoal sends one operation about a goal and returns what it printed.
+func (s socketSource) actOnGoal(ctx context.Context, wait time.Duration, req bus.Request) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	reply, err := bus.Call(ctx, s.sock, req)
+	if err != nil {
+		return "", err
+	}
+	if !reply.OK {
+		return "", errors.New(reply.Error)
+	}
+	return reply.Output, nil
+}
 
 // attachToRunning shows the running swarm when a daemon already holds the
 // socket. It reports whether it attached; when nothing is listening it returns

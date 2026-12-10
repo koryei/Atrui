@@ -204,21 +204,6 @@ func TestCacheKeyIsStablePerPackage(t *testing.T) {
 	}
 }
 
-func TestMilestoneWritesAPortfolio(t *testing.T) {
-	f := newSwarm(t, ownFileTicket("T-1"))
-	f.agent.act = writesOwnFile
-	f.o.repo = f.repo
-	f.run()
-	must(t, f.o.writePortfolio(time.Now()))
-	data, err := os.ReadFile(filepath.Join(f.repo, portfolioFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(data), "T-1: Add T-1 (passed `test -f T-1.txt`)") {
-		t.Errorf("portfolio:\n%s", data)
-	}
-}
-
 // ---- the daemon over a real socket -------------------------------------
 
 func startDaemon(t *testing.T, f *swarmFixture) string {

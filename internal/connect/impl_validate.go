@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os/exec"
 	"regexp"
@@ -33,20 +34,24 @@ func validate(ctx context.Context, kind Kind, address, key string) error {
 	if p.Program != "" {
 		return checkProgram(p)
 	}
-	key = strings.TrimSpace(key)
-	if key == "" {
-		return errors.New("the key is empty: paste it again")
-	}
-	if strings.ContainsAny(key, " \t\r\n") {
-		return errors.New("the key contains spaces or line breaks: paste only the key itself")
-	}
 	if address == "" {
 		address = p.DefaultAddress
 	}
 	if address == "" {
 		return errors.New("an address is needed, for example https://openrouter.ai/api/v1")
 	}
-	req, err := probeRequest(ctx, kind, address, key)
+	base, err := cleanAddress(address)
+	if err != nil {
+		return err
+	}
+	key = strings.TrimSpace(key)
+	if key == "" && !(kind == Gateway && isLoopbackAddress(base)) {
+		return errors.New("the key is empty: paste it again")
+	}
+	if strings.ContainsAny(key, " \t\r\n") {
+		return errors.New("the key contains spaces or line breaks: paste only the key itself")
+	}
+	req, err := probeRequest(ctx, kind, base, key)
 	if err != nil {
 		return err
 	}
@@ -154,10 +159,12 @@ func probeRequest(ctx context.Context, kind Kind, address, key string) (*http.Re
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+key)
-	if kind == ClaudeKey {
-		req.Header.Set("x-api-key", key)
-		req.Header.Set("anthropic-version", "2023-06-01")
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
+		if kind == ClaudeKey {
+			req.Header.Set("x-api-key", key)
+			req.Header.Set("anthropic-version", "2023-06-01")
+		}
 	}
 	return req, nil
 }
@@ -174,6 +181,20 @@ func cleanAddress(raw string) (string, error) {
 		return "", errors.New("the address must not contain a password: paste the key separately")
 	}
 	return raw, nil
+}
+
+// isLoopbackAddress reports whether raw points at localhost, 127.0.0.1, or ::1.
+func isLoopbackAddress(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return false
+	}
+	host := u.Hostname()
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	addr, err := netip.ParseAddr(host)
+	return err == nil && addr.IsLoopback()
 }
 
 func withV2(base string) string {

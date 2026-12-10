@@ -36,6 +36,9 @@ export default {
     if (response.status === 101) return response;
     const out = new Response(response.body, response);
     out.headers.set("X-Robots-Tag", "noindex, nofollow");
+    // Cloudflare only serves a worker over HTTPS, so every answer can say so
+    // for a year and stop a downgrade to plain HTTP before it starts.
+    out.headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
     return out;
   },
 };
@@ -331,7 +334,13 @@ export class Room extends DurableObject {
       const lower = name.toLowerCase();
       // Content-Length is dropped because the answer is streamed in pieces.
       if (HOP_BY_HOP.includes(lower) || lower === "content-length") continue;
-      for (const value of values) headers.append(name, value);
+      for (let value of values) {
+        // The dashboard does not know its visitor is on HTTPS, so it cannot
+        // mark its own cookies Secure. Everything here is served over TLS, and
+        // a session cookie that could travel over plain HTTP would undo that.
+        if (lower === "set-cookie" && !/;\s*secure/i.test(value)) value += "; Secure";
+        headers.append(name, value);
+      }
     }
 
     let readable = null;

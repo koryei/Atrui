@@ -62,6 +62,15 @@ func Open(path string) (Bus, error) {
 		db.Close()
 		return nil, err
 	}
+	if path != memoryPath {
+		// The log holds what every project is doing; keep it owner-only. The
+		// side files appear with the first write, so they may not exist yet.
+		for _, f := range []string{path, path + "-wal", path + "-shm"} {
+			if _, err := os.Stat(f); err == nil {
+				_ = os.Chmod(f, 0o600)
+			}
+		}
+	}
 	return &eventBus{db: db, subs: map[*subscriber]struct{}{}}, nil
 }
 

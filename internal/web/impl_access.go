@@ -25,6 +25,10 @@ const (
 
 func (r role) canSubmit() bool { return r == roleOwner || r == roleCollaborator }
 
+// isOwner is the narrower check: the person at this computer. Collaborators may
+// add goals, but the owner's money and the owner's branch are the owner's.
+func (r role) isOwner() bool { return r == roleOwner }
+
 type roleKey struct{}
 
 func roleOf(ctx context.Context) role {
@@ -71,6 +75,15 @@ const (
 // reachable without either, so a visitor can actually type the code.
 func guard(next http.Handler, opts Options) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The dashboard shows the owner's work and acts on clicks, so no other
+		// page may put it in a frame and trick the owner into clicking a
+		// button they cannot see. Nothing here needs framing; denying it costs
+		// nothing.
+		h := w.Header()
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Content-Security-Policy", "frame-ancestors 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
+
 		who, fromLink := identify(r, opts.Access, opts.Passcode)
 		if who == roleNone && !mayReachTheDoor(r, opts.Passcode) {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -81,7 +94,13 @@ func guard(next http.Handler, opts Options) http.Handler {
 		if fromLink != "" {
 			// Keep the invite in a cookie and take it out of the address bar, so
 			// it is not left in history or sent on in a Referer header.
-			http.SetCookie(w, &http.Cookie{Name: tokenCookie, Value: fromLink, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 30 * 24 * 3600})
+			http.SetCookie(w, &http.Cookie{
+				Name: tokenCookie, Value: fromLink, Path: "/", HttpOnly: true,
+				SameSite: http.SameSiteStrictMode, MaxAge: 30 * 24 * 3600,
+				// An invite that came through the relay is a credential on an
+				// HTTPS page, so it stays off plain connections too.
+				Secure: secureRequest(r),
+			})
 			if r.Method == http.MethodGet && r.URL.Path == "/" {
 				http.Redirect(w, r, "/", http.StatusSeeOther)
 				return

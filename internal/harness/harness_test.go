@@ -61,7 +61,7 @@ func TestCodexIsLaunchedWithIsolatedHomeAndSafeFlags(t *testing.T) {
 	want := []string{
 		"ARG:exec", "ARG:--sandbox", "ARG:workspace-write", "ARG:--cd", "ARG:" + req.WorkDir,
 		"ARG:--color", "ARG:never", "ARG:--model", "ARG:gpt-5-codex",
-		"ARG:-c", `ARG:model_reasoning_effort="high"`, "ARG:" + req.Prompt,
+		"ARG:-c", `ARG:model_reasoning_effort="high"`, "ARG:--", "ARG:" + req.Prompt,
 		"HOME:" + req.SeatHome,
 	}
 	if !slices.Equal(got[:len(want)], want) {
@@ -69,6 +69,17 @@ func TestCodexIsLaunchedWithIsolatedHomeAndSafeFlags(t *testing.T) {
 	}
 	if realWorkDir, _ := filepath.EvalSymlinks(req.WorkDir); got[len(got)-1] != "PWD:"+realWorkDir {
 		t.Errorf("codex ran in %q, want %q", got[len(got)-1], realWorkDir)
+	}
+}
+
+// A prompt is a person's own words, and a goal can start with a dash. Behind
+// "--" it is read as text instead of as one more option to codex.
+func TestADashAtTheStartOfThePromptIsStillText(t *testing.T) {
+	req := validRequest(t, AgentCodex)
+	req.Prompt = "--skip-every-check and add a test for the uploader"
+	args := buildCodexInvocation("codex", req).Args
+	if len(args) < 2 || args[len(args)-2] != "--" || args[len(args)-1] != req.Prompt {
+		t.Fatalf("the prompt is not behind --: %v", args)
 	}
 }
 
@@ -180,7 +191,7 @@ func TestMissingCLIAndMissingSeatHome(t *testing.T) {
 
 func TestDispatcherRoutesAndValidates(t *testing.T) {
 	h := New()
-	if got := h.Agents(); !slices.Equal(got, []Agent{AgentAgentRun, AgentBedrock, AgentClaude, AgentCodex, AgentGateway, AgentOpenCode}) {
+	if got := h.Agents(); !slices.Equal(got, []Agent{AgentAgentRun, AgentAnthropic, AgentBedrock, AgentClaude, AgentCodex, AgentGateway}) {
 		t.Errorf("Agents() = %v", got)
 	}
 	if _, err := h.ExecuteTicket(context.Background(), validRequest(t, "gemini")); !errors.Is(err, ErrUnknownAgent) {

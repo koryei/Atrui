@@ -235,3 +235,37 @@ func TestARebindingHostIsNotTheOwner(t *testing.T) {
 		t.Errorf("a loopback request under its own name: %d, want 200", resp.StatusCode)
 	}
 }
+
+// The dashboard puts a goal, a ship and a budget behind one click. A page that
+// could frame it would show the owner those buttons over a convincing story
+// and let the click land here, so framing is refused everywhere.
+func TestTheDashboardCannotBeFramed(t *testing.T) {
+	base, _ := startAccessServer(t)
+	resp, _ := get(t, base+"/api/status")
+	for header, want := range map[string]string{
+		"X-Frame-Options":         "DENY",
+		"Content-Security-Policy": "frame-ancestors 'none'",
+		"X-Content-Type-Options":  "nosniff",
+	} {
+		if got := resp.Header.Get(header); got != want {
+			t.Errorf("%s = %q, want %q", header, got, want)
+		}
+	}
+}
+
+// Signing out is a state change, so another site must not be able to make a
+// visitor's browser do it. Only a JSON request from the dashboard itself is
+// obeyed; a plain form post is refused.
+func TestSigningOutNeedsADashboardRequest(t *testing.T) {
+	base, _ := startAccessServer(t)
+
+	refused, _ := do(t, "POST", base+"/api/logout", "view-token", "", false, nil)
+	if refused.StatusCode != http.StatusForbidden {
+		t.Errorf("a cross-site sign-out: %d, want 403", refused.StatusCode)
+	}
+
+	allowed, _ := do(t, "POST", base+"/api/logout", "view-token", "{}", false, nil)
+	if allowed.StatusCode != http.StatusOK {
+		t.Errorf("a dashboard sign-out: %d, want 200", allowed.StatusCode)
+	}
+}

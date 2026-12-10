@@ -1,8 +1,8 @@
-// Package web serves the live dashboard on :28784: a single dark page, embedded
-// in the binary, that asks /api/status every couple of seconds. It shows the
-// goals people have set (threads), what the agents are doing in plain English,
-// the connected providers and what they cost, and the code each finished task
-// changed.
+// Package web serves the live dashboard on 127.0.0.1:28784: a single dark
+// page, embedded in the binary, that asks /api/status every couple of seconds.
+// It shows the goals people have set (threads), what the agents are doing in
+// plain English, the connected providers and what they cost, and the code each
+// finished task changed.
 //
 // Who may do what: the person at the machine (a request from the same
 // computer) is the owner. Anyone else needs an invite token. A viewer can only
@@ -28,8 +28,12 @@ import (
 // 3000, which Node, Rails and many other tools use, is deliberately avoided.
 const DefaultPort = "28784"
 
-// DefaultAddr is where the dashboard listens unless told otherwise.
-const DefaultAddr = ":" + DefaultPort
+// DefaultAddr is where the dashboard listens unless told otherwise. It is the
+// loopback address on purpose: the dashboard can submit goals, ship commits
+// and change the budget, so it must not answer to the whole coffee shop by
+// default. Reaching it from another computer is an explicit choice
+// (`--addr :28784`) and is then the owner's decision to protect.
+const DefaultAddr = "127.0.0.1:" + DefaultPort
 
 // FallbackPorts is how many ports after DefaultPort are tried when it is
 // taken, before the computer is asked for any free one.
@@ -501,72 +505,6 @@ type Actions interface {
 // project. Names are relative to the project folder.
 type FileLister interface {
 	ProjectFiles(ctx context.Context, project string) ([]string, error)
-}
-
-// Dispatcher is an optional extra of Actions. When the actions can also say
-// which goal a request became, the Remy.plus endpoint /api/v1/remy/dispatch is
-// switched on, so a caller gets an id it can ask about later.
-type Dispatcher interface {
-	// DispatchGoal starts a goal like SubmitGoal and says what it became. The
-	// text may begin with @project to pick the project.
-	DispatchGoal(ctx context.Context, text, by string) (DispatchedGoal, error)
-}
-
-// DispatchedGoal is the answer to a dispatch.
-type DispatchedGoal struct {
-	ID      string `json:"goal_id"`
-	Project string `json:"project"`
-	Title   string `json:"title"`
-}
-
-// DigestView is what GET /api/v1/remy/digest returns: the state of the work in
-// plain English, with the numbers behind it, for an assistant (Remy.plus) to
-// read out or relay. Everything in it is also on the dashboard.
-type DigestView struct {
-	GeneratedAt time.Time `json:"generated_at"`
-	// Summary is a few plain sentences. Speech is one or two short ones that
-	// are comfortable to read aloud (no links, no symbols).
-	Summary string `json:"summary"`
-	Speech  string `json:"speech"`
-	// Goal is set when one goal was asked for; Goals lists the latest goals
-	// otherwise.
-	Goal   *DigestGoal  `json:"goal,omitempty"`
-	Goals  []DigestGoal `json:"goals,omitempty"`
-	Budget *DigestSpend `json:"budget,omitempty"`
-}
-
-// DigestGoal is one goal in a digest.
-type DigestGoal struct {
-	ID       string         `json:"id"`
-	Title    string         `json:"title"`
-	Project  string         `json:"project,omitempty"`
-	Author   string         `json:"author,omitempty"`
-	State    string         `json:"state"`
-	Progress DigestProgress `json:"progress"`
-	Summary  string         `json:"summary"`
-	Speech   string         `json:"speech"`
-	// Tasks and Commits are only filled in when a single goal is asked for.
-	Tasks      []TaskView `json:"tasks,omitempty"`
-	Commits    []string   `json:"commits,omitempty"`
-	PreviewURL string     `json:"preview_url,omitempty"`
-	RolledBack bool       `json:"rolled_back,omitempty"`
-	Shipped    bool       `json:"shipped,omitempty"`
-	ShipURL    string     `json:"ship_url,omitempty"`
-}
-
-// DigestProgress counts a goal's tasks by what they are doing.
-type DigestProgress struct {
-	Total   int `json:"total"`
-	Done    int `json:"done"`
-	Working int `json:"working"`
-	Waiting int `json:"waiting"`
-	Stuck   int `json:"stuck"`
-}
-
-// DigestSpend is what has been spent today.
-type DigestSpend struct {
-	SpentTodayUSD float64 `json:"spent_today_usd"`
-	DailyLimitUSD float64 `json:"daily_limit_usd,omitempty"`
 }
 
 // ReplayView is one goal's build laid out for the replay player.

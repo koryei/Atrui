@@ -63,14 +63,16 @@ func (d *daemon) project(name string) (*projectRun, error) {
 	return nil, fmt.Errorf("the daemon does not run a project named %q (set ATRUI_PROJECT)", name)
 }
 
-// register connects every command to its handler.
+// register connects every agent command to its handler. The owner-only screen
+// operations are deliberately not here: they live on the control socket (see
+// registerScreen), whose path agents are never told, so a local agent or test
+// cannot submit goals or read the screen through the agent socket.
 func (d *daemon) register(s bus.Server) {
 	s.Handle("contract", d.handleContract)
 	s.Handle("lock", d.handleLock)
 	s.Handle("emit", d.handleEmit)
 	s.Handle("ping", d.handlePing)
 	s.Handle("done", d.handleDone)
-	d.registerScreen(s)
 }
 
 // collab adds a line to the agent-to-agent feed. It is a no-op for a request

@@ -1,5 +1,5 @@
 // Package harness runs one ticket through an AI coding agent. There are three
-// kinds: headless command-line agents (Codex, Claude, OpenCode) that run as
+// kinds: headless command-line agents (Codex, Claude) that run as
 // separate programs, the gateway, a small built-in agent that talks to any
 // OpenAI-compatible HTTP API and edits files through a handful of safe tools,
 // and AgentRun, a hosted service that runs the agent itself.
@@ -26,11 +26,12 @@ type Agent string
 
 // The supported agents.
 const (
-	AgentCodex    Agent = "codex"
-	AgentClaude   Agent = "claude"
-	AgentOpenCode Agent = "opencode"
+	AgentCodex  Agent = "codex"
+	AgentClaude Agent = "claude"
 	// AgentGateway is the built-in agent for OpenAI-compatible HTTP APIs.
 	AgentGateway Agent = "gateway"
+	// AgentAnthropic is the built-in agent for the native Anthropic Messages API.
+	AgentAnthropic Agent = "anthropic"
 	// AgentAgentRun runs the ticket on AgentRun Cloud: Atrui creates an agent
 	// there, starts a run and waits for it, and AgentRun does the model calls
 	// and file work itself, on its own machine.
@@ -291,8 +292,8 @@ type Result struct {
 // Question is one direct question to a model, outside any ticket. It is how
 // a worker's "atrui ping --ask" reaches the orchestrator.
 type Question struct {
-	// Agent picks the adapter; AgentGateway, AgentBedrock and AgentAgentRun
-	// can answer.
+	// Agent picks the adapter; AgentGateway, AgentAnthropic, AgentBedrock and
+	// AgentAgentRun can answer.
 	Agent Agent
 	// Text is the question; Context is optional background, such as the
 	// asking ticket's title.

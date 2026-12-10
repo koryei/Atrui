@@ -223,12 +223,14 @@ func addBedrock(r *roster, p Provider, c Connection, saved *Saved, set func(name
 // addGateway connects a provider reached through the OpenAI chat protocol:
 // one key, one account that serves both kinds of work.
 func addGateway(r *roster, p Provider, c Connection, saved *Saved, set func(name, value string)) error {
-	if len(c.Keys) != 1 {
-		return errors.New("this provider takes exactly one key")
-	}
 	address := orDefault(c.Address, p.DefaultAddress)
-	if _, err := cleanAddress(address); err != nil {
+	base, err := cleanAddress(address)
+	if err != nil {
 		return err
+	}
+	keyless := c.Kind == Gateway && isLoopbackAddress(base) && (len(c.Keys) == 0 || (len(c.Keys) == 1 && strings.TrimSpace(c.Keys[0]) == ""))
+	if !keyless && len(c.Keys) != 1 {
+		return errors.New("this provider takes exactly one key")
 	}
 	model := orDefault(c.Model, p.DefaultModel)
 	if model == "" {
@@ -246,12 +248,19 @@ func addGateway(r *roster, p Provider, c Connection, saved *Saved, set func(name
 		n++
 	}
 	id := fmt.Sprintf("%s_%d", prefix, n)
-	keyName := fmt.Sprintf("%s_KEY_%d", strings.ToUpper(prefix), n)
-	set(keyName, strings.TrimSpace(c.Keys[0]))
+	var keyName string
+	if !keyless {
+		keyName = fmt.Sprintf("%s_KEY_%d", strings.ToUpper(prefix), n)
+		set(keyName, strings.TrimSpace(c.Keys[0]))
+	}
 
+	providerType := pool.ProviderOpenAICompatible
+	if c.Kind == ClaudeKey {
+		providerType = pool.ProviderAnthropic
+	}
 	tier := pool.TierModel{Model: model, Prices: estimatedPrices[c.Kind]}
-	err := r.add("accounts", account{
-		ID: id, ProviderType: pool.ProviderOpenAICompatible, BaseURL: strings.TrimRight(address, "/"), APIKeyEnv: keyName,
+	err = r.add("accounts", account{
+		ID: id, ProviderType: providerType, BaseURL: base, APIKeyEnv: keyName,
 		Tiers:    map[pool.Tier]pool.TierModel{pool.TierVolume: tier, pool.TierBrain: tier},
 		Priority: 1, MaxConcurrent: 3, DailyBudget: daily, TotalBudget: daily * totalPerDaily,
 	})

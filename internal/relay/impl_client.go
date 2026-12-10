@@ -38,7 +38,11 @@ func Connect(ctx context.Context, cfg Config) error {
 	if len(cfg.Secret) < 32 {
 		return errors.New("relay: the room secret is missing or too short")
 	}
-	t := &tunnel{cfg: cfg, wsURL: wsURL, upstream: upstream,
+	relayURL, err := url.Parse(cfg.URL)
+	if err != nil {
+		return fmt.Errorf("relay: %q is not a relay address", cfg.URL)
+	}
+	t := &tunnel{cfg: cfg, wsURL: wsURL, upstream: upstream, tls: relayURL.Scheme == "https",
 		http: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 
 	wait := minRetry
@@ -86,6 +90,10 @@ type tunnel struct {
 	wsURL    string
 	upstream *url.URL
 	http     *http.Client
+	// tls is true when the relay is reached over https, which means every
+	// visitor is on a TLS connection even though this tunnel talks plain HTTP
+	// to the dashboard on the same computer.
+	tls bool
 }
 
 func (t *tunnel) logf(format string, args ...any) {
@@ -246,6 +254,7 @@ func (s *session) serve(ctx context.Context, f frame) {
 	header := resp.Header.Clone()
 	stripHopByHop(header)
 	rewriteForPrefix(header, f.Prefix)
+	secureForVisitor(header, s.t.tls)
 	if s.send(ctx, frame{ID: f.ID, Type: frameHead, Status: resp.StatusCode, Header: header}) != nil {
 		return
 	}
@@ -297,6 +306,12 @@ func (t *tunnel) upstreamRequest(ctx context.Context, f frame) (*http.Request, e
 		req.Header.Del(name)
 	}
 	req.Header.Set("X-Forwarded-For", ifEmpty(f.Remote, "relay"))
+	// The dashboard decides whether a cookie is Secure from this header. The
+	// browser's side of the relay is TLS, so say so even though the hop to the
+	// dashboard is plain HTTP on this computer.
+	if t.tls {
+		req.Header.Set("X-Forwarded-Proto", "https")
+	}
 	req.Host = f.Host // the dashboard checks the browser's Origin against this
 	return req, nil
 }
@@ -306,6 +321,27 @@ func ifEmpty(s, fallback string) string {
 		return fallback
 	}
 	return s
+}
+
+// secureForVisitor makes the answers sent through a TLS relay safe to hand to a
+// browser: security headers that only make sense over HTTPS, and cookies that
+// are never sent back over plain HTTP.
+func secureForVisitor(h http.Header, tls bool) {
+	if !tls {
+		return
+	}
+	h.Set("Strict-Transport-Security", hstsValue)
+	cookies := h.Values("Set-Cookie")
+	if len(cookies) == 0 {
+		return
+	}
+	h.Del("Set-Cookie")
+	for _, c := range cookies {
+		if !strings.Contains(strings.ToLower(c), "; secure") {
+			c += "; Secure"
+		}
+		h.Add("Set-Cookie", c)
+	}
 }
 
 // rewriteForPrefix keeps a dashboard that thinks it lives at "/" working when

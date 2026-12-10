@@ -125,7 +125,7 @@ func TestCLIAgentsGetNonInteractiveSettings(t *testing.T) {
 	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	inv := buildOpenCodeInvocation(script, Request{Prompt: "p", WorkDir: dir, Env: []string{"ATRUI_TICKET=T-9"}})
+	inv := buildCodexInvocation(script, Request{Prompt: "p", WorkDir: dir, SeatHome: dir, Env: []string{"ATRUI_TICKET=T-9"}})
 	if _, err := runProcess(context.Background(), inv); err != nil {
 		t.Fatal(err)
 	}

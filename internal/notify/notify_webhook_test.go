@@ -271,3 +271,73 @@ func embedText(embed map[string]any) string {
 	}
 	return b.String()
 }
+
+// A reply is an instruction: in a channel where more than the owner can post,
+// a bystander typing "cancel" must not be obeyed. Only the listed people count.
+func TestDiscordOnlyListensToTheOwner(t *testing.T) {
+	// Discord lists newest first, and the oldest reply is the one that counts.
+	// The bystander answered first, so without the list their "cancel
+	// everything" would be the answer the swarm acted on.
+	messages := `[
+	  {"id":"9","content":"retry","timestamp":"2026-01-01T10:00:00Z","author":{"id":"42","bot":false},"message_reference":{"message_id":"555"}},
+	  {"id":"8","content":"cancel everything","timestamp":"2026-01-01T09:59:00Z","author":{"id":"999","bot":false},"message_reference":{"message_id":"555"}}
+	]`
+	fake := newFakeChat(t, map[string]string{"GET /channels/777/messages": messages})
+	n, err := New(Config{
+		Provider: ProviderDiscord, WebhookURL: fake.server.URL + "/hook", BotToken: "bot-secret",
+		APIBase: fake.server.URL, AllowedUserIDs: []string{"42"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reply, err := n.PollReply(context.Background(), "discord:777:555")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reply == nil || reply.Text != "retry" {
+		t.Fatalf("reply %+v, want the owner's 'retry' and not the bystander's", reply)
+	}
+}
+
+// Telegram groups have the same problem: anyone in the chat can reply.
+func TestTelegramOnlyListensToTheOwner(t *testing.T) {
+	updates := `{"ok":true,"result":[
+	  {"update_id":1,"message":{"message_id":20,"date":1700000100,"text":"cancel everything","chat":{"id":-1001},"from":{"id":999,"is_bot":false},"reply_to_message":{"message_id":9}}},
+	  {"update_id":2,"message":{"message_id":21,"date":1700000200,"text":"retry","chat":{"id":-1001},"from":{"id":42,"is_bot":false},"reply_to_message":{"message_id":9}}}
+	]}`
+	fake := newFakeChat(t, map[string]string{"GET /botTOKEN123/getUpdates": updates})
+	n, err := New(Config{
+		Provider: ProviderTelegram, BotToken: "TOKEN123", ChatID: "-1001",
+		APIBase: fake.server.URL, AllowedUserIDs: []string{"42"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reply, err := n.PollReply(context.Background(), "telegram:-1001:9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reply == nil || reply.Text != "retry" {
+		t.Fatalf("reply %+v, want the owner's 'retry' and not the bystander's", reply)
+	}
+}
+
+// An ID that is not a number cannot be a Telegram user, and a typo in one entry
+// must not stop alerts from being sent at all.
+func TestATypedIDDoesNotBreakTheNotifier(t *testing.T) {
+	fake := newFakeChat(t, map[string]string{
+		"POST /botTOKEN123/sendMessage": `{"ok":true,"result":{"message_id":9}}`,
+	})
+	n, err := New(Config{
+		Provider: ProviderTelegram, BotToken: "TOKEN123", ChatID: "-1001",
+		APIBase: fake.server.URL, AllowedUserIDs: []string{"not-a-number", "42"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := n.AlertHuman(context.Background(), failedTicket()); err != nil {
+		t.Errorf("the alert was not sent: %v", err)
+	}
+}

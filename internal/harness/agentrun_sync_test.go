@@ -261,6 +261,27 @@ func TestFetchChangesRefusesToWriteThroughALink(t *testing.T) {
 	}
 }
 
+func TestFetchChangesRefusesDanglingSymlinkEscape(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symbolic links need extra rights on Windows")
+	}
+	f := newFakeAgentRun(t)
+	f.outFiles = map[string]string{"docs/dangling.txt": "must not appear"}
+	outside := t.TempDir()
+	dir := t.TempDir()
+	must(t, os.MkdirAll(filepath.Join(dir, "docs"), 0o755))
+	must(t, os.Symlink(filepath.Join(outside, "created.txt"), filepath.Join(dir, "docs", "dangling.txt")))
+
+	_, err := fetchChanges(t.Context(), fetchClient(t, f), "run_1", dir, []string{"docs/"}, time.Second, time.Millisecond)
+
+	if err == nil {
+		t.Error("writing through a dangling symlink must be refused")
+	}
+	if _, statErr := os.Stat(filepath.Join(outside, "created.txt")); statErr == nil {
+		t.Error("a file was created outside the worktree via dangling symlink")
+	}
+}
+
 // A project's BRAND_KIT.md must reach every agent, even when the project has
 // more top-level reading material than the bundle can hold.
 func TestBrandKitAlwaysReachesTheAgent(t *testing.T) {
