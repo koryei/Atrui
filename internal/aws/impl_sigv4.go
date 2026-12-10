@@ -1,4 +1,4 @@
-package harness
+package aws
 
 import (
 	"crypto/hmac"
@@ -11,25 +11,12 @@ import (
 	"time"
 )
 
-// This file signs requests for Amazon Web Services (AWS Signature Version 4).
-// Bedrock needs it: every request must carry proof that it was made with the
-// account's AWS credential. It is plain cryptography from the standard library,
-// so nothing here needs a C library or an AWS program to be installed.
+// This file is the signer itself: the canonical request, the key chain and the
+// Authorization header that AWS Signature Version 4 defines.
 
 const awsSignAlgorithm = "AWS4-HMAC-SHA256"
 
-// awsCredential is one AWS identity: the access key id, its secret, and the
-// optional session token of a temporary credential.
-type awsCredential struct {
-	AccessKeyID     string
-	SecretAccessKey string
-	SessionToken    string
-}
-
-// signAWS adds the AWS signature headers to req, signing the given body.
-// extraHeaders names any further headers already set on req that must be
-// signed too (Bedrock needs none).
-func signAWS(req *http.Request, body []byte, region, service string, cred awsCredential, now time.Time, extraHeaders ...string) {
+func sign(req *http.Request, body []byte, region, service string, cred Credential, now time.Time, extraHeaders ...string) {
 	now = now.UTC()
 	amzDate := now.Format("20060102T150405Z")
 	dateStamp := now.Format("20060102")

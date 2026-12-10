@@ -11,6 +11,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/koryei/atrui/internal/aws"
 )
 
 // This file is Bedrock's phone line. Amazon Bedrock speaks its own protocol,
@@ -56,7 +58,7 @@ func (b bedrockAdapter) Ask(ctx context.Context, q Question) (Answer, error) {
 type bedrockClient struct {
 	http     *http.Client
 	endpoint string // for example https://bedrock-runtime.us-east-1.amazonaws.com
-	cred     awsCredential
+	cred     aws.Credential
 	// region is only needed for signing; it is empty for a bearer API key.
 	region string
 }
@@ -72,7 +74,7 @@ func bedrockClientFor(httpClient *http.Client, endpoint, accessKey, secretKey, s
 	c := &bedrockClient{
 		http:     httpClient,
 		endpoint: strings.TrimRight(endpoint, "/"),
-		cred:     awsCredential{AccessKeyID: accessKey, SecretAccessKey: secretKey, SessionToken: sessionToken},
+		cred:     aws.Credential{AccessKeyID: accessKey, SecretAccessKey: secretKey, SessionToken: sessionToken},
 	}
 	if secretKey != "" {
 		c.region = bedrockRegion(endpoint)
@@ -119,7 +121,7 @@ func (c *bedrockClient) complete(ctx context.Context, body chatRequest) (chatRep
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	if c.cred.SecretAccessKey != "" {
-		signAWS(httpReq, payload, c.region, "bedrock", c.cred, time.Now())
+		aws.Sign(httpReq, payload, c.region, "bedrock", c.cred, time.Now())
 	} else {
 		httpReq.Header.Set("Authorization", "Bearer "+c.cred.AccessKeyID)
 	}
