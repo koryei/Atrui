@@ -35,6 +35,9 @@ const (
 	// Gateway is any server that speaks the OpenAI chat protocol:
 	// OpenRouter, DeepSeek, a local Ollama and so on.
 	Gateway Kind = "gateway"
+	// Bedrock is Amazon Bedrock, reached with an AWS credential (an access
+	// key and secret) or a single Bedrock API key.
+	Bedrock Kind = "bedrock"
 )
 
 // Provider describes one choice in the setup menu.
@@ -50,6 +53,11 @@ type Provider struct {
 	// the others the defaults below are used.
 	AsksAddress bool
 	AsksModel   bool
+	// UsesSecret says the key comes in two parts (an AWS access key id and a
+	// secret key), so the wizard asks for the second one too.
+	UsesSecret bool
+	// AsksRegion says the wizard asks for an AWS region instead of an address.
+	AsksRegion bool
 	// DefaultAddress and DefaultModel are filled in when not asked.
 	DefaultAddress string
 	DefaultModel   string
@@ -69,6 +77,14 @@ type Connection struct {
 	// Keys are the pasted API keys. AgentRun takes several (one account each);
 	// every other key-based provider takes exactly one.
 	Keys []string
+	// Secret and SessionToken are the rest of an AWS credential (Bedrock):
+	// the secret access key and the optional session token. Secret may be
+	// empty, for a single Bedrock API key.
+	Secret       string
+	SessionToken string
+	// Region is the AWS region for Bedrock (default us-east-1); Address is
+	// built from it.
+	Region string
 	// Address and Model override the provider's defaults.
 	Address string
 	Model   string
@@ -104,6 +120,10 @@ var (
 func Validate(ctx context.Context, kind Kind, address, key string) error {
 	return validate(ctx, kind, address, key)
 }
+
+// ValidateConnection checks a whole connection, including the parts beyond the
+// first key (an AWS secret key for Bedrock).
+func ValidateConnection(ctx context.Context, c Connection) error { return validateConnection(ctx, c) }
 
 // Save writes a connection into dir's .env and swarm/seats.yaml. It never
 // removes or changes anything already there: existing accounts, comments and

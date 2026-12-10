@@ -171,6 +171,12 @@ const ProviderOpenAICompatible ProviderType = "openai_compatible"
 // and AgentRun does the model calls and tool use itself on its own machine.
 const ProviderAgentRun ProviderType = "agentrun"
 
+// ProviderBedrock is Amazon Bedrock (the Converse API on
+// bedrock-runtime.<region>.amazonaws.com). It speaks its own protocol, signed
+// with the AWS credential named by APIKeyEnv, SecretKeyEnv and SessionTokenEnv,
+// or sent as a bearer token when no secret key is set (a Bedrock API key).
+const ProviderBedrock ProviderType = "bedrock"
+
 // ProviderAnthropic is the Anthropic Messages API (https://api.anthropic.com/v1).
 // Atrui runs its own small agent loop against it using /v1/messages.
 const ProviderAnthropic ProviderType = "anthropic"
@@ -215,6 +221,12 @@ type Account struct {
 	// stored in the roster.
 	BaseURL   string `json:"base_url"`
 	APIKeyEnv string `json:"api_key_env"`
+	// SecretKeyEnv and SessionTokenEnv are the names of the environment
+	// variables holding the rest of an Amazon Web Services credential
+	// (Bedrock): the secret access key and the optional session token. They
+	// are empty for every other provider.
+	SecretKeyEnv    string `json:"secret_key_env,omitempty"`
+	SessionTokenEnv string `json:"session_token_env,omitempty"`
 	// Tiers lists the tiers this account can serve, with the model for each.
 	// One account can serve both: its daily and total budget are shared.
 	Tiers map[Tier]TierModel `json:"tiers"`

@@ -150,6 +150,41 @@ func TestMeterChargesTheLedgerAndMapsBudgetErrors(t *testing.T) {
 	}
 }
 
+func TestBedrockCredentialsIncludeTheSecretAndSessionToken(t *testing.T) {
+	const yaml = `
+accounts:
+  - id: bedrock_1
+    provider_type: bedrock
+    base_url: "https://bedrock-runtime.${BEDROCK_1_REGION}.amazonaws.com"
+    api_key_env: BEDROCK_1_ACCESS_KEY_ID
+    secret_key_env: BEDROCK_1_SECRET_ACCESS_KEY
+    session_token_env: BEDROCK_1_SESSION_TOKEN
+    tier: tier1_particle
+    model: amazon.nova-lite-v1:0
+    prices: { input_per_mtok: 0.3, output_per_mtok: 1.2 }
+    daily_budget_usd: 5
+    total_budget_usd: 50
+`
+	path := filepath.Join(t.TempDir(), "seats.yaml")
+	must(t, os.WriteFile(path, []byte(yaml), 0o644))
+	p, err := pool.Load(path)
+	must(t, err)
+	defer p.Close()
+
+	t.Setenv("BEDROCK_1_REGION", "eu-west-1")
+	t.Setenv("BEDROCK_1_ACCESS_KEY_ID", "AKID")
+	t.Setenv("BEDROCK_1_SECRET_ACCESS_KEY", "SECRET")
+	t.Setenv("BEDROCK_1_SESSION_TOKEN", "TOKEN")
+
+	creds, err := credentialsFor(p.ListAccounts()[0], pool.TierVolume)
+	must(t, err)
+	if creds.Endpoint != "https://bedrock-runtime.eu-west-1.amazonaws.com" ||
+		creds.APIKey != "AKID" || creds.SecretKey != "SECRET" || creds.SessionToken != "TOKEN" ||
+		creds.Model != "amazon.nova-lite-v1:0" {
+		t.Errorf("credentials = %+v", creds)
+	}
+}
+
 func TestKeylessLoopbackAccountPassesStartupChecks(t *testing.T) {
 	const ollamaYAML = `
 accounts:

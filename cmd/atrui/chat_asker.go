@@ -46,6 +46,7 @@ func (o *orchestrator) askPlain(ctx context.Context, p chat.Prompt) (string, err
 	q := harness.Question{
 		Text: p.Question, Context: p.Instructions,
 		Endpoint: creds.Endpoint, APIKey: creds.APIKey, Model: creds.Model,
+		SecretKey: creds.SecretKey, SessionToken: creds.SessionToken,
 		MaxCostUSD: p.MaxCostUSD, MaxAnswerTokens: p.MaxAnswerTokens,
 	}
 	attachQuestionMeter(&q, lease.Account, route.TicketID, lease.Tier, o.pool)

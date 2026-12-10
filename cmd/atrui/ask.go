@@ -126,6 +126,7 @@ func (o *orchestrator) ask(ctx context.Context, spec askSpec) (string, []string,
 	q := harness.Question{
 		Text: question, Context: instructions,
 		Endpoint: creds.Endpoint, APIKey: creds.APIKey, Model: creds.Model,
+		SecretKey: creds.SecretKey, SessionToken: creds.SessionToken,
 		MaxCostUSD: spec.maxCostUSD, MaxAnswerTokens: spec.maxAnswerTokens,
 	}
 	attachQuestionMeter(&q, lease.Account, route.TicketID, lease.Tier, o.pool)

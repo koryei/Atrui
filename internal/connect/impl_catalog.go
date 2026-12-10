@@ -32,6 +32,11 @@ func catalog() []Provider {
 			Blurb:   "OpenRouter, DeepSeek, Mistral, Subq, a local Ollama, or any server that speaks the OpenAI protocol.",
 			UsesKey: true, AsksAddress: true, AsksModel: true,
 		},
+		{
+			Kind: Bedrock, Name: "Amazon Bedrock",
+			Blurb:   "Use AWS Bedrock models with your AWS access key, or a single Bedrock API key.",
+			UsesKey: true, UsesSecret: true, AsksRegion: true, AsksModel: true, DefaultModel: "amazon.nova-lite-v1:0",
+		},
 	}
 }
 

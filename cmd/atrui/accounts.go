@@ -47,6 +47,8 @@ func agentForProvider(provider pool.ProviderType) harness.Agent {
 		return harness.AgentAgentRun
 	case pool.ProviderAnthropic:
 		return harness.AgentAnthropic
+	case pool.ProviderBedrock:
+		return harness.AgentBedrock
 	default:
 		return harness.AgentGateway
 	}
@@ -63,11 +65,15 @@ func attachQuestionMeter(q *harness.Question, account pool.Account, ticketID str
 }
 
 // accountCredentials is what a run needs to reach an account, whichever kind
-// it is (an OpenAI-compatible server or AgentRun Cloud).
+// it is (an OpenAI-compatible server, Amazon Bedrock or AgentRun Cloud).
 type accountCredentials struct {
 	Endpoint string
 	Model    string
 	APIKey   string
+	// SecretKey and SessionToken are the rest of an AWS credential (Bedrock);
+	// both are empty for every other provider.
+	SecretKey    string
+	SessionToken string
 }
 
 // credentialsFor resolves an account's address, model and key from the
@@ -92,7 +98,14 @@ func credentialsFor(account pool.Account, tier pool.Tier) (accountCredentials, e
 			return accountCredentials{}, fmt.Errorf("account %s: environment variable %s is not set", account.ID, account.APIKeyEnv)
 		}
 	}
-	return accountCredentials{Endpoint: endpoint, Model: name, APIKey: key}, nil
+	creds := accountCredentials{Endpoint: endpoint, Model: name, APIKey: key}
+	if account.SecretKeyEnv != "" {
+		creds.SecretKey = os.Getenv(account.SecretKeyEnv)
+	}
+	if account.SessionTokenEnv != "" {
+		creds.SessionToken = os.Getenv(account.SessionTokenEnv)
+	}
+	return creds, nil
 }
 
 func isKeylessLoopback(a pool.Account, endpoint string) bool {

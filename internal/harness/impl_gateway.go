@@ -76,10 +76,18 @@ func (l Limits) withDefaults() Limits {
 	return d
 }
 
-// gatewayRun is the state of one ticket's run.
+// completer is one model call: send the conversation and get the answer.
+// chatClient (OpenAI-compatible) and bedrockClient (Amazon Bedrock) both
+// implement it; everything else in the loop is shared.
+type completer interface {
+	complete(ctx context.Context, body chatRequest) (chatReply, error)
+}
+
+// gatewayRun is the state of one ticket's run on the built-in agent loop,
+// whichever protocol it talks.
 type gatewayRun struct {
 	req    Request
-	client *chatClient
+	client completer
 	limits Limits
 	tools  *toolbox
 	specs  []toolSpec
@@ -95,13 +103,25 @@ type gatewayRun struct {
 }
 
 func newGatewayRun(httpClient *http.Client, req Request) (*gatewayRun, error) {
+	return newRun(req, &chatClient{http: httpClient, endpoint: req.Endpoint, key: req.APIKey})
+}
+
+func newBedrockRun(httpClient *http.Client, req Request) (*gatewayRun, error) {
+	client, err := newBedrockClient(httpClient, req)
+	if err != nil {
+		return nil, err
+	}
+	return newRun(req, client)
+}
+
+func newRun(req Request, client completer) (*gatewayRun, error) {
 	limits := req.Limits.withDefaults()
 	if limits.MaxCompletionTokens >= limits.MaxContextTokens {
 		return nil, errors.New("the completion allowance must be smaller than the context limit")
 	}
 	r := &gatewayRun{
 		req:    req,
-		client: &chatClient{http: httpClient, endpoint: req.Endpoint, key: req.APIKey},
+		client: client,
 		limits: limits,
 		tools:  newToolbox(req.WorkDir, req.FileScope, req.Check).withGate(req.TestGate).withProgress(req.OnProgress),
 	}
@@ -226,7 +246,7 @@ func unresolvedCheck(exits []int) string {
 }
 
 func (r *gatewayRun) finished(final chatMessage) Result {
-	summary := "gateway agent finished"
+	summary := "the agent finished without a closing message"
 	if final.Content != nil && strings.TrimSpace(*final.Content) != "" {
 		summary = firstLine(strings.TrimSpace(*final.Content))
 	}

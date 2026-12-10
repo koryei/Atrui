@@ -191,7 +191,7 @@ func TestMissingCLIAndMissingSeatHome(t *testing.T) {
 
 func TestDispatcherRoutesAndValidates(t *testing.T) {
 	h := New()
-	if got := h.Agents(); !slices.Equal(got, []Agent{AgentAgentRun, AgentAnthropic, AgentClaude, AgentCodex, AgentGateway}) {
+	if got := h.Agents(); !slices.Equal(got, []Agent{AgentAgentRun, AgentAnthropic, AgentBedrock, AgentClaude, AgentCodex, AgentGateway}) {
 		t.Errorf("Agents() = %v", got)
 	}
 	if _, err := h.ExecuteTicket(context.Background(), validRequest(t, "gemini")); !errors.Is(err, ErrUnknownAgent) {

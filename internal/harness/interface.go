@@ -36,6 +36,9 @@ const (
 	// there, starts a run and waits for it, and AgentRun does the model calls
 	// and file work itself, on its own machine.
 	AgentAgentRun Agent = "agentrun"
+	// AgentBedrock is the same built-in agent loop as AgentGateway, talking
+	// to Amazon Bedrock's Converse API instead of an OpenAI-compatible server.
+	AgentBedrock Agent = "bedrock"
 )
 
 // Limits are the safety limits of one gateway run. A run that passes any of
@@ -184,8 +187,15 @@ type Request struct {
 	// Endpoint is the API's base address, for example "https://host/v1".
 	Endpoint string
 	// APIKey is the secret key. It is sent as a bearer token and never logged
-	// or included in a Result.
+	// or included in a Result. For Bedrock it is the AWS access key id, or a
+	// Bedrock API key when SecretKey is empty.
 	APIKey string
+	// SecretKey and SessionToken are the rest of an AWS credential, for
+	// Bedrock only: the secret access key and the optional session token of a
+	// temporary credential. With a SecretKey the request is signed (SigV4);
+	// without one APIKey is sent as a bearer token.
+	SecretKey    string
+	SessionToken string
 	// FileScope lists the files and folders the agent may change.
 	FileScope []string
 	// Check is the acceptance command the agent may run to test its work.
@@ -282,7 +292,8 @@ type Result struct {
 // Question is one direct question to a model, outside any ticket. It is how
 // a worker's "atrui ping --ask" reaches the orchestrator.
 type Question struct {
-	// Agent picks the adapter; AgentGateway, AgentAnthropic, and AgentAgentRun can answer.
+	// Agent picks the adapter; AgentGateway, AgentAnthropic, AgentBedrock and
+	// AgentAgentRun can answer.
 	Agent Agent
 	// Text is the question; Context is optional background, such as the
 	// asking ticket's title.
@@ -291,7 +302,10 @@ type Question struct {
 	// Endpoint, APIKey and Model say where to ask, as for a Request.
 	Endpoint string
 	APIKey   string
-	Model    string
+	// SecretKey and SessionToken are the rest of an AWS credential (Bedrock).
+	SecretKey    string
+	SessionToken string
+	Model        string
 	// Meter (gateway) or RunMeter (AgentRun) pays for the answer.
 	Meter    Meter
 	RunMeter RunMeter

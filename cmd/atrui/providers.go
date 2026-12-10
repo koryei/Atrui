@@ -120,6 +120,8 @@ func accountProviderName(a pool.Account) string {
 	switch a.ProviderType {
 	case pool.ProviderAgentRun:
 		return "AgentRun Cloud"
+	case pool.ProviderBedrock:
+		return "Amazon Bedrock"
 	case pool.ProviderAnthropic:
 		return "Anthropic"
 	}

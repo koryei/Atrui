@@ -17,10 +17,11 @@ type dispatcher struct {
 
 // New returns a Harness with every built-in adapter: Codex and Claude, which
 // run the `codex` and `claude` programs found on PATH, the gateway, which talks
-// to OpenAI-compatible HTTP APIs, and AgentRun, which hands the whole run to
-// AgentRun Cloud.
+// to OpenAI-compatible HTTP APIs, Anthropic, which talks to the Messages API,
+// Bedrock, which talks to Amazon Bedrock's Converse API, and AgentRun, which
+// hands the whole run to AgentRun Cloud.
 func New() Harness {
-	return NewWith(codexAdapter{bin: "codex"}, claudeAdapter{bin: "claude"}, newGatewayAdapter(), newAnthropicAdapter(), newAgentRunAdapter())
+	return NewWith(codexAdapter{bin: "codex"}, claudeAdapter{bin: "claude"}, newGatewayAdapter(), newAnthropicAdapter(), newBedrockAdapter(), newAgentRunAdapter())
 }
 
 // NewWith returns a Harness that only knows the given adapters. It is how
@@ -64,9 +65,9 @@ func validateRequest(req Request) error {
 		"prompt":    req.Prompt,
 		"work dir":  req.WorkDir,
 	}
-	if req.Agent == AgentGateway || req.Agent == AgentAnthropic {
+	if req.Agent == AgentGateway || req.Agent == AgentBedrock || req.Agent == AgentAnthropic {
 		required["api endpoint"], required["model"] = req.Endpoint, req.Model
-		if req.Agent == AgentAnthropic || !isLoopbackEndpoint(req.Endpoint) {
+		if req.Agent != AgentGateway || !isLoopbackEndpoint(req.Endpoint) {
 			required["api key"] = req.APIKey
 		}
 		if req.Meter == nil {
@@ -74,6 +75,9 @@ func validateRequest(req Request) error {
 		}
 		if err := checkEndpoint(req.Endpoint); err != nil {
 			return err
+		}
+		if req.Agent == AgentBedrock && req.SecretKey == "" && req.SessionToken != "" {
+			return errors.New("a session token needs a secret key as well")
 		}
 	} else if req.Agent == AgentAgentRun {
 		required["api endpoint"], required["api key"], required["model"] = req.Endpoint, req.APIKey, req.Model

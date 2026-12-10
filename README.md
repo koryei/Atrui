@@ -306,6 +306,9 @@ connect:
 - **Any OpenAI-compatible service**: OpenRouter, DeepSeek, Mistral, Subq, a local
   Ollama, and so on. A `SUBQ_API_KEY` (or `MISTRAL_API_KEY`, and the like) in
   `.env` is picked up on its own.
+- **Amazon Bedrock**: AWS models through your AWS access key (with its secret),
+  or a single Bedrock API key. The guide asks for the region and keeps each
+  account's credential under its own `BEDROCK_<n>_*` names in `.env`.
 
 Keys are saved in `.env`, which only you can read and which is kept out of git.
 Atrui never puts a key in a commit, a log or a web page.

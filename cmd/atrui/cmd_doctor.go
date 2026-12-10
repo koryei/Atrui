@@ -157,7 +157,16 @@ func testAccount(ctx context.Context, w io.Writer, accounts pool.Pool, lease poo
 
 	// Step 1: does the provider accept the key at all? This is free.
 	if kind, ok := connectKind(account); ok {
-		if err := validateKey(ctx, kind, creds.Endpoint, creds.APIKey); err != nil {
+		var err error
+		if kind == connect.Bedrock {
+			err = validateBedrockKey(ctx, connect.Connection{
+				Kind: kind, Address: creds.Endpoint, Keys: []string{creds.APIKey},
+				Secret: creds.SecretKey, SessionToken: creds.SessionToken,
+			})
+		} else {
+			err = validateKey(ctx, kind, creds.Endpoint, creds.APIKey)
+		}
+		if err != nil {
 			fmt.Fprintf(w, "FAIL  the key check: %v\n", err)
 			return false
 		}
@@ -169,7 +178,7 @@ func testAccount(ctx context.Context, w io.Writer, accounts pool.Pool, lease poo
 	}
 
 	// Step 2: ask one tiny question the same way the planner does.
-	q := harness.Question{Text: doctorQuestion, Endpoint: creds.Endpoint, APIKey: creds.APIKey, Model: creds.Model}
+	q := harness.Question{Text: doctorQuestion, Endpoint: creds.Endpoint, APIKey: creds.APIKey, Model: creds.Model, SecretKey: creds.SecretKey, SessionToken: creds.SessionToken}
 	attachQuestionMeter(&q, account, lease.TicketID, lease.Tier, accounts)
 	started := time.Now()
 	ans, err := harness.New().Ask(ctx, q)
@@ -200,6 +209,8 @@ func connectKind(account pool.Account) (connect.Kind, bool) {
 	switch account.ProviderType {
 	case pool.ProviderAgentRun:
 		return connect.AgentRun, true
+	case pool.ProviderBedrock:
+		return connect.Bedrock, true
 	case pool.ProviderAnthropic:
 		return connect.ClaudeKey, true
 	case pool.ProviderOpenAICompatible:

@@ -30,6 +30,12 @@ func askPrompt(q Question) string {
 // Ask implements Asker for the gateway: one chat completion without tools,
 // paid for through the question's Meter.
 func (g gatewayAdapter) Ask(ctx context.Context, q Question) (Answer, error) {
+	return askWith(ctx, q, &chatClient{http: g.client, endpoint: q.Endpoint, key: q.APIKey})
+}
+
+// askWith is one question over any completer, paid for through the question's
+// Meter.
+func askWith(ctx context.Context, q Question, client completer) (Answer, error) {
 	if q.Meter == nil {
 		return Answer{}, fmt.Errorf("%w: a meter is required", ErrInvalidRequest)
 	}
@@ -52,7 +58,6 @@ func (g gatewayAdapter) Ask(ctx context.Context, q Question) (Answer, error) {
 		return Answer{}, fmt.Errorf("reserve budget: %w", err)
 	}
 
-	client := &chatClient{http: g.client, endpoint: q.Endpoint, key: q.APIKey}
 	reply, err := client.complete(ctx, chatRequest{Model: q.Model, Messages: msgs, MaxAnswerTokens: maxTokens})
 	if err != nil {
 		reservation.Cancel()
