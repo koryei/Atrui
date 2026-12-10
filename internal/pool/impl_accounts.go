@@ -16,18 +16,20 @@ import (
 // prices for each, uses the long form (tiers:). Both are turned into the same
 // Account.Tiers map.
 type accountEntry struct {
-	ID            string             `yaml:"id"`
-	ProviderType  ProviderType       `yaml:"provider_type"`
-	BaseURL       string             `yaml:"base_url"`
-	APIKeyEnv     string             `yaml:"api_key_env"`
-	Tier          Tier               `yaml:"tier"`
-	Model         string             `yaml:"model"`
-	Prices        *Prices            `yaml:"prices"`
-	Tiers         map[Tier]TierModel `yaml:"tiers"`
-	Priority      int                `yaml:"priority"`
-	MaxConcurrent int                `yaml:"max_concurrent"`
-	DailyBudget   float64            `yaml:"daily_budget_usd"`
-	TotalBudget   float64            `yaml:"total_budget_usd"`
+	ID              string             `yaml:"id"`
+	ProviderType    ProviderType       `yaml:"provider_type"`
+	BaseURL         string             `yaml:"base_url"`
+	APIKeyEnv       string             `yaml:"api_key_env"`
+	SecretKeyEnv    string             `yaml:"secret_key_env"`
+	SessionTokenEnv string             `yaml:"session_token_env"`
+	Tier            Tier               `yaml:"tier"`
+	Model           string             `yaml:"model"`
+	Prices          *Prices            `yaml:"prices"`
+	Tiers           map[Tier]TierModel `yaml:"tiers"`
+	Priority        int                `yaml:"priority"`
+	MaxConcurrent   int                `yaml:"max_concurrent"`
+	DailyBudget     float64            `yaml:"daily_budget_usd"`
+	TotalBudget     float64            `yaml:"total_budget_usd"`
 }
 
 var (
@@ -46,10 +48,18 @@ func validateAccount(e accountEntry) (Account, error) {
 	switch {
 	case id == "":
 		return Account{}, errors.New("missing id")
-	case e.ProviderType != ProviderOpenAICompatible && e.ProviderType != ProviderAgentRun:
-		return Account{}, fmt.Errorf("%q has unknown provider_type %q (use %q or %q)", id, e.ProviderType, ProviderAgentRun, ProviderOpenAICompatible)
+	case e.ProviderType != ProviderOpenAICompatible && e.ProviderType != ProviderAgentRun && e.ProviderType != ProviderBedrock:
+		return Account{}, fmt.Errorf("%q has unknown provider_type %q (use %q, %q or %q)", id, e.ProviderType, ProviderAgentRun, ProviderBedrock, ProviderOpenAICompatible)
 	case !envNamePattern.MatchString(e.APIKeyEnv):
 		return Account{}, fmt.Errorf("%q needs api_key_env: the NAME of the environment variable holding the key, not the key itself", id)
+	}
+	for name, value := range map[string]string{"secret_key_env": e.SecretKeyEnv, "session_token_env": e.SessionTokenEnv} {
+		if value != "" && !envNamePattern.MatchString(value) {
+			return Account{}, fmt.Errorf("%q: %s must be the NAME of an environment variable, not the value itself", id, name)
+		}
+	}
+	if (e.SecretKeyEnv != "" || e.SessionTokenEnv != "") && e.ProviderType != ProviderBedrock {
+		return Account{}, fmt.Errorf("%q: secret_key_env and session_token_env are only for %q accounts", id, ProviderBedrock)
 	}
 	if err := validateBaseURL(e.BaseURL); err != nil {
 		return Account{}, fmt.Errorf("%q: %w", id, err)
@@ -73,6 +83,7 @@ func validateAccount(e accountEntry) (Account, error) {
 	}
 	return Account{
 		ID: id, ProviderType: e.ProviderType, BaseURL: e.BaseURL, APIKeyEnv: e.APIKeyEnv,
+		SecretKeyEnv: e.SecretKeyEnv, SessionTokenEnv: e.SessionTokenEnv,
 		Tiers: tiers, Priority: e.Priority, MaxConcurrent: slots,
 		DailyBudgetUSD: e.DailyBudget, TotalBudgetUSD: e.TotalBudget,
 	}, nil
