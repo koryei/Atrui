@@ -90,16 +90,18 @@ func TestAppendBuildsLongFilesInPieces(t *testing.T) {
 func TestReadingAndListingStayShort(t *testing.T) {
 	box, dir := newTestToolbox(t)
 	ctx := context.Background()
-	must(t, os.WriteFile(filepath.Join(dir, "big.txt"), []byte(strings.Repeat("x", 20000)), 0o644))
-	for i := 0; i < 100; i++ {
-		must(t, os.WriteFile(filepath.Join(dir, fmt.Sprintf("f%03d", i)), nil, 0o644))
+	bigSize := maxReadBytes + 1000
+	must(t, os.WriteFile(filepath.Join(dir, "big.txt"), []byte(strings.Repeat("x", bigSize)), 0o644))
+	for i := 0; i < maxListEntries+20; i++ {
+		must(t, os.WriteFile(filepath.Join(dir, fmt.Sprintf("f%04d", i)), nil, 0o644))
 	}
 
 	read := box.call(ctx, "read_file", `{"path":"big.txt"}`)
-	if len(read) > maxReadBytes+200 || !strings.Contains(read, "offset=6000") {
+	wantOffset := fmt.Sprintf("offset=%d", maxReadBytes)
+	if len(read) > maxReadBytes+200 || !strings.Contains(read, wantOffset) {
 		t.Errorf("read returned %d bytes: ...%q", len(read), read[len(read)-80:])
 	}
-	if next := box.call(ctx, "read_file", `{"path":"big.txt","offset":19990}`); len(next) != 10 {
+	if next := box.call(ctx, "read_file", fmt.Sprintf(`{"path":"big.txt","offset":%d}`, bigSize-10)); len(next) != 10 {
 		t.Errorf("the tail read returned %d bytes", len(next))
 	}
 	list := box.call(ctx, "list_files", `{}`)
@@ -184,7 +186,7 @@ func TestCheckFitsNeverRewritesMessages(t *testing.T) {
 }
 
 func TestOversizedTicketIsRefusedInsteadOfCut(t *testing.T) {
-	_, err := buildGatewayMessages(Request{Prompt: strings.Repeat("word ", 9000), WorkDir: t.TempDir()}, 300, DefaultLimits)
+	_, err := buildGatewayMessages(Request{Prompt: strings.Repeat("word ", 9000), WorkDir: t.TempDir()}, 300, Limits{MaxContextTokens: 8000, MaxCompletionTokens: 1500})
 	if err == nil || !strings.Contains(err.Error(), "too long") {
 		t.Errorf("err = %v", err)
 	}
