@@ -61,10 +61,10 @@ type Limits struct {
 }
 
 // DefaultLimits are used when a request sets none: at most 40 turns, $5.00,
-// 2,000,000 tokens of context, and 16,384 completion tokens per request.
+// 1,500,000 tokens of context, and 16,384 completion tokens per request.
 // Callers can override any field via Request.Limits (or --max-context), for a
 // smaller cap or for a model with an even larger window.
-var DefaultLimits = Limits{MaxTurns: 40, MaxCostUSD: 5.00, MaxContextTokens: 2_000_000, MaxCompletionTokens: 16_384}
+var DefaultLimits = Limits{MaxTurns: 40, MaxCostUSD: 5.00, MaxContextTokens: 1_500_000, MaxCompletionTokens: 16_384}
 
 // Gate limits how many test commands run at the same time across the whole
 // program, so that many agents checking their work in parallel cannot use up
