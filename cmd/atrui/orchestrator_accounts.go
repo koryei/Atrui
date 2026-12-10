@@ -106,6 +106,8 @@ func (r *ticketRun) runOnAccount(ctx context.Context) bool {
 			r.fail(ctx, err)
 			return false
 		}
+		r.model = req.Model
+		r.endpoint = req.Endpoint
 
 		res, err := o.agents.ExecuteTicket(ctx, req)
 		r.spent += res.CostUSD

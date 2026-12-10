@@ -17,26 +17,48 @@ import (
 type workerCount struct {
 	mu    sync.Mutex
 	alive int
+	inUse map[int]bool
 }
 
 // tryStart reserves a place for one more worker, if the ceiling allows it.
 func (c *workerCount) tryStart(ceiling int) bool {
+	_, ok := c.tryStartSlot(ceiling)
+	return ok
+}
+
+// tryStartSlot reserves the lowest available 1-based worker slot up to ceiling.
+func (c *workerCount) tryStartSlot(ceiling int) (int, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.alive >= ceiling {
-		return false
+		return 0, false
 	}
+	if c.inUse == nil {
+		c.inUse = make(map[int]bool)
+	}
+	slot := 1
+	for c.inUse[slot] {
+		slot++
+	}
+	c.inUse[slot] = true
 	c.alive++
-	return true
+	return slot, true
 }
 
 // retire gives a place back, but only when more than one worker is alive: the
 // last worker always stays, so new tickets are still noticed.
 func (c *workerCount) retire() bool {
+	return c.retireSlot(0)
+}
+
+func (c *workerCount) retireSlot(slot int) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.alive <= 1 {
 		return false
+	}
+	if slot > 0 {
+		delete(c.inUse, slot)
 	}
 	c.alive--
 	return true
@@ -44,8 +66,15 @@ func (c *workerCount) retire() bool {
 
 // leave gives a place back when a worker stops for any other reason.
 func (c *workerCount) leave() {
+	c.leaveSlot(0)
+}
+
+func (c *workerCount) leaveSlot(slot int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if slot > 0 {
+		delete(c.inUse, slot)
+	}
 	c.alive--
 }
 
@@ -59,13 +88,14 @@ func (c *workerCount) count() int {
 // startWorker starts one worker if the ceiling allows it. It reports whether a
 // worker was started.
 func (o *orchestrator) startWorker(ctx context.Context, wg *sync.WaitGroup) bool {
-	if !o.scale.tryStart(o.cfg.Workers) {
+	slot, ok := o.scale.tryStartSlot(o.cfg.Workers)
+	if !ok {
 		return false
 	}
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		o.worker(ctx, wg)
+		o.worker(ctx, wg, slot)
 	}()
 	return true
 }

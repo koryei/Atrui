@@ -343,11 +343,11 @@ type job struct {
 	route  pool.Route
 }
 
-func (o *orchestrator) worker(ctx context.Context, workers *sync.WaitGroup) {
-	counted := true // false once retire() has already given this worker's place back
+func (o *orchestrator) worker(ctx context.Context, workers *sync.WaitGroup, workerID int) {
+	counted := true // false once retireSlot() has already given this worker's place back
 	defer func() {
 		if counted {
-			o.scale.leave()
+			o.scale.leaveSlot(workerID)
 		}
 	}()
 
@@ -357,7 +357,7 @@ func (o *orchestrator) worker(ctx context.Context, workers *sync.WaitGroup) {
 		switch result {
 		case claimed:
 			o.growWithBacklog(ctx, workers)
-			o.runTicket(ctx, j)
+			o.runTicket(ctx, j, workerID)
 			idleSince = time.Now()
 			continue
 		case claimDrained:
@@ -367,7 +367,7 @@ func (o *orchestrator) worker(ctx context.Context, workers *sync.WaitGroup) {
 		}
 		// Nothing to do. An extra worker that has been idle for a while goes
 		// home; the last one stays to notice new tickets.
-		if time.Since(idleSince) >= o.cfg.IdleRetire && o.scale.retire() {
+		if time.Since(idleSince) >= o.cfg.IdleRetire && o.scale.retireSlot(workerID) {
 			counted = false
 			o.logf("the queue is quiet: one agent stopped (%d working now)", o.scale.count())
 			return
