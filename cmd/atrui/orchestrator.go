@@ -51,6 +51,14 @@ type orchestratorConfig struct {
 	// its attempts reach it the ticket is blocked instead of tried again. Zero
 	// means the default (defaultTicketCapUSD); a negative number turns the cap off.
 	TicketCapUSD float64
+	// MaxContextTokens, MaxTurns, and MaxRunCostUSD override harness.DefaultLimits
+	// for API-account runs when positive. Zero keeps harness.DefaultLimits.
+	MaxContextTokens int
+	MaxTurns         int
+	MaxRunCostUSD    float64
+	// NoBreakers disables goalBreaker and projectHold halts for unattended
+	// batch runs.
+	NoBreakers bool
 	// MaxWaves is the most rounds of "audit, plan, build" one goal may take
 	// before it stops and asks a person to look. Zero means the default (15).
 	MaxWaves int
@@ -86,7 +94,7 @@ func (c orchestratorConfig) withDefaults() orchestratorConfig {
 		c.TicketTimeout = 30 * time.Minute
 	}
 	if c.DefaultCooldown <= 0 {
-		c.DefaultCooldown = 15 * time.Minute
+		c.DefaultCooldown = 60 * time.Second
 	}
 	if c.MaxCooldown <= 0 {
 		c.MaxCooldown = 6 * time.Hour

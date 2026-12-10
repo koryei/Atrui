@@ -33,6 +33,14 @@ func runStart(args []string, stdout, stderr io.Writer) error {
 		"how many acceptance/check commands (such as go test -race) may run at the same time")
 	flags.Float64Var(&cfg.TicketCapUSD, "ticket-cap", 0,
 		"the most one task may cost across all its tries, in dollars (default 0.50; negative turns the cap off)")
+	flags.IntVar(&cfg.MaxContextTokens, "max-context", 0,
+		"maximum context tokens per API request (default 200000; e.g. 3500000 for large-context models)")
+	flags.IntVar(&cfg.MaxTurns, "max-turns", 0,
+		"maximum tool turns per API run (default 40)")
+	flags.Float64Var(&cfg.MaxRunCostUSD, "max-run-cost", 0,
+		"maximum cost in dollars per API run before the runaway breaker stops it (default 5.00)")
+	flags.BoolVar(&cfg.NoBreakers, "no-breakers", false,
+		"disable goal and project circuit breakers for unattended batch runs")
 	flags.IntVar(&cfg.MaxWaves, "max-waves", 0, "most audit-and-build rounds one goal may take before it asks you to look (default 15)")
 	flags.BoolVar(&cfg.Drain, "once", false, "stop when no ticket is left to run, instead of waiting for new ones")
 	flags.DurationVar(&cfg.TicketTimeout, "ticket-timeout", 0, "longest one agent run may take (default 30m)")
@@ -49,6 +57,15 @@ func runStart(args []string, stdout, stderr io.Writer) error {
 	}
 	if cfg.MaxConcurrentTests < 1 {
 		return usageError{fmt.Errorf("--max-concurrent-tests must be at least 1")}
+	}
+	if cfg.MaxContextTokens < 0 {
+		return usageError{fmt.Errorf("--max-context cannot be negative")}
+	}
+	if cfg.MaxTurns < 0 {
+		return usageError{fmt.Errorf("--max-turns cannot be negative")}
+	}
+	if cfg.MaxRunCostUSD < 0 {
+		return usageError{fmt.Errorf("--max-run-cost cannot be negative")}
 	}
 
 	// API keys and addresses may live in a .env file. It is read before

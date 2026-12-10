@@ -21,7 +21,7 @@ import (
 // tools or money; those live in the other impl_gateway_*.go files.
 
 // maxResponseBytes stops a misbehaving server from filling memory.
-const maxResponseBytes = 4 << 20
+const maxResponseBytes = 16 << 20
 
 // chatMessage is one message of the conversation. Content is a pointer so that
 // an assistant message that only calls tools is sent with "content": null, as

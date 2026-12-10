@@ -160,13 +160,13 @@ func (r *ticketRun) moveToNextAccount(ctx context.Context, res harness.Result, f
 		// A wrong key is not the ticket's fault either, and trying it again
 		// in a minute would only fail again.
 		until = time.Now().Add(o.cfg.KeyRefusedCooldown)
-		reason = "AgentRun refused the key (check " + r.lease.Account.APIKeyEnv + " in .env)"
+		reason = "provider refused the key (check " + r.lease.Account.APIKeyEnv + " in .env)"
 	case res.Unavailable:
 		// The ticket is not at fault and nothing was spent: rest the account
 		// for longer each time it happens again (see outage.go).
 		n := o.outages.another(failed)
 		until = time.Now().Add(o.outageCooldown(n, res.RetryAfter))
-		reason = "AgentRun unavailable (outage " + strconv.Itoa(n) + " in a row)"
+		reason = "provider unavailable (outage " + strconv.Itoa(n) + " in a row)"
 	case !res.BudgetExhausted:
 		until = time.Now().Add(o.cooldownFor(res.RetryAfter))
 		reason = "429 rate limit"
@@ -248,10 +248,26 @@ func (r *ticketRun) accountRequest(limits harness.Limits) (harness.Request, erro
 	return req, nil
 }
 
+// runLimits returns the base limits for one API-account run, applying any
+// positive config overrides on top of harness.DefaultLimits.
+func (o *orchestrator) runLimits() harness.Limits {
+	limits := harness.DefaultLimits
+	if o.cfg.MaxContextTokens > 0 {
+		limits.MaxContextTokens = o.cfg.MaxContextTokens
+	}
+	if o.cfg.MaxTurns > 0 {
+		limits.MaxTurns = o.cfg.MaxTurns
+	}
+	if o.cfg.MaxRunCostUSD > 0 {
+		limits.MaxCostUSD = o.cfg.MaxRunCostUSD
+	}
+	return limits
+}
+
 // limitsLeft is what the run may still use. When nothing is left it names the
 // limit that was reached ("turns" or "cost").
 func (r *ticketRun) limitsLeft() (harness.Limits, string) {
-	limits := harness.DefaultLimits
+	limits := r.o.runLimits()
 	limits.MaxTurns -= r.turns
 	limits.MaxCostUSD -= r.spent
 	switch {
@@ -268,9 +284,10 @@ func (r *ticketRun) limitsLeft() (harness.Limits, string) {
 // away ends up blocked rather than burning money forever.
 func (r *ticketRun) stopRunaway(ctx context.Context, limit string) {
 	t := r.ticket
-	what := fmt.Sprintf("used more than %d turns", harness.DefaultLimits.MaxTurns)
+	base := r.o.runLimits()
+	what := fmt.Sprintf("used more than %d turns", base.MaxTurns)
 	if limit == "cost" {
-		what = fmt.Sprintf("spent more than $%.2f", harness.DefaultLimits.MaxCostUSD)
+		what = fmt.Sprintf("spent more than $%.2f", base.MaxCostUSD)
 	}
 	summary := fmt.Sprintf("the run %s (%d requests, $%.4f) and was stopped by the safety limit", what, r.turns, r.spent)
 

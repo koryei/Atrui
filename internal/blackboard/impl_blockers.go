@@ -11,7 +11,12 @@ import (
 // the code never block a ticket that did not write them.
 var stubMarkers = []string{
 	"// TODO",
+	"// FIXME",
 	`panic("not implemented")`,
+	`throw new Error("not implemented")`,
+	`throw new Error('not implemented')`,
+	`throw new Error("TODO")`,
+	`throw new Error('TODO')`,
 	"unimplemented!()",
 	"todo!()",
 }

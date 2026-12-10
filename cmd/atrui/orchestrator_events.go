@@ -19,7 +19,11 @@ func (o *orchestrator) applyPass7(req *harness.Request, t blackboard.Ticket) {
 		req.Reasoning = reasoning
 	}
 	if o.cfg.WorkerCompletionTokens > 0 {
-		req.Limits.MaxCompletionTokens = o.cfg.WorkerCompletionTokens
+		completion := o.cfg.WorkerCompletionTokens
+		if req.Limits.MaxContextTokens > 0 && completion >= req.Limits.MaxContextTokens {
+			completion = max(1, req.Limits.MaxContextTokens/4)
+		}
+		req.Limits.MaxCompletionTokens = completion
 	}
 	req.SystemPrefix = o.cfg.SystemPrefix
 	req.CacheKey = o.cacheKeyFor(t)

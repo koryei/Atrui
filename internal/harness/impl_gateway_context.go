@@ -30,8 +30,8 @@ const (
 	messageOverheadTokens  = 6
 	toolCallOverheadTokens = 8
 	// maxToolMessageBytes is the most one tool answer may add to the
-	// conversation (about 1,300 tokens). The rest is cut off when it is added.
-	maxToolMessageBytes = 4000
+	// conversation (about 80,000 tokens). The rest is cut off when it is added.
+	maxToolMessageBytes = 250_000
 	// roomForWork is how much of the prompt budget is kept free for the tool
 	// results the model is about to receive.
 	roomForWork = 1500
@@ -136,7 +136,7 @@ func cutUTF8(s string, max int) string {
 	return s + "..."
 }
 
-const gatewaySystemPrompt = `You are a careful software engineer working alone in a project folder. Use the tools to look at files and to write your changes. You can only change the files named in the task. Keep changes small and focused. If a check command is available, run it before you finish and fix what it reports. Do not run git. When the work is complete, answer with one short sentence and no tool call.`
+const gatewaySystemPrompt = `You are a careful software engineer working alone in a project folder. Use the tools to look at files and to write your changes. You can only change the files named in the task. Never stop early, never leave placeholders, stubs, TODOs, ellipsis bodies (...), or "not implemented" errors, and implement 100% of every requested endpoint or requirement. Keep changes focused on the ticket. If a check command is available, run it before you finish and fix every failure it reports. Do not run git. When the work is complete and all checks pass, answer with one short sentence and no tool call.`
 
 // buildGatewayMessages creates the opening conversation: the instructions, then
 // the ticket with a summary of SPEC.md. It fails if the ticket alone is too big

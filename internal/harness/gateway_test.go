@@ -234,7 +234,7 @@ func TestGatewayRefusesToWriteOutsideTheFileScopeAndTellsTheModel(t *testing.T) 
 	}
 }
 
-func TestGatewayStopsAfterFifteenToolTurns(t *testing.T) {
+func TestGatewayStopsAfterDefaultToolTurns(t *testing.T) {
 	api := newFakeAPI(t, toolsAsk([2]string{"list_files", `{}`})) // asks for a tool forever
 	meter := &fakeMeter{}
 	req, _ := gatewayRequest(t, api, meter)
@@ -244,12 +244,13 @@ func TestGatewayStopsAfterFifteenToolTurns(t *testing.T) {
 	if res.Success || res.Tripped != "turns" {
 		t.Fatalf("result = %+v, want the turn breaker", res)
 	}
-	if !strings.Contains(res.Summary, "15") {
-		t.Errorf("summary = %q", res.Summary)
+	wantLimit := fmt.Sprintf("%d", DefaultLimits.MaxTurns)
+	if !strings.Contains(res.Summary, wantLimit) {
+		t.Errorf("summary = %q, want %s", res.Summary, wantLimit)
 	}
-	// Fifteen tool turns were allowed; the request that asked for a 16th stopped the run.
-	if got := len(api.requests()); got != 16 {
-		t.Errorf("%d requests were sent, want 16", got)
+	// DefaultLimits.MaxTurns tool turns were allowed; the next request stopped the run.
+	if got, want := len(api.requests()), DefaultLimits.MaxTurns+1; got != want {
+		t.Errorf("%d requests were sent, want %d", got, want)
 	}
 }
 
@@ -450,5 +451,56 @@ func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+func TestGatewayClassifiesOutageAndAuthErrors(t *testing.T) {
+	t.Run("502/503/504 become Unavailable with RetryAfter", func(t *testing.T) {
+		for _, status := range []int{http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout} {
+			api := newFakeAPI(t, scripted{status: status, headers: map[string]string{"Retry-After": "45"}, body: `{"error":{"message":"upstream down"}}`})
+			req, _ := gatewayRequest(t, api, &fakeMeter{})
+			res := runGateway(t, req)
+			if res.Success || !res.Unavailable || res.RateLimited || res.KeyRefused {
+				t.Fatalf("status %d: res = %+v, want Unavailable", status, res)
+			}
+			if res.RetryAfter != 45*time.Second {
+				t.Errorf("status %d: RetryAfter = %v, want 45s", status, res.RetryAfter)
+			}
+		}
+	})
+	t.Run("401/403 become KeyRefused", func(t *testing.T) {
+		for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+			api := newFakeAPI(t, scripted{status: status, body: `{"error":{"message":"invalid api key"}}`})
+			req, _ := gatewayRequest(t, api, &fakeMeter{})
+			res := runGateway(t, req)
+			if res.Success || !res.KeyRefused || res.RateLimited || res.Unavailable {
+				t.Fatalf("status %d: res = %+v, want KeyRefused", status, res)
+			}
+		}
+	})
+}
+
+func TestGatewayReadsLargeSpecWithoutTruncation(t *testing.T) {
+	spec := strings.Repeat(`{"openapi":"3.1.0","paths":{"/items":{"get":{"summary":"list"}}}}`+"\n", 2000) // ~132 KB
+	api := newFakeAPI(t,
+		toolsAsk([2]string{"read_file", `{"path":"openapi.json"}`}),
+		answer("Read the full spec."),
+	)
+	req, dir := gatewayRequest(t, api, &fakeMeter{})
+	must(t, os.WriteFile(filepath.Join(dir, "openapi.json"), []byte(spec), 0o644))
+	req.Limits = Limits{MaxContextTokens: 3_500_000, MaxTurns: 40, MaxCostUSD: 500}
+
+	res := runGateway(t, req)
+	if !res.Success {
+		t.Fatalf("large spec read failed: %+v", res)
+	}
+	second := api.requests()[1]
+	var toolContent string
+	for _, m := range second.Messages {
+		if m.Role == "tool" && m.Content != nil {
+			toolContent = *m.Content
+		}
+	}
+	if len(toolContent) != len(spec) {
+		t.Errorf("tool content len = %d, want full %d bytes without truncation", len(toolContent), len(spec))
 	}
 }

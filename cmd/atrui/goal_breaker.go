@@ -89,7 +89,7 @@ func (b *goalBreaker) reset(thread string) {
 // noteResult reports a task's final result to the goal's breaker and pauses
 // the goal if that trips it. way is "" for a merged task.
 func (o *orchestrator) noteResult(t blackboard.Ticket, way string) {
-	if t.Thread == "" || t.Thread == boardThreadID {
+	if o.cfg.NoBreakers || t.Thread == "" || t.Thread == boardThreadID {
 		return
 	}
 	if trip, tripped := o.breaker.record(t.Thread, t.ID, way); trip {

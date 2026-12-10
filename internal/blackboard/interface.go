@@ -100,6 +100,10 @@ type MergeRequest struct {
 	// checkout able to run the tests, for example by installing the project's
 	// dependencies, which a new git worktree never has.
 	Setup string
+	// RebaseCheck, when not empty, is a fast compile/typecheck command run
+	// inside the merge lock only if the target branch moved while the full
+	// acceptance command was running outside the lock.
+	RebaseCheck string
 }
 
 // MergeResult describes a landed ticket.

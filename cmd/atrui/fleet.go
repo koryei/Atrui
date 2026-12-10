@@ -23,7 +23,7 @@ import (
 const (
 	stageBranch            = "stage"
 	promoteEvery           = 10
-	workerCompletionTokens = 2048
+	workerCompletionTokens = 16384
 )
 
 // fleet is everything one daemon runs: the shared pool, one work loop per

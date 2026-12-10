@@ -3,6 +3,7 @@ package blackboard
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -134,5 +135,106 @@ func TestAFailingTestIsNotAProblemWithThisComputer(t *testing.T) {
 	failure := &AcceptanceError{Cmd: "go test ./...", ExitCode: 1}
 	if failure.Environment() {
 		t.Error("exit code 1 is a failing test, not a missing program")
+	}
+}
+func TestAcceptanceRunsOutsideMergeLock(t *testing.T) {
+	// Ticket A blocks inside its acceptance command until released. Ticket B
+	// must be able to run its acceptance command AND land on main while A is
+	// still executing tests — proving mergeMu is not held during acceptance.
+	f := newFixture(t,
+		ticket("A", "pkg/a/", "true"),
+		ticket("B", "pkg/b/", "test -f pkg/b/new.txt"),
+	)
+	wtA, branchA := f.worktree("A")
+	wtB, branchB := f.worktree("B")
+	writeFile(t, filepath.Join(wtA, "pkg/a/new.txt"), "a\n")
+	writeFile(t, filepath.Join(wtB, "pkg/b/new.txt"), "b\n")
+
+	enteredA := make(chan struct{})
+	releaseA := make(chan struct{})
+	gateA := &blockingGate{entered: enteredA, release: releaseA}
+
+	errA := make(chan error, 1)
+	go func() {
+		_, err := f.board.CommitAndMerge(context.Background(), MergeRequest{
+			TicketID: "A", WorktreePath: wtA, Branch: branchA, Message: "feat(a): slow test", TestGate: gateA,
+		})
+		errA <- err
+	}()
+
+	<-enteredA // A is now inside runGatedAcceptance, outside mergeMu.
+
+	// B must land on main without waiting for A to release.
+	if _, err := f.board.CommitAndMerge(context.Background(), MergeRequest{
+		TicketID: "B", WorktreePath: wtB, Branch: branchB, Message: "feat(b): fast test",
+	}); err != nil {
+		close(releaseA)
+		t.Fatalf("B failed while A was in acceptance: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(f.repo, "pkg/b/new.txt")); err != nil {
+		close(releaseA)
+		t.Fatalf("B's file did not land on main while A was testing: %v", err)
+	}
+
+	close(releaseA)
+	if err := <-errA; err != nil {
+		t.Fatalf("A failed after rebase onto B: %v", err)
+	}
+	if got := mustGit(t, f.repo, "rev-list", "--count", "main"); got != "3" {
+		t.Errorf("main has %s commits, want 3", got)
+	}
+}
+
+func TestMovedMainRunsRebaseCheckInsideMergeLock(t *testing.T) {
+	f := newFixture(t,
+		ticket("A", "pkg/a/", "test -f pkg/a/new.txt"),
+		ticket("B", "pkg/b/", "test -f pkg/b/new.txt"),
+	)
+	wtA, branchA := f.worktree("A")
+	wtB, branchB := f.worktree("B")
+	writeFile(t, filepath.Join(wtA, "pkg/a/new.txt"), "a\n")
+	writeFile(t, filepath.Join(wtB, "pkg/b/new.txt"), "b\n")
+
+	enteredA := make(chan struct{})
+	releaseA := make(chan struct{})
+	gateA := &blockingGate{entered: enteredA, release: releaseA}
+
+	marker := filepath.Join(t.TempDir(), "rebase-checked")
+	errA := make(chan error, 1)
+	go func() {
+		_, err := f.board.CommitAndMerge(context.Background(), MergeRequest{
+			TicketID: "A", WorktreePath: wtA, Branch: branchA, Message: "feat(a): add a",
+			TestGate: gateA, RebaseCheck: "test -f pkg/b/new.txt && touch '" + marker + "'",
+		})
+		errA <- err
+	}()
+
+	<-enteredA
+	if _, err := f.merge("B", wtB, branchB); err != nil {
+		close(releaseA)
+		t.Fatalf("B merge failed: %v", err)
+	}
+	close(releaseA)
+
+	if err := <-errA; err != nil {
+		t.Fatalf("A merge after main moved failed: %v", err)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Errorf("expected RebaseCheck to run when main moved while testing: %v", err)
+	}
+}
+
+type blockingGate struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (g *blockingGate) Acquire(ctx context.Context) (func(), error) {
+	close(g.entered)
+	select {
+	case <-g.release:
+		return func() {}, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
 }
