@@ -56,15 +56,113 @@ func (s *store) commitTicketWork(ctx context.Context, t Ticket, req MergeRequest
 		return &ScopeViolationError{Paths: outside}
 	}
 	if len(uncommitted) == 0 {
-		return nil
+		return ensureCommitAttribution(ctx, req)
 	}
 
 	if _, err := git(ctx, req.WorktreePath, "add", "-A"); err != nil {
 		return err
 	}
-	// The trailer ties the commit back to its ticket, so the dashboard can show it.
-	_, err = gitAs(ctx, req.WorktreePath, "commit", "--quiet", "-m", req.Message, "-m", "Atrui-Ticket: "+req.TicketID)
+	// Trailers tie the commit to its ticket and credit agent/model co-authors.
+	trailers := formatCommitTrailers(req.TicketID, req.CoAuthors)
+	_, err = gitAsAuthor(ctx, req.WorktreePath, req.AuthorName, req.AuthorEmail,
+		"commit", "--quiet", "-m", req.Message, "-m", trailers)
 	return err
+}
+
+// formatCommitTrailers builds the trailer paragraph appended to ticket commits:
+// Atrui-Ticket followed by deduplicated Co-authored-by lines.
+func formatCommitTrailers(ticketID string, coAuthors []string) string {
+	lines := []string{"Atrui-Ticket: " + strings.TrimSpace(ticketID)}
+	seen := make(map[string]bool, len(coAuthors))
+	for _, raw := range coAuthors {
+		entry := sanitizeCoAuthor(raw)
+		if entry == "" || seen[entry] {
+			continue
+		}
+		seen[entry] = true
+		lines = append(lines, "Co-authored-by: "+entry)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func sanitizeCoAuthor(raw string) string {
+	s := strings.ReplaceAll(raw, "\r", " ")
+	s = strings.ReplaceAll(s, "\n", " ")
+	s = strings.TrimSpace(s)
+	if len(s) >= len("co-authored-by:") && strings.EqualFold(s[:len("co-authored-by:")], "co-authored-by:") {
+		s = strings.TrimSpace(s[len("co-authored-by:"):])
+	}
+	return s
+}
+
+// ensureCommitAttribution makes sure a commit created directly by an agent
+// inside its worktree still carries the requested primary author and trailers.
+func ensureCommitAttribution(ctx context.Context, req MergeRequest) error {
+	wantName := strings.TrimSpace(req.AuthorName)
+	wantEmail := strings.TrimSpace(req.AuthorEmail)
+	if wantName == "" && wantEmail == "" && len(req.CoAuthors) == 0 {
+		return nil
+	}
+	msg, err := git(ctx, req.WorktreePath, "log", "-1", "--format=%B", "HEAD")
+	if err != nil {
+		return err
+	}
+	msg = strings.TrimRight(msg, "\r\n")
+
+	var missing []string
+	ticketTrailer := "Atrui-Ticket: " + strings.TrimSpace(req.TicketID)
+	if !strings.Contains(msg, ticketTrailer) {
+		missing = append(missing, ticketTrailer)
+	}
+	seen := make(map[string]bool, len(req.CoAuthors))
+	for _, raw := range req.CoAuthors {
+		entry := sanitizeCoAuthor(raw)
+		if entry == "" || seen[entry] {
+			continue
+		}
+		seen[entry] = true
+		line := "Co-authored-by: " + entry
+		if !strings.Contains(msg, line) {
+			missing = append(missing, line)
+		}
+	}
+
+	authorMismatch := false
+	if wantName != "" || wantEmail != "" {
+		cur, err := gitText(ctx, req.WorktreePath, "log", "-1", "--format=%an\x1f%ae", "HEAD")
+		if err != nil {
+			return err
+		}
+		curName, curEmail, _ := strings.Cut(cur, "\x1f")
+		if (wantName != "" && curName != wantName) || (wantEmail != "" && curEmail != wantEmail) {
+			authorMismatch = true
+		}
+	}
+	if len(missing) == 0 && !authorMismatch {
+		return nil
+	}
+
+	updated := msg
+	if len(missing) > 0 {
+		sep := "\n\n"
+		if endsWithTrailerBlock(msg) {
+			sep = "\n"
+		}
+		updated = msg + sep + strings.Join(missing, "\n")
+	}
+	_, err = gitAsAuthor(ctx, req.WorktreePath, req.AuthorName, req.AuthorEmail,
+		"commit", "--amend", "--quiet", "--reset-author", "-m", updated)
+	return err
+}
+
+func endsWithTrailerBlock(msg string) bool {
+	idx := strings.LastIndex(msg, "\n")
+	last := msg
+	if idx >= 0 {
+		last = msg[idx+1:]
+	}
+	lower := strings.ToLower(strings.TrimSpace(last))
+	return strings.HasPrefix(lower, "atrui-ticket:") || strings.HasPrefix(lower, "co-authored-by:")
 }
 
 // uncommittedPaths lists every file with changes that are not committed yet,
