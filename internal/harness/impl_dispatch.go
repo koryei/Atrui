@@ -15,13 +15,13 @@ type dispatcher struct {
 	adapters map[Agent]Adapter
 }
 
-// New returns a Harness with every built-in adapter: Codex and Claude, which
-// run the `codex` and `claude` programs found on PATH, the gateway, which talks
+// New returns a Harness with every built-in adapter: Codex, Claude and Vibe,
+// which run the `codex`, `claude` and `vibe` programs found on PATH, the gateway, which talks
 // to OpenAI-compatible HTTP APIs, Anthropic, which talks to the Messages API,
 // Bedrock, which talks to Amazon Bedrock's Converse API, and AgentRun, which
 // hands the whole run to AgentRun Cloud.
 func New() Harness {
-	return NewWith(codexAdapter{bin: "codex"}, claudeAdapter{bin: "claude"}, newGatewayAdapter(), newAnthropicAdapter(), newBedrockAdapter(), newAgentRunAdapter())
+	return NewWith(codexAdapter{bin: "codex"}, claudeAdapter{bin: "claude"}, vibeAdapter{bin: "vibe"}, newGatewayAdapter(), newAnthropicAdapter(), newBedrockAdapter(), newAgentRunAdapter())
 }
 
 // NewWith returns a Harness that only knows the given adapters. It is how
