@@ -303,6 +303,7 @@ connect:
 - **AgentRun Cloud**: one or more API keys, pay per run.
 - **OpenAI**: a ChatGPT plan through Codex, or an API key.
 - **Anthropic**: a Claude plan through Claude Code, or an API key.
+- **Mistral**: a Vibe plan through the `vibe` CLI, or an API key.
 - **Any OpenAI-compatible service**: OpenRouter, DeepSeek, Mistral, Subq, a local
   Ollama, and so on. A `SUBQ_API_KEY` (or `MISTRAL_API_KEY`, and the like) in
   `.env` is picked up on its own.

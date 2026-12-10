@@ -99,8 +99,8 @@ A ticket's life:
 ## Quickstart
 
 You need [Go 1.26+](https://go.dev/dl/), `git`, and the CLI of each provider you
-use: [Codex](https://github.com/openai/codex) (`codex`) and/or Claude Code
-(`claude`). Your project must be a git repository on branch `main` with at least
+use: [Codex](https://github.com/openai/codex) (`codex`), Claude Code
+(`claude`) and/or Mistral Vibe (`vibe`). Your project must be a git repository on branch `main` with at least
 one commit.
 
 ```bash
@@ -128,8 +128,9 @@ atrui seats login dev-02      # ...and so on for every seat in seats.yaml
 ```
 
 This creates the seat's private login folder and runs the provider's own
-sign-in (`codex login` or `claude auth login`) inside it. Atrui never sees your
-password or token.
+sign-in (`codex login`, `claude auth login` or `vibe --setup`) inside it. Atrui
+never sees your password or token. Vibe seats run the CLI's headless mode with
+`VIBE_HOME` pointing at that folder.
 
 **3. Start the factory**
 
