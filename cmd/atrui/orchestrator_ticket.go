@@ -345,7 +345,7 @@ func (r *ticketRun) blockForEnvironment(failure *blackboard.AcceptanceError) {
 	}
 	o.alertBlocked(t, fmt.Sprintf("%q is blocked.\n\n%s", t.Title, text))
 	o.noteResult(t, failureWay(blackboard.Failure{Kind: blackboard.FailureEnvironment}))
-	if o.hold.failedHere(environmentCause(failure.Cmd, failure.ExitCode)) {
+	if !o.cfg.NoBreakers && o.hold.failedHere(environmentCause(failure.Cmd, failure.ExitCode)) {
 		o.holdProject(t, environmentCause(failure.Cmd, failure.ExitCode))
 	}
 }
