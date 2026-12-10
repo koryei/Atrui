@@ -125,7 +125,16 @@ func testAccount(ctx context.Context, w io.Writer, accounts pool.Pool, lease poo
 
 	// Step 1: does the provider accept the key at all? This is free.
 	if kind, ok := connectKind(account); ok {
-		if err := validateKey(ctx, kind, creds.Endpoint, creds.APIKey); err != nil {
+		var err error
+		if kind == connect.Bedrock {
+			err = validateBedrockKey(ctx, connect.Connection{
+				Kind: kind, Address: creds.Endpoint, Keys: []string{creds.APIKey},
+				Secret: creds.SecretKey, SessionToken: creds.SessionToken,
+			})
+		} else {
+			err = validateKey(ctx, kind, creds.Endpoint, creds.APIKey)
+		}
+		if err != nil {
 			fmt.Fprintf(w, "FAIL  the key check: %v\n", err)
 			return false
 		}
@@ -133,7 +142,10 @@ func testAccount(ctx context.Context, w io.Writer, accounts pool.Pool, lease poo
 	}
 
 	// Step 2: ask one tiny question the same way the planner does.
-	q := harness.Question{Agent: harness.AgentGateway, Text: doctorQuestion, Endpoint: creds.Endpoint, APIKey: creds.APIKey, Model: creds.Model}
+	q := harness.Question{Agent: harness.AgentGateway, Text: doctorQuestion, Endpoint: creds.Endpoint, APIKey: creds.APIKey, Model: creds.Model, SecretKey: creds.SecretKey, SessionToken: creds.SessionToken}
+	if account.ProviderType == pool.ProviderBedrock {
+		q.Agent = harness.AgentBedrock
+	}
 	if account.ProviderType == pool.ProviderAgentRun {
 		q.Agent = harness.AgentAgentRun
 		q.RunMeter = ledgerRunMeter{ledger: accounts, accountID: account.ID, ticketID: lease.TicketID, tier: lease.Tier}
@@ -166,8 +178,11 @@ func testAccount(ctx context.Context, w io.Writer, accounts pool.Pool, lease poo
 
 // connectKind maps an account to the kind of provider the key check knows.
 func connectKind(account pool.Account) (connect.Kind, bool) {
-	if account.ProviderType == pool.ProviderAgentRun {
+	switch account.ProviderType {
+	case pool.ProviderAgentRun:
 		return connect.AgentRun, true
+	case pool.ProviderBedrock:
+		return connect.Bedrock, true
 	}
 	return "", false
 }

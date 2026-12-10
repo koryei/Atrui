@@ -196,6 +196,7 @@ func (r *ticketRun) moveToNextAccount(ctx context.Context, res harness.Result, f
 // decides how it is run and paid for:
 //
 //	openai_compatible  Atrui's own agent loop; every request goes through the ledger
+//	bedrock            the same loop over Amazon Bedrock's Converse API
 //	agentrun           AgentRun runs the agent itself; one spending cap for the whole run
 func (r *ticketRun) accountRequest(limits harness.Limits) (harness.Request, error) {
 	o, t, lease := r.o, r.ticket, r.lease
@@ -205,19 +206,21 @@ func (r *ticketRun) accountRequest(limits harness.Limits) (harness.Request, erro
 		return harness.Request{}, err
 	}
 	req := harness.Request{
-		TicketID:  t.ID,
-		Title:     t.Title,
-		Prompt:    r.taskPrompt(),
-		Agent:     harness.AgentGateway,
-		WorkDir:   r.env.Path,
-		Timeout:   o.cfg.TicketTimeout,
-		Model:     creds.Model,
-		Endpoint:  creds.Endpoint,
-		APIKey:    creds.APIKey,
-		FileScope: t.FileScope,
-		Check:     t.AcceptanceCmd,
-		Limits:    limits,
-		TestGate:  o.testGate,
+		TicketID:     t.ID,
+		Title:        t.Title,
+		Prompt:       r.taskPrompt(),
+		Agent:        harness.AgentGateway,
+		WorkDir:      r.env.Path,
+		Timeout:      o.cfg.TicketTimeout,
+		Model:        creds.Model,
+		Endpoint:     creds.Endpoint,
+		APIKey:       creds.APIKey,
+		SecretKey:    creds.SecretKey,
+		SessionToken: creds.SessionToken,
+		FileScope:    t.FileScope,
+		Check:        t.AcceptanceCmd,
+		Limits:       limits,
+		TestGate:     o.testGate,
 
 		OnProgress: r.progressSink(),
 	}
@@ -238,6 +241,10 @@ func (r *ticketRun) accountRequest(limits harness.Limits) (harness.Request, erro
 			req.Limits.MaxCostUSD = min(limits.MaxCostUSD, runCap)
 		}
 		return req, nil
+	}
+
+	if lease.Account.ProviderType == pool.ProviderBedrock {
+		req.Agent = harness.AgentBedrock
 	}
 
 	// Every request is paid through the ledger, which is where the daily and

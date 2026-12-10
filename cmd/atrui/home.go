@@ -60,6 +60,9 @@ func ensureBoard(dir string) error {
 // a real provider.
 var validateKey = connect.Validate
 
+// validateBedrockKey checks an AWS credential, which has more than one part.
+var validateBedrockKey = connect.ValidateConnection
+
 // autoConnectWait is how long the whole check of found keys may take. A slow
 // or offline provider must not hold up opening the workspace.
 const autoConnectWait = 10 * time.Second

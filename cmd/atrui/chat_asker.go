@@ -50,8 +50,11 @@ func (o *orchestrator) askPlain(ctx context.Context, p chat.Prompt) (string, err
 	}
 	q := harness.Question{
 		Agent: harness.AgentGateway, Text: p.Question, Context: p.Instructions,
-		Endpoint: creds.Endpoint, APIKey: creds.APIKey, Model: creds.Model,
+		Endpoint: creds.Endpoint, APIKey: creds.APIKey, SecretKey: creds.SecretKey, SessionToken: creds.SessionToken, Model: creds.Model,
 		MaxCostUSD: p.MaxCostUSD, MaxAnswerTokens: p.MaxAnswerTokens,
+	}
+	if lease.Account.ProviderType == pool.ProviderBedrock {
+		q.Agent = harness.AgentBedrock
 	}
 	if lease.Account.ProviderType == pool.ProviderAgentRun {
 		q.Agent = harness.AgentAgentRun

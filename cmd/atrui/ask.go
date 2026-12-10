@@ -125,8 +125,11 @@ func (o *orchestrator) ask(ctx context.Context, spec askSpec) (string, []string,
 	}
 	q := harness.Question{
 		Agent: harness.AgentGateway, Text: question, Context: instructions,
-		Endpoint: creds.Endpoint, APIKey: creds.APIKey, Model: creds.Model,
+		Endpoint: creds.Endpoint, APIKey: creds.APIKey, SecretKey: creds.SecretKey, SessionToken: creds.SessionToken, Model: creds.Model,
 		MaxCostUSD: spec.maxCostUSD, MaxAnswerTokens: spec.maxAnswerTokens,
+	}
+	if lease.Account.ProviderType == pool.ProviderBedrock {
+		q.Agent = harness.AgentBedrock
 	}
 	if lease.Account.ProviderType == pool.ProviderAgentRun {
 		q.Agent = harness.AgentAgentRun
