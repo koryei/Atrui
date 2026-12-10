@@ -32,6 +32,8 @@ const (
 	ClaudeKey Kind = "claude-key"
 	// ClaudeSubscription is a Claude plan used through Claude Code.
 	ClaudeSubscription Kind = "claude-subscription"
+	// VibeSubscription is a Mistral Vibe plan used through the `vibe` CLI.
+	VibeSubscription Kind = "vibe-subscription"
 	// Gateway is any server that speaks the OpenAI chat protocol:
 	// OpenRouter, DeepSeek, a local Ollama and so on.
 	Gateway Kind = "gateway"
