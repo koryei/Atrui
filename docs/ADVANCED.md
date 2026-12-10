@@ -195,10 +195,42 @@ Each account says how it is reached with `provider_type`:
 | `provider_type`     | What it is                                                                                  |
 | ------------------- | ------------------------------------------------------------------------------------------- |
 | `agentrun`          | **AgentRun Cloud.** AgentRun runs the whole agent for you. See the next section.            |
+| `bedrock`           | **Amazon Bedrock.** Atrui's own agent over Bedrock's Converse API, paid request by request.  |
 | `openai_compatible` | Any service that speaks the common "OpenAI chat" format. Atrui runs its own small agent against it and pays request by request. |
 
-Both kinds share the same routing, failover and spending limits, described after
+All kinds share the same routing, failover and spending limits, described after
 the AgentRun section.
+
+### Amazon Bedrock
+
+An Amazon Bedrock account reaches the regional runtime endpoint
+(`https://bedrock-runtime.<region>.amazonaws.com`) with an AWS credential:
+
+```yaml
+  - id: bedrock_1
+    provider_type: bedrock
+    base_url: "https://bedrock-runtime.${BEDROCK_1_REGION}.amazonaws.com"
+    api_key_env: BEDROCK_1_ACCESS_KEY_ID
+    secret_key_env: BEDROCK_1_SECRET_ACCESS_KEY
+    session_token_env: BEDROCK_1_SESSION_TOKEN   # optional, for temporary credentials
+    tier: tier1_particle
+    model: amazon.nova-lite-v1:0
+    prices: { input_per_mtok: 0.3, output_per_mtok: 1.2 }
+    daily_budget_usd: 5
+    total_budget_usd: 50
+```
+
+`api_key_env` names the AWS access key id, `secret_key_env` its secret, and
+`session_token_env` the optional session token. Requests are signed (AWS
+Signature Version 4, implemented in plain Go in `internal/aws`). With no
+secret key, the value in `api_key_env` is sent as a bearer token instead, which
+is how a single Bedrock API key works. The region is read from the endpoint's
+host name, or from `AWS_REGION` when the address does not name one.
+
+The agent is the same loop as an OpenAI-compatible account (tools, file scope,
+runaway breaker); only the protocol differs. Model ids come from Bedrock's own
+model list, and the prices must be filled in for the model you choose, or the
+spending numbers will be estimates.
 
 ### AgentRun Cloud
 
