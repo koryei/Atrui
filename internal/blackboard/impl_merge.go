@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -20,17 +21,18 @@ var (
 // CommitAndMerge lands one finished ticket on its target branch (main unless
 // the request names another, such as "stage"), or lands nothing.
 //
-// Steps, all inside one lock so the target cannot move underneath them:
-//  1. Commit the agent's work, checking every file is inside the ticket's scope.
-//  2. Refuse work that only looks finished (see checkBlockers).
-//  3. Rebase the branch onto the latest target.
-//  4. Run the acceptance command on exactly the tree that is about to land.
-//  5. Fast-forward the target to the branch.
+// Steps, split into a lock-free verification phase and a short merge phase:
+//  1. Snapshot the target ref SHA under a brief lock (creating stage if needed).
+//  2. Outside mergeMu (in parallel across workers): commit the agent's work,
+//     run blocker checks, rebase onto the snapshot, and run acceptance_cmd
+//     under req.TestGate.
+//  3. Inside mergeMu (<0.5s): verify the target ref. If target moved while
+//     acceptance ran, rebase onto the new target and run only a quick compile
+//     check (req.RebaseCheck or auto-detected compiler check) before
+//     fast-forwarding the target ref.
 //
-// The acceptance command runs BEFORE the target is touched, so a failing ticket
-// never lands and there is nothing to undo. (This is why no automatic revert is
-// needed; RevertCommit exists for problems found later.) Merges happen one at a
-// time, so a long acceptance command makes other finished tickets wait.
+// A failing acceptance or compile check never touches the target branch, while
+// keeping mergeMu free during long test runs so parallel workers do not queue.
 func (s *store) CommitAndMerge(ctx context.Context, req MergeRequest) (MergeResult, error) {
 	if s.repo == "" {
 		return MergeResult{}, ErrNoRepo
@@ -44,19 +46,20 @@ func (s *store) CommitAndMerge(ctx context.Context, req MergeRequest) (MergeResu
 	}
 	target := s.targetOf(req)
 
-	s.mergeMu.Lock()
-	defer s.mergeMu.Unlock()
+	baseSHA, err := s.snapshotTarget(ctx, target)
+	if err != nil {
+		return MergeResult{}, err
+	}
 
-	if err := s.prepareTarget(ctx, target); err != nil {
+	// Phase 1 (lock-free): commit, check blockers, rebase onto snapshot, and
+	// run the full acceptance suite in this worker's isolated worktree.
+	if err := s.commitTicketWork(ctx, ticket, req, baseSHA); err != nil {
 		return MergeResult{}, err
 	}
-	if err := s.commitTicketWork(ctx, ticket, req, target); err != nil {
+	if err := checkBlockers(ctx, req, baseSHA); err != nil {
 		return MergeResult{}, err
 	}
-	if err := checkBlockers(ctx, req, target); err != nil {
-		return MergeResult{}, err
-	}
-	if err := rebaseOnto(ctx, req.WorktreePath, target); err != nil {
+	if err := rebaseOnto(ctx, req.WorktreePath, baseSHA); err != nil {
 		return MergeResult{}, err
 	}
 	if ticket.AcceptanceCmd != "" {
@@ -64,11 +67,92 @@ func (s *store) CommitAndMerge(ctx context.Context, req MergeRequest) (MergeResu
 			return MergeResult{}, err
 		}
 	}
+
+	// Phase 2 (locked, fast): rebase only if target moved, run a quick compile
+	// check if applicable, and fast-forward target.
+	s.mergeMu.Lock()
+	defer s.mergeMu.Unlock()
+
+	if err := s.prepareTarget(ctx, target); err != nil {
+		return MergeResult{}, err
+	}
+	nowSHA, err := gitText(ctx, s.repo, "rev-parse", "refs/heads/"+target)
+	if err != nil {
+		return MergeResult{}, err
+	}
+	if nowSHA != baseSHA {
+		if err := rebaseOnto(ctx, req.WorktreePath, target); err != nil {
+			return MergeResult{}, err
+		}
+		if ticket.AcceptanceCmd != "" {
+			if quick := rebaseCheckCommand(req, ticket.FileScope); quick != "" {
+				if err := runAcceptance(ctx, req.WorktreePath, quick); err != nil {
+					return MergeResult{}, err
+				}
+			}
+		}
+	}
 	sha, err := s.fastForward(ctx, target, req.Branch)
 	if err != nil {
 		return MergeResult{}, err
 	}
 	return MergeResult{CommitSHA: sha, MergedAt: time.Now()}, nil
+}
+
+// snapshotTarget briefly locks mergeMu to prepare target and read its current
+// commit SHA so Phase 1 can commit, rebase, and test without holding the lock.
+func (s *store) snapshotTarget(ctx context.Context, target string) (string, error) {
+	s.mergeMu.Lock()
+	defer s.mergeMu.Unlock()
+	if err := s.prepareTarget(ctx, target); err != nil {
+		return "", err
+	}
+	return gitText(ctx, s.repo, "rev-parse", "refs/heads/"+target)
+}
+
+// rebaseCheckCommand chooses the fast compile check to run inside mergeMu when
+// the target branch moved while Phase 1 tests were running. Explicit
+// req.RebaseCheck wins; otherwise a fast project compiler check is inferred
+// when available.
+func rebaseCheckCommand(req MergeRequest, scope []string) string {
+	if cmd := strings.TrimSpace(req.RebaseCheck); cmd != "" {
+		return cmd
+	}
+	// Prefer a package-scoped tsconfig.json when the ticket touched one package.
+	if tsc := findTSC(req.WorktreePath); tsc != "" {
+		for _, entry := range scope {
+			dir := strings.TrimSuffix(filepath.ToSlash(entry), "/")
+			cfg := filepath.Join(req.WorktreePath, filepath.FromSlash(dir), "tsconfig.json")
+			if info, err := os.Stat(cfg); err == nil && !info.IsDir() {
+				return fmt.Sprintf("%q --noEmit -p %q", tsc, filepath.Join(dir, "tsconfig.json"))
+			}
+		}
+		if info, err := os.Stat(filepath.Join(req.WorktreePath, "tsconfig.json")); err == nil && !info.IsDir() {
+			return fmt.Sprintf("%q --noEmit", tsc)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(req.WorktreePath, "go.mod")); err == nil {
+		if _, err := exec.LookPath("go"); err == nil {
+			return "go build ./..."
+		}
+	}
+	if _, err := os.Stat(filepath.Join(req.WorktreePath, "Cargo.toml")); err == nil {
+		if _, err := exec.LookPath("cargo"); err == nil {
+			return "cargo check"
+		}
+	}
+	return ""
+}
+
+func findTSC(worktree string) string {
+	local := filepath.Join(worktree, "node_modules", ".bin", "tsc")
+	if info, err := os.Stat(local); err == nil && !info.IsDir() {
+		return local
+	}
+	if p, err := exec.LookPath("tsc"); err == nil {
+		return p
+	}
+	return ""
 }
 
 // targetOf returns the branch a request lands on.
