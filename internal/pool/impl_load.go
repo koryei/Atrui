@@ -146,7 +146,9 @@ func validRole(r Role) bool {
 	return false
 }
 
-func validProvider(p Provider) bool { return p == ProviderCodex || p == ProviderClaude }
+func validProvider(p Provider) bool {
+	return p == ProviderCodex || p == ProviderClaude || p == ProviderVibe
+}
 
 // expandHome turns a leading "~" into the user's home folder, because YAML
 // files are not expanded by the shell.
