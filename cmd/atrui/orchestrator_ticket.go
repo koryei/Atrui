@@ -70,12 +70,27 @@ func (o *orchestrator) runTicket(ctx context.Context, j job) {
 func (r *ticketRun) finish() {
 	r.announceFinish()
 	r.publishTiming()
+	r.release()
+}
+
+// release gives back the workspace and the seat or account this run holds. It
+// is safe to call more than once.
+//
+// It must run BEFORE a ticket goes back on the queue, not after. Another
+// worker can claim a queued ticket within milliseconds; if the old workspace
+// (or the old account) is still registered to the ticket at that moment, the
+// new run fails at once with "environment already exists" or "already holds
+// account". Three such failures in a row used to block a ticket that had never
+// actually been tried.
+func (r *ticketRun) release() {
 	if r.env != nil {
 		if err := r.o.env.DestroyEnv(r.cleanup, r.env.ID); err != nil {
 			r.o.logf("ticket %s: could not remove its worktree: %v", r.ticket.ID, err)
 		}
+		r.env = nil
 	}
 	if r.holding {
+		r.holding = false
 		if err := r.releaseHeld(); err != nil {
 			r.o.logf("ticket %s: could not release %s: %v", r.ticket.ID, r.holder(), err)
 		}
@@ -353,6 +368,7 @@ func (r *ticketRun) blockForEnvironment(failure *blackboard.AcceptanceError) {
 // requeue puts the ticket back without counting the attempt against it.
 func (r *ticketRun) requeue(note string) {
 	r.outcome = outcomeRequeued
+	r.release() // before the ticket can be claimed again; see release
 	r.o.logf("ticket %s: back on the queue (%s)", r.ticket.ID, note)
 	if err := r.o.board.Requeue(r.ticket.ID, note, false); err != nil {
 		r.o.logf("ticket %s: could not requeue: %v", r.ticket.ID, err)
@@ -398,6 +414,7 @@ func (r *ticketRun) fail(ctx context.Context, reason error) {
 	}
 
 	if attempts < blackboard.MaxAttempts {
+		r.release() // before the ticket can be claimed again; see release
 		o.logf("ticket %s: attempt %d of %d failed: %s", t.ID, attempts, blackboard.MaxAttempts, firstLine(text))
 		if err := o.board.MarkStatus(t.ID, blackboard.StatusTodo, fmt.Sprintf("attempt %d failed: %s", attempts, text)); err != nil {
 			o.logf("ticket %s: could not record the failure: %v", t.ID, err)
