@@ -72,6 +72,23 @@ type toolbox struct {
 	// model's own account) decides whether the work ended on a failure.
 	exitsMu sync.Mutex
 	exits   []int
+	// writes counts the files the model has written, so the run loop can tell
+	// an agent that stopped without saving anything from one that finished.
+	writes int
+}
+
+// recordWrite notes that one file was written.
+func (t *toolbox) recordWrite() {
+	t.exitsMu.Lock()
+	defer t.exitsMu.Unlock()
+	t.writes++
+}
+
+// filesWritten is how many files the model has written so far.
+func (t *toolbox) filesWritten() int {
+	t.exitsMu.Lock()
+	defer t.exitsMu.Unlock()
+	return t.writes
 }
 
 // recordExit adds one check's exit code (-1: it could not finish).
@@ -455,6 +472,7 @@ func (t *toolbox) writeFile(p, content string, appendTo bool) (string, error) {
 	}
 	added, removed := lineChange(before, []byte(content))
 	t.progress.report(Progress{Kind: ProgressFile, Path: rel, Added: added, Removed: removed, Step: "Wrote " + rel})
+	t.recordWrite()
 	return fmt.Sprintf("wrote %d bytes to %s", len(content), rel), nil
 }
 

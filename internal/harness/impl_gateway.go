@@ -45,6 +45,11 @@ func (gatewayAdapter) Agent() Agent { return AgentGateway }
 const (
 	maxToolCallsPerTurn = 4
 	maxTurnToolBytes    = 9000
+
+	// maxNudges is how many times a run that stopped too early is told to
+	// carry on. It is small on purpose: a model that ignores three reminders
+	// is not going to follow a fourth, and every reminder costs a request.
+	maxNudges = 3
 )
 
 func (g gatewayAdapter) Execute(ctx context.Context, req Request) (Result, error) {
@@ -91,6 +96,7 @@ type gatewayRun struct {
 	costUSD   float64
 	requests  int // requests sent
 	toolTurns int // requests in which the model asked for tools
+	nudges    int // reminders sent to a model that stopped too early
 	log       strings.Builder
 }
 
@@ -165,6 +171,16 @@ func (r *gatewayRun) loop(ctx context.Context) (Result, error) {
 			return r.tripped("cost", fmt.Sprintf("this run has spent $%.4f, over its $%.2f limit", r.costUSD, r.limits.MaxCostUSD)), nil
 		}
 		if len(reply.Message.ToolCalls) == 0 {
+			// A reply with no tool call ends the run. Models often send one
+			// early, as a plan or a question, before anything is saved; the run
+			// would then be thrown away ("nothing to commit") and paid for in
+			// vain. Remind the model instead, a few times at most.
+			if reminder := r.unfinishedWork(); reminder != "" && r.nudges < maxNudges {
+				r.nudges++
+				fmt.Fprintf(&r.log, "turn %d: reminder %d: %s\n", r.requests, r.nudges, firstLine(reminder))
+				r.msgs = append(r.msgs, chatMessage{Role: "user", Content: text(reminder)})
+				continue
+			}
 			return r.finished(reply.Message), nil
 		}
 		r.toolTurns++
@@ -173,6 +189,23 @@ func (r *gatewayRun) loop(ctx context.Context) (Result, error) {
 		}
 		r.runTools(ctx, reply.Message.ToolCalls)
 	}
+}
+
+// unfinishedWork says why the model should not stop yet, or "" when stopping
+// is fine. The facts come from the toolbox (what was really written and how
+// the checks really ended), not from what the model claims.
+func (r *gatewayRun) unfinishedWork() string {
+	switch {
+	case r.tools.filesWritten() == 0:
+		return "You have not written any file yet, so nothing would be saved and this run would be thrown away. Do not explain or plan: call write_file now with your first file."
+	case r.tools.check == "":
+		return ""
+	case len(r.tools.checkExits()) == 0:
+		return "You have not run the check yet. Call run_check now and fix whatever it reports."
+	case unresolvedCheck(r.tools.checkExits()) != "":
+		return "Your last check failed and was not fixed. Read its first error, fix exactly that, and call run_check again."
+	}
+	return ""
 }
 
 // runTools executes the model's tool calls and adds their answers to the
