@@ -415,8 +415,19 @@ func TestGatewayRequestValidation(t *testing.T) {
 	}
 }
 
+// finishedWork is the shortest run that is allowed to end: one file written
+// and a passing check, then the closing words. A run that stops before that is
+// reminded to carry on (see TestGatewayRemindsAModelThatStopsBeforeSavingAnything).
+func finishedWork(closing string) []scripted {
+	return []scripted{
+		toolsAsk([2]string{"write_file", `{"path":"greeting.txt","content":"hello\n"}`}),
+		toolsAsk([2]string{"run_check", `{}`}),
+		answer(closing),
+	}
+}
+
 func TestGatewayOmitsAuthorizationHeaderWhenKeylessOnLoopback(t *testing.T) {
-	api := newFakeAPI(t, answer("Local model ready."))
+	api := newFakeAPI(t, finishedWork("Local model ready.")...)
 	req, _ := gatewayRequest(t, api, &fakeMeter{})
 	req.APIKey = ""
 
@@ -424,8 +435,13 @@ func TestGatewayOmitsAuthorizationHeaderWhenKeylessOnLoopback(t *testing.T) {
 	if !res.Success {
 		t.Fatalf("result = %+v", res)
 	}
-	if len(api.auth) != 1 || api.auth[0] != "" {
-		t.Errorf("Authorization header = %q, want empty", api.auth)
+	if len(api.auth) != 3 {
+		t.Fatalf("%d requests sent, want 3", len(api.auth))
+	}
+	for i, a := range api.auth {
+		if a != "" {
+			t.Errorf("request %d Authorization header = %q, want empty", i, a)
+		}
 	}
 }
 
@@ -450,5 +466,73 @@ func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// An agent that answers with words before it has saved anything would end the
+// run with nothing to commit. It must be told to carry on, and the run must end
+// normally once it does.
+func TestGatewayRemindsAModelThatStopsBeforeSavingAnything(t *testing.T) {
+	api := newFakeAPI(t,
+		answer("Here is my plan: I will add a greeting file."),
+		toolsAsk([2]string{"write_file", `{"path":"greeting.txt","content":"hello\n"}`}),
+		toolsAsk([2]string{"run_check", `{}`}),
+		answer("Added the greeting file."),
+	)
+	req, dir := gatewayRequest(t, api, &fakeMeter{})
+
+	res := runGateway(t, req)
+
+	if !res.Success || res.Summary != "Added the greeting file." {
+		t.Fatalf("result = %+v", res)
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, "greeting.txt")); string(data) != "hello\n" {
+		t.Errorf("greeting.txt = %q, want the file written after the reminder", data)
+	}
+	seen := api.requests()
+	reminder := seen[1].Messages[len(seen[1].Messages)-1]
+	if reminder.Role != "user" || !strings.Contains(*reminder.Content, "not written any file") {
+		t.Errorf("second request ended with %+v, want the reminder to write a file", reminder)
+	}
+}
+
+// A model that never listens must not be reminded for ever: after the limit
+// the run ends and the usual "nothing to commit" handling takes over.
+func TestGatewayStopsRemindingAfterThreeTimes(t *testing.T) {
+	api := newFakeAPI(t, answer("I am done."))
+	req, _ := gatewayRequest(t, api, &fakeMeter{})
+
+	res := runGateway(t, req)
+
+	if got := len(api.requests()); got != 1+maxNudges {
+		t.Errorf("%d requests sent, want %d (the first plus %d reminders)", got, 1+maxNudges, maxNudges)
+	}
+	if !res.Success {
+		t.Errorf("result = %+v, the run still ends normally", res)
+	}
+}
+
+// Saying "done" after a failed check is the other way to stop too early.
+func TestGatewayRemindsAModelWhoseLastCheckFailed(t *testing.T) {
+	api := newFakeAPI(t,
+		toolsAsk([2]string{"write_file", `{"path":"other.txt","content":"x\n"}`}),
+		toolsAsk([2]string{"run_check", `{}`}), // greeting.txt is missing, so the check fails
+		answer("Finished."),
+		toolsAsk([2]string{"write_file", `{"path":"greeting.txt","content":"hello\n"}`}),
+		toolsAsk([2]string{"run_check", `{}`}),
+		answer("Fixed it."),
+	)
+	req, _ := gatewayRequest(t, api, &fakeMeter{})
+	req.FileScope = []string{"greeting.txt", "other.txt"}
+
+	res := runGateway(t, req)
+
+	if !res.Success || res.Summary != "Fixed it." || res.FailedCheck != "" {
+		t.Fatalf("result = %+v, want a run that ends on a passing check", res)
+	}
+	seen := api.requests()
+	reminder := seen[3].Messages[len(seen[3].Messages)-1]
+	if reminder.Role != "user" || !strings.Contains(*reminder.Content, "last check failed") {
+		t.Errorf("request 4 ended with %+v, want the failed-check reminder", reminder)
 	}
 }

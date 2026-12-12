@@ -19,11 +19,9 @@ func TestGatewayAsksForMaxCompletionTokensFirst(t *testing.T) {
 }
 
 func TestGatewayFallsBackToMaxTokensOnceAndRemembersIt(t *testing.T) {
-	api := newFakeAPI(t,
+	api := newFakeAPI(t, append([]scripted{
 		refusal("Unrecognized request argument supplied: max_completion_tokens"),
-		answer("done"),
-		answer("done again"),
-	)
+	}, finishedWork("done")...)...)
 	meter := &fakeMeter{}
 	req, _ := gatewayRequest(t, api, meter)
 
@@ -32,8 +30,8 @@ func TestGatewayFallsBackToMaxTokensOnceAndRemembersIt(t *testing.T) {
 		t.Fatalf("the run should succeed after the fallback: %+v", res)
 	}
 	seen := api.requests()
-	if len(seen) != 2 {
-		t.Fatalf("%d requests sent, want 2 (the refused one and the repeat)", len(seen))
+	if len(seen) != 4 {
+		t.Fatalf("%d requests sent, want 4 (the refused one, its repeat, then the check and the closing words)", len(seen))
 	}
 	if seen[0].MaxCompletionTokens == 0 || seen[0].MaxTokens != 0 {
 		t.Errorf("first attempt = %+v, want max_completion_tokens only", seen[0])
@@ -41,15 +39,16 @@ func TestGatewayFallsBackToMaxTokensOnceAndRemembersIt(t *testing.T) {
 	if seen[1].MaxTokens != DefaultLimits.MaxCompletionTokens || seen[1].MaxCompletionTokens != 0 {
 		t.Errorf("repeat = max_tokens %d, max_completion_tokens %d; want max_tokens only", seen[1].MaxTokens, seen[1].MaxCompletionTokens)
 	}
-	// One logical request: it must be reserved and paid for exactly once.
-	if meter.reserved != 1 || meter.settled != 1 || meter.cancelled != 0 {
-		t.Errorf("meter: reserved %d, settled %d, cancelled %d; want 1, 1, 0", meter.reserved, meter.settled, meter.cancelled)
+	// The refused request and its repeat are one logical request: reserved and
+	// paid for once, so the three real requests are the only ones on the meter.
+	if meter.reserved != 3 || meter.settled != 3 || meter.cancelled != 0 {
+		t.Errorf("meter: reserved %d, settled %d, cancelled %d; want 3, 3, 0", meter.reserved, meter.settled, meter.cancelled)
 	}
 
 	// The next run against the same server starts with the name that worked.
 	req2, _ := gatewayRequest(t, api, &fakeMeter{})
 	runGateway(t, req2)
-	third := api.requests()[2]
+	third := api.requests()[4] // the first request of the second run
 	if third.MaxTokens == 0 || third.MaxCompletionTokens != 0 {
 		t.Errorf("later request = %+v, want the remembered max_tokens straight away", third)
 	}
@@ -90,13 +89,14 @@ func TestGatewayGivesUpWhenBothNamesAreRefused(t *testing.T) {
 }
 
 func TestReasoningEffortIsSentOnlyWhenSet(t *testing.T) {
-	api := newFakeAPI(t, answer("done"), answer("done"))
+	api := newFakeAPI(t, append(finishedWork("done"), finishedWork("done")...)...)
 	req, _ := gatewayRequest(t, api, &fakeMeter{})
 	runGateway(t, req)
 	req.Reasoning = "high"
 	runGateway(t, req)
 	seen := api.requests()
-	if seen[0].ReasoningEffort != "" || seen[1].ReasoningEffort != "high" {
-		t.Fatalf("reasoning efforts sent = %q, %q", seen[0].ReasoningEffort, seen[1].ReasoningEffort)
+	// Each run sends three requests; the first of each shows the setting.
+	if seen[0].ReasoningEffort != "" || seen[3].ReasoningEffort != "high" {
+		t.Fatalf("reasoning efforts sent = %q, %q", seen[0].ReasoningEffort, seen[3].ReasoningEffort)
 	}
 }
