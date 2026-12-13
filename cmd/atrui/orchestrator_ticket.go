@@ -149,9 +149,12 @@ func (r *ticketRun) runAgent(ctx context.Context) bool {
 	// its worktree instead.
 	watchCtx, stopWatching := context.WithCancel(ctx)
 	watched := make(chan struct{})
+	// Read the folder now: the run gives its workspace up, clearing r.env,
+	// before the watcher has stopped.
+	worktree := r.env.Path
 	go func() {
 		defer close(watched)
-		r.watchWorktree(watchCtx, r.env.Path)
+		r.watchWorktree(watchCtx, worktree)
 	}()
 	defer func() { stopWatching(); <-watched }()
 
