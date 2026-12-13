@@ -46,6 +46,9 @@ type ticketRun struct {
 	// came back, and its own closing words. It is shown when the work then fails
 	// to merge, so a person can see what the agent did.
 	agentNote string
+	// agentSummary holds only the agent's own closing message (without tool
+	// output) so failure classification never mistakes read file text for a refusal.
+	agentSummary string
 	// holding is true while this run owns the seat or account. After a failed
 	// hot swap the pool has already taken it back, and releasing it a second
 	// time could free it for someone else's job.
@@ -372,7 +375,11 @@ func (r *ticketRun) requeue(note string) {
 func (r *ticketRun) fail(ctx context.Context, reason error) {
 	o, t := r.o, r.ticket
 	attempts := o.attemptsOf(t.ID)
-	failure := blackboard.ClassifyFailure(reason, r.agentNote, o.previousSignature(t, attempts))
+	agentWords := r.agentSummary
+	if agentWords == "" {
+		agentWords = r.agentNote
+	}
+	failure := blackboard.ClassifyFailure(reason, agentWords, o.previousSignature(t, attempts))
 	o.failures.remember(t.ID, failure.Signature)
 	r.learn(failure, reason)
 	if failure.Kind.Stops() {
