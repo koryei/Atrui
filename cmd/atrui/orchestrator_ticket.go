@@ -46,6 +46,9 @@ type ticketRun struct {
 	// came back, and its own closing words. It is shown when the work then fails
 	// to merge, so a person can see what the agent did.
 	agentNote string
+	// agentSummary holds only the agent's own closing message (without tool
+	// output) so failure classification never mistakes read file text for a refusal.
+	agentSummary string
 	// holding is true while this run owns the seat or account. After a failed
 	// hot swap the pool has already taken it back, and releasing it a second
 	// time could free it for someone else's job.
@@ -350,7 +353,9 @@ func (r *ticketRun) blockForEnvironment(failure *blackboard.AcceptanceError) {
 	if err := o.board.MarkStatus(t.ID, blackboard.StatusBlocked, "blocked: "+text); err != nil {
 		o.logf("ticket %s: could not block it: %v", t.ID, err)
 	}
-	o.alertBlocked(t, fmt.Sprintf("%q is blocked.\n\n%s", t.Title, text))
+	if !o.cfg.NoBreakers {
+		o.alertBlocked(t, fmt.Sprintf("%q is blocked.\n\n%s", t.Title, text))
+	}
 	o.noteResult(t, failureWay(blackboard.Failure{Kind: blackboard.FailureEnvironment}))
 	if !o.cfg.NoBreakers && o.hold.failedHere(environmentCause(failure.Cmd, failure.ExitCode)) {
 		o.holdProject(t, environmentCause(failure.Cmd, failure.ExitCode))
@@ -372,7 +377,11 @@ func (r *ticketRun) requeue(note string) {
 func (r *ticketRun) fail(ctx context.Context, reason error) {
 	o, t := r.o, r.ticket
 	attempts := o.attemptsOf(t.ID)
-	failure := blackboard.ClassifyFailure(reason, r.agentNote, o.previousSignature(t, attempts))
+	agentWords := r.agentSummary
+	if agentWords == "" {
+		agentWords = r.agentNote
+	}
+	failure := blackboard.ClassifyFailure(reason, agentWords, o.previousSignature(t, attempts))
 	o.failures.remember(t.ID, failure.Signature)
 	r.learn(failure, reason)
 	if failure.Kind.Stops() {
@@ -417,7 +426,9 @@ func (r *ticketRun) fail(ctx context.Context, reason error) {
 	if err := o.board.MarkStatus(t.ID, blackboard.StatusBlocked, note); err != nil {
 		o.logf("ticket %s: could not block it: %v", t.ID, err)
 	}
-	o.askHumanAboutFailure(t, attempts, text)
+	if !o.cfg.NoBreakers {
+		o.askHumanAboutFailure(t, attempts, text)
+	}
 	o.noteResult(t, failureWay(failure))
 }
 
@@ -458,6 +469,9 @@ func tailOf(text string, max int) string {
 
 // shorten cuts text to at most max bytes, on a character boundary.
 func shorten(text string, max int) string {
+	if max <= 0 {
+		return ""
+	}
 	if len(text) <= max {
 		return text
 	}

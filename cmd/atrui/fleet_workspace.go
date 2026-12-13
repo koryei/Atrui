@@ -37,6 +37,9 @@ func (sw *fleet) workspaceStatus(status *web.Status) {
 		commits[r.name] = sw.mergedCommits(r.name)
 		goals, _ := newGoalLog(r.dir).list()
 		threads := buildThreads(r.name, goals, tickets, commits[r.name])
+		if r.orch.cfg.NoBreakers {
+			applyAutonomousMode(threads)
+		}
 		markControls(threads, r.orch.cfg.Stage != "")
 		status.Threads = append(status.Threads, threads...)
 	}

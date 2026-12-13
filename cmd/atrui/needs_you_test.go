@@ -144,3 +144,33 @@ func TestAGoalIsFoundByItsIDAcrossProjects(t *testing.T) {
 		t.Fatalf("goalByID = %v %v %v, want the blog project's goal", run, rec, ok)
 	}
 }
+
+func TestAutonomousModeNeverReportsNeedsYou(t *testing.T) {
+	threads := []web.ThreadView{
+		{
+			ID:       boardThreadID,
+			State:    threadNeedsYou,
+			NeedsYou: "blocked after 3 attempts",
+			Tasks: []web.TaskView{
+				{ID: "T-1", State: "stuck", Note: "failed"},
+				{ID: "T-2", State: "working"},
+			},
+		},
+		{
+			ID:       "g1",
+			State:    threadNeedsYou,
+			NeedsYou: "stalled",
+			Tasks: []web.TaskView{
+				{ID: "T-3", State: "done"},
+				{ID: "T-4", State: "stuck"},
+			},
+		},
+	}
+	applyAutonomousMode(threads)
+	if threads[0].State != threadWorking || threads[0].NeedsYou != "" {
+		t.Fatalf("active board thread = %+v, want state=%q and empty NeedsYou", threads[0], threadWorking)
+	}
+	if threads[1].State != threadDone || threads[1].NeedsYou != "" {
+		t.Fatalf("finished goal thread = %+v, want state=%q and empty NeedsYou", threads[1], threadDone)
+	}
+}

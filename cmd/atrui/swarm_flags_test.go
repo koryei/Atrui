@@ -161,3 +161,34 @@ func TestStartAcceptsOrchidUnattendedFlagsAndDefault1_5MContext(t *testing.T) {
 		}
 	}
 }
+
+func TestCommitMessageAndShortenHandleVeryLongSlugs(t *testing.T) {
+	if got := shorten("anything", 0); got != "" {
+		t.Fatalf("shorten(0) = %q, want empty", got)
+	}
+	if got := shorten("anything", -4); got != "" {
+		t.Fatalf("shorten(-4) = %q, want empty", got)
+	}
+	tk := blackboard.Ticket{
+		ID:        "apisguru-apis-extremely-long-enterprise-service-provider-domain-name-v2026-openapi-sdk-mcp",
+		Title:     "Add zero-dependency TypeScript SDK and semantic MCP server for extremely long OpenAPI service",
+		FileScope: []string{"packages/apisguru-apis-extremely-long-enterprise-service-provider-domain-name-v2026-openapi/src/index.ts"},
+	}
+	msg := commitMessage(tk)
+	if len(msg) > maxSubjectLength {
+		t.Fatalf("commitMessage len = %d (%q), want <= %d", len(msg), msg, maxSubjectLength)
+	}
+}
+
+func TestStartAcceptsCooldownFlag(t *testing.T) {
+	dir := accountProject(t)
+	t.Setenv("VIBE_API_KEY", "k0")
+	t.Setenv("AGENTRUN_API_KEY_1", "k1")
+	t.Setenv("AGENTRUN_API_KEY_2", "k2")
+
+	code, _, stderr := runCLI(t, "start", "--dir", dir, "--once", "--addr", "127.0.0.1:0",
+		"--cooldown", "10s", "--no-breakers")
+	if code != 0 {
+		t.Fatalf("start --cooldown 10s exited %d: %s", code, stderr)
+	}
+}

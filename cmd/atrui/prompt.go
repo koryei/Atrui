@@ -45,15 +45,26 @@ const maxSubjectLength = 72
 // ticket's first file scope and the subject from its title, lower-cased at the
 // start, without a trailing period, and at most 72 characters long.
 func commitMessage(t blackboard.Ticket) string {
-	prefix := fmt.Sprintf("%s(%s): ", commitType(t), commitScope(t.FileScope))
+	scope := commitScope(t.FileScope)
+	if len(scope) > 32 {
+		scope = strings.TrimRight(scope[:32], "-_.")
+		if scope == "" {
+			scope = "pkg"
+		}
+	}
+	prefix := fmt.Sprintf("%s(%s): ", commitType(t), scope)
 	subject := strings.TrimRight(strings.TrimSpace(t.Title), ". ")
 	if r := []rune(subject); len(r) > 0 {
 		r[0] = unicode.ToLower(r[0])
 		subject = string(r)
 	}
 	if room := maxSubjectLength - len(prefix); len(subject) > room {
-		// shorten cuts on a character boundary, so accents are never split.
-		subject = strings.TrimSpace(strings.TrimSuffix(shorten(subject, room-3), "...")) + "..."
+		if room <= 3 {
+			subject = shorten(subject, max(room, 0))
+		} else {
+			// shorten cuts on a character boundary, so accents are never split.
+			subject = strings.TrimSpace(strings.TrimSuffix(shorten(subject, room-3), "...")) + "..."
+		}
 	}
 	return prefix + subject
 }

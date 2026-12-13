@@ -105,3 +105,11 @@ func TestASignatureCanBeRecoveredFromATicketsNote(t *testing.T) {
 		t.Error("an empty note has no signature")
 	}
 }
+
+func TestEmptyClosingMessageWithToolTraceIsNotImpossible(t *testing.T) {
+	words := "the agent finished without a closing message\nturn 2: read_file {\"description\":\"This field cannot be empty\"}"
+	got := ClassifyFailure(ErrNothingToCommit, words, "")
+	if got.Kind != FailureOther || got.Kind.Stops() {
+		t.Fatalf("got %+v, want ordinary retryable FailureOther when agent had no closing message", got)
+	}
+}
