@@ -179,3 +179,16 @@ func TestCommitMessageAndShortenHandleVeryLongSlugs(t *testing.T) {
 		t.Fatalf("commitMessage len = %d (%q), want <= %d", len(msg), msg, maxSubjectLength)
 	}
 }
+
+func TestStartAcceptsCooldownFlag(t *testing.T) {
+	dir := accountProject(t)
+	t.Setenv("VIBE_API_KEY", "k0")
+	t.Setenv("AGENTRUN_API_KEY_1", "k1")
+	t.Setenv("AGENTRUN_API_KEY_2", "k2")
+
+	code, _, stderr := runCLI(t, "start", "--dir", dir, "--once", "--addr", "127.0.0.1:0",
+		"--cooldown", "10s", "--no-breakers")
+	if code != 0 {
+		t.Fatalf("start --cooldown 10s exited %d: %s", code, stderr)
+	}
+}
