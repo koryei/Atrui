@@ -469,6 +469,9 @@ func tailOf(text string, max int) string {
 
 // shorten cuts text to at most max bytes, on a character boundary.
 func shorten(text string, max int) string {
+	if max <= 0 {
+		return ""
+	}
 	if len(text) <= max {
 		return text
 	}
