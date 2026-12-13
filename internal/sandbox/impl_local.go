@@ -25,13 +25,17 @@ type provisioner interface {
 }
 
 // localEnvironment keeps each environment as a folder under root and hands the
-// folder-making work to a provisioner.
+// folder-making work to a provisioner. mu protects the in-memory tables so reads
+// like ListEnvs and lookup never block behind git worktree I/O, which is
+// serialized separately by provMu.
 type localEnvironment struct {
-	mu    sync.Mutex
-	root  string // absolute
-	prov  provisioner
-	envs  map[string]Env
-	locks *lockTable
+	mu      sync.Mutex
+	provMu  sync.Mutex
+	root    string // absolute
+	prov    provisioner
+	envs    map[string]Env
+	pending map[string]struct{}
+	locks   *lockTable
 }
 
 func newLocalEnvironment(root string, prov provisioner) (*localEnvironment, error) {
@@ -39,7 +43,13 @@ func newLocalEnvironment(root string, prov provisioner) (*localEnvironment, erro
 	if err != nil {
 		return nil, fmt.Errorf("resolve environment folder: %w", err)
 	}
-	return &localEnvironment{root: abs, prov: prov, envs: map[string]Env{}, locks: newLockTable()}, nil
+	return &localEnvironment{
+		root:    abs,
+		prov:    prov,
+		envs:    map[string]Env{},
+		pending: map[string]struct{}{},
+		locks:   newLockTable(),
+	}, nil
 }
 
 func (l *localEnvironment) CreateEnv(ctx context.Context, spec Spec) (Env, error) {
@@ -51,18 +61,32 @@ func (l *localEnvironment) CreateEnv(ctx context.Context, spec Spec) (Env, error
 	}
 
 	l.mu.Lock()
-	defer l.mu.Unlock()
-
 	if _, exists := l.envs[spec.TicketID]; exists {
+		l.mu.Unlock()
+		return Env{}, fmt.Errorf("%w: %s", ErrEnvExists, spec.TicketID)
+	}
+	if _, busy := l.pending[spec.TicketID]; busy {
+		l.mu.Unlock()
 		return Env{}, fmt.Errorf("%w: %s", ErrEnvExists, spec.TicketID)
 	}
 	if conflicts := l.locks.conflicts(spec.FileScope); len(conflicts) > 0 {
+		l.mu.Unlock()
 		return Env{}, &ScopeError{Conflicts: conflicts}
 	}
+	l.pending[spec.TicketID] = struct{}{}
+	l.locks.claim(spec.TicketID, spec.FileScope)
+	l.mu.Unlock()
 
 	dir := filepath.Join(l.root, spec.TicketID)
+	l.provMu.Lock()
 	branch, err := l.prov.create(ctx, spec, dir)
+	l.provMu.Unlock()
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.pending, spec.TicketID)
 	if err != nil {
+		l.locks.release(spec.TicketID)
 		return Env{}, fmt.Errorf("create environment: %w", err)
 	}
 
@@ -75,7 +99,6 @@ func (l *localEnvironment) CreateEnv(ctx context.Context, spec Spec) (Env, error
 		CreatedAt: time.Now(),
 	}
 	l.envs[env.ID] = env
-	l.locks.claim(env.ID, env.FileScope)
 	return env, nil
 }
 
@@ -112,13 +135,26 @@ func (l *localEnvironment) DestroyEnv(ctx context.Context, envID string) error {
 		return err
 	}
 	l.mu.Lock()
-	defer l.mu.Unlock()
-
 	env, ok := l.envs[envID]
 	if !ok {
+		l.mu.Unlock()
 		return fmt.Errorf("%w: %q", ErrUnknownEnv, envID)
 	}
-	if err := l.prov.remove(ctx, env); err != nil {
+	if _, busy := l.pending[envID]; busy {
+		l.mu.Unlock()
+		return fmt.Errorf("remove environment %q: already removing", envID)
+	}
+	l.pending[envID] = struct{}{}
+	l.mu.Unlock()
+
+	l.provMu.Lock()
+	err := l.prov.remove(ctx, env)
+	l.provMu.Unlock()
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.pending, envID)
+	if err != nil {
 		return fmt.Errorf("remove environment: %w", err)
 	}
 	delete(l.envs, envID)
