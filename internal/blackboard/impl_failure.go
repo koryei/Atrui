@@ -55,8 +55,18 @@ var declarations = regexp.MustCompile(`\b(cannot|can't|can not|could not|couldn'
 // summary; it says nothing about the task.
 var chargeNote = regexp.MustCompile(`(?s)\[charge not settled.*$`)
 
+// toolTraceLine matches the per-turn tool log lines that the gateway appends
+// to output; file contents read by read_file are not the agent refusing a task.
+var toolTraceLine = regexp.MustCompile(`(?m)^turn \d+:.*$`)
+
+const emptyClosingPrefix = "the agent finished without a closing message"
+
 func declaresImpossible(agentWords string) bool {
-	words := strings.ToLower(chargeNote.ReplaceAllString(agentWords, ""))
+	trimmed := strings.TrimSpace(strings.ToLower(chargeNote.ReplaceAllString(agentWords, "")))
+	if trimmed == "" || strings.HasPrefix(trimmed, emptyClosingPrefix) {
+		return false
+	}
+	words := toolTraceLine.ReplaceAllString(trimmed, "")
 	return declarations.MatchString(words)
 }
 
