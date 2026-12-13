@@ -41,6 +41,8 @@ func runStart(args []string, stdout, stderr io.Writer) error {
 		"maximum cost in dollars per API run before the runaway breaker stops it (default 5.00)")
 	flags.BoolVar(&cfg.NoBreakers, "no-breakers", false,
 		"disable goal and project circuit breakers for unattended batch runs")
+	flags.DurationVar(&cfg.DefaultCooldown, "cooldown", 0,
+		"how long to rest a rate-limited account when the provider does not send Retry-After (default 60s)")
 	flags.IntVar(&cfg.MaxWaves, "max-waves", 0, "most audit-and-build rounds one goal may take before it asks you to look (default 15)")
 	flags.BoolVar(&cfg.Drain, "once", false, "stop when no ticket is left to run, instead of waiting for new ones")
 	flags.DurationVar(&cfg.TicketTimeout, "ticket-timeout", 0, "longest one agent run may take (default 30m)")
