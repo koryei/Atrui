@@ -59,6 +59,31 @@ func buildThreads(project string, goals []goalRecord, tickets []blackboard.Ticke
 	return out
 }
 
+// applyAutonomousMode keeps unattended (--no-breakers) runs from flipping the
+// dashboard to "needs you" when individual batch tickets are skipped or blocked
+// while the swarm continues working.
+func applyAutonomousMode(threads []web.ThreadView) {
+	for i := range threads {
+		t := &threads[i]
+		t.NeedsYou = ""
+		if t.State != threadNeedsYou {
+			continue
+		}
+		active := false
+		for _, task := range t.Tasks {
+			if task.State == "working" || task.State == "waiting" {
+				active = true
+				break
+			}
+		}
+		if active {
+			t.State = threadWorking
+		} else {
+			t.State = threadDone
+		}
+	}
+}
+
 // markControls says which one-tap controls make sense for each finished goal.
 // Undoing needs the goal to be finished and not already undone or sent on.
 // Shipping needs a stage branch (without one, work already lands on main).

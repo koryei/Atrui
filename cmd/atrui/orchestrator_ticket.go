@@ -353,7 +353,9 @@ func (r *ticketRun) blockForEnvironment(failure *blackboard.AcceptanceError) {
 	if err := o.board.MarkStatus(t.ID, blackboard.StatusBlocked, "blocked: "+text); err != nil {
 		o.logf("ticket %s: could not block it: %v", t.ID, err)
 	}
-	o.alertBlocked(t, fmt.Sprintf("%q is blocked.\n\n%s", t.Title, text))
+	if !o.cfg.NoBreakers {
+		o.alertBlocked(t, fmt.Sprintf("%q is blocked.\n\n%s", t.Title, text))
+	}
 	o.noteResult(t, failureWay(blackboard.Failure{Kind: blackboard.FailureEnvironment}))
 	if !o.cfg.NoBreakers && o.hold.failedHere(environmentCause(failure.Cmd, failure.ExitCode)) {
 		o.holdProject(t, environmentCause(failure.Cmd, failure.ExitCode))
@@ -424,7 +426,9 @@ func (r *ticketRun) fail(ctx context.Context, reason error) {
 	if err := o.board.MarkStatus(t.ID, blackboard.StatusBlocked, note); err != nil {
 		o.logf("ticket %s: could not block it: %v", t.ID, err)
 	}
-	o.askHumanAboutFailure(t, attempts, text)
+	if !o.cfg.NoBreakers {
+		o.askHumanAboutFailure(t, attempts, text)
+	}
 	o.noteResult(t, failureWay(failure))
 }
 
